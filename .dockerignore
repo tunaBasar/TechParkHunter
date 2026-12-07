@@ -1,0 +1,10 @@
+.git
+frontend
+backend/.venv
+backend/.env
+backend/data
+backend/*.db
+backend/tests
+**/__pycache__
+**/*.bak_*
+docs

@@ -62,6 +62,85 @@ make backend   # sadece FastAPI (localhost:8000)
 make frontend  # sadece Vite dev server (localhost:5173)
 ```
 
+## 🖥️ Kurulum (kendi sunucunda)
+
+Uygulama tek kullanıcılıktır: herkes kendi sunucusuna kurar. Aşağıdaki yol ücretsizdir (Oracle Cloud Always Free).
+
+### 1. Oracle Cloud hesabı ve VM
+1. <https://www.oracle.com/cloud/free/> adresinden Always Free hesabı aç (kredi kartı doğrulama için istenir, ücret çekilmez).
+2. *Compute > Instances > Create instance*: imaj **Ubuntu 22.04/24.04 (aarch64)**, shape **VM.Standard.A1.Flex** (4 OCPU, 24 GB RAM), 100 GB boot volume. SSH anahtarını yükle.
+3. Kapasite yok hatası alırsan başka availability domain dene ya da birkaç saat sonra tekrar dene.
+4. *Networking > VCN > Security List > Ingress Rules*: kaynak `0.0.0.0/0`, TCP **80** ve **443** ekle.
+5. VM içinde güvenlik duvarını aç: `sudo iptables -I INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT && sudo netfilter-persistent save` (Ubuntu imajında iptables kuralları varsayılan olarak kapalı portlar içerir).
+
+### 2. Alan adı
+HTTPS için bir alan adı gerekir. Ücretsiz seçenek: <https://www.duckdns.org> üzerinde bir alt alan adı (`benim.duckdns.org`) oluştur ve VM'in genel IP'sine yönlendir. Kendi alan adın varsa bir `A` kaydı ekle. Caddy sertifikayı otomatik alır.
+
+### 3. Docker kurulumu
+```bash
+sudo apt update && sudo apt install -y git
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER   # çıkış yapıp tekrar gir
+```
+
+### 4. Projeyi indir ve ayarla
+```bash
+git clone <repo-adresi> techparkhunter && cd techparkhunter
+cp backend/.env.example backend/.env
+python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"   # çıktıyı TPH_MASTER_KEY olarak yaz
+nano backend/.env
+```
+`backend/.env` içinde:
+- `TPH_MASTER_KEY`: yukarıda ürettiğin anahtar. **Yedeğini güvenli bir yerde sakla**; kaybedersen kasadaki sırlar (API anahtarları vb.) çözülemez.
+- `ALLOWED_ORIGINS`: Netlify adresin (örn. `https://benim-app.netlify.app`), virgülle birden fazla yazılabilir.
+- `GMAIL_ADDRESS` ve `GMAIL_APP_PASSWORD` (aşağıya bak).
+
+Alan adını compose'a ver: `echo "DOMAIN=benim.duckdns.org" > deploy/.env`
+
+### 5. Başlat
+```bash
+cd deploy
+docker compose up -d --build
+docker compose logs -f api
+```
+İlk derleme ARM'da birkaç dakika sürer (Chromium indirilir). Sonra `https://benim.duckdns.org/health` adresi `{"status":"healthy"}` dönmelidir.
+
+### 6. İlk giriş
+Arayüzü açınca ilk kez şifre belirlemeni ister (en az 8 karakter). Şifre argon2 ile saklanır, oturum 30 gün sürer. Şifreni unutursan: `docker compose exec api python -c "import sqlite3;c=sqlite3.connect('/db/techpark_hunter.db');c.execute('delete from auth_user');c.execute('delete from auth_tokens');c.commit()"` ile sıfırlayıp yeniden kurulum yapabilirsin.
+
+### 7. Arayüz (Netlify)
+1. Netlify'da *Add new site > Import from Git*, bu repoyu seç.
+2. **Base directory:** `frontend`, build command `npm run build`, publish directory `frontend/dist`.
+3. *Environment variables*: `VITE_API_BASE=https://benim.duckdns.org`.
+4. Yayınlanan adresi `backend/.env` içindeki `ALLOWED_ORIGINS` değerine ekle ve `docker compose up -d` ile API'yi yeniden başlat.
+5. Telefonda siteyi aç, "Ana ekrana ekle" ile uygulama olarak kur (iPhone'da Web Push için bu şarttır).
+
+### 8. Gmail uygulama şifresi
+Google hesabında 2 adımlı doğrulamayı aç, <https://myaccount.google.com/apppasswords> adresinden 16 haneli bir uygulama şifresi üret ve `GMAIL_APP_PASSWORD` olarak yaz (normal Google şifren değildir). Alternatif: Ayarlar ekranından sır kasasına da girebilirsin.
+
+### 9. Yapay zeka sağlayıcıları
+Varsayılan sağlayıcı yoktur; arayüzde *Sağlayıcılar* ekranından ekle. Anahtarlar şifreli kasada saklanır, geri gösterilmez.
+- **Claude:** API anahtarı (<https://console.anthropic.com>) ya da aboneliğin için kendi bilgisayarında `claude setup-token` çalıştırıp çıkan token'ı yapıştır.
+- **OpenAI:** <https://platform.openai.com/api-keys> adresinden API anahtarı.
+- **Gemini:** <https://aistudio.google.com/apikey> adresinden ücretsiz AI Studio anahtarı.
+
+### 10. LinkedIn oturumu
+LinkedIn girişi sunucudaki tarayıcıda yapılır. *Faz 3'te canlı görünümle* anlatılacak (yer tutucu): telefondan canlı görünümü açıp oturumu elle açacaksın, uygulama şifreni hiçbir yerde saklamaz.
+
+### 11. İsteğe bağlı: Tailscale ile LinkedIn trafiğini ev bağlantından geçirme
+Sunucu IP'si veri merkezi IP'si olduğu için LinkedIn şüphelenebilir. Evdeki bir bilgisayarda Tailscale kur ve *exit node* olarak ilan et (`sudo tailscale up --advertise-exit-node`), sunucuda da `curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up --exit-node=<ev-makinesi>` çalıştır. Ayrıntılar: <https://tailscale.com/kb/1103/exit-nodes>.
+
+### 12. Yedekleme ve güncelleme
+- **Yedek:** veriler iki Docker volume'unda durur (`data`: dosyalar, `db`: veritabanı). Uygulamadaki *Dışa aktar* (`/api/export`) ayarları, Arama Profilini, Hayat Belgesini, başvuruları ve ilanları sırsız zip yapar. Tam yedek için:
+  ```bash
+  docker run --rm -v deploy_db:/db -v deploy_data:/data -v $PWD:/out alpine tar czf /out/yedek-$(date +%F).tgz /db /data
+  ```
+  (Volume adlarını `docker volume ls` ile kontrol et.) `TPH_MASTER_KEY` değerini ayrıca sakla.
+- **Güncelleme:** `git pull && cd deploy && docker compose up -d --build`.
+
+### Lokal geliştirme
+`cd backend && AUTH_REQUIRED=false uv run uvicorn app.main:app --reload` ve `cd frontend && npm run dev`.
+
 ## 🛠️ CLI Komutları
 
 | Komut | Açıklama |
