@@ -1,0 +1,106 @@
+# Örnek CV envanteri. Gerçeğini backend/data/profile/cv_inventory.yaml olarak
+# oluşturun (o dosya repoya girmez). Yapı ve alanların anlamı için gerçek
+# envanterin başındaki açıklamaya bakın. Bu dosya testlerde de kullanılır.
+
+person:
+  name: "Ada Örnek"
+  email: ada@example.org
+  phone: "+90 500 000 00 00"
+  location: "İzmir, Türkiye"
+  website: ada.example.org
+  links:
+    - {label: GitHub, text: github.com/ada, url: "https://github.com/ada"}
+  availability:
+    tr: "Şubat 2027'den itibaren tam zamanlı"
+    en: "Available full-time from February 2027"
+
+headlines:
+  - id: default
+    text: {tr: "Backend Developer | Java, Spring Boot", en: "Backend Developer | Java, Spring Boot"}
+    skills: [java, spring_boot]
+  - id: dotnet
+    text: {tr: "Backend Developer | C#/.NET", en: "Backend Developer | C#/.NET"}
+    skills: [csharp, dotnet]
+
+summaries:
+  - id: default
+    skills: [java, spring_boot]
+    text:
+      tr: "Java ve Spring Boot ile backend geliştiren son sınıf öğrencisi."
+      en: "Final-year student building backends with Java and Spring Boot."
+
+education:
+  - school: {tr: "Örnek Üniversitesi — Bilgisayar Mühendisliği", en: "Example University — B.Sc. Computer Engineering"}
+    dates: {tr: "2021 – 2027", en: "2021 – 2027"}
+
+experience:
+  - id: acme
+    title: {tr: "Acme — Stajyer", en: "Acme — Intern"}
+    dates: {tr: "2026", en: "2026"}
+    max_bullets: 3
+    bullets:
+      - id: acme_api
+        priority: 1
+        skills: [java, spring_boot, postgresql, rest]
+        tr: "Spring Boot ve PostgreSQL ile REST API geliştirdim."
+        en: "Built REST APIs with Spring Boot and PostgreSQL."
+      - id: acme_ci
+        priority: 2
+        skills: [docker, github_actions, cicd]
+        tr: "Docker ve GitHub Actions ile CI/CD kurdum."
+        en: "Set up CI/CD with Docker and GitHub Actions."
+      - id: acme_ml
+        priority: 3
+        skills: [python, ml]
+        tr: "Python ile küçük bir makine öğrenmesi modeli eğittim."
+        en: "Trained a small machine learning model in Python."
+
+projects:
+  - id: shop
+    title: {tr: "Shop — Mikroservis E-ticaret", en: "Shop — Microservice E-commerce"}
+    dates: {tr: "2025", en: "2025"}
+    short: {tr: "Shop (Kafka mikroservis)", en: "Shop (Kafka microservices)"}
+    priority: 1
+    bullets:
+      - id: shop_arch
+        skills: [microservices, kafka, redis]
+        tr: "Kafka ve Redis kullanan mikroservis mimarisi kurdum."
+        en: "Built a microservice architecture with Kafka and Redis."
+  - id: clinic
+    title: {tr: "Clinic API", en: "Clinic API"}
+    dates: {tr: "C# / .NET", en: "C# / .NET"}
+    short: {tr: "Clinic API (ASP.NET Core)", en: "Clinic API (ASP.NET Core)"}
+    priority: 3
+    bullets:
+      - id: clinic_api
+        skills: [csharp, aspnet, mssql, ef_core]
+        tr: "ASP.NET Core, Entity Framework Core ve MSSQL ile API geliştirdim."
+        en: "Built an API with ASP.NET Core, Entity Framework Core and MSSQL."
+  - id: tool
+    title: {tr: "Tool", en: "Tool"}
+    short: {tr: "Tool (Go CLI)", en: "Tool (Go CLI)"}
+    priority: 3
+    skills: [go]
+    bullets: []
+
+skills:
+  - name: {tr: "Diller", en: "Languages"}
+    items: [Java, Go, "C#", Python, SQL]
+  - name: {tr: "Backend", en: "Backend"}
+    items:
+      - Spring Boot
+      - ASP.NET Core
+      - {text: Entity Framework Core, extra: true}
+      - REST
+  - name: {tr: "Veri", en: "Data"}
+    items:
+      - PostgreSQL
+      - Redis
+      - Apache Kafka
+      - {text: MSSQL, extra: true}
+  - name: {tr: "Araçlar", en: "Tools"}
+    items: [Docker, GitHub Actions, Git]
+
+extras:
+  - label: {tr: "Yabancı Dil", en: "Spoken Languages"}
+    text: {tr: "İngilizce — B2", en: "English — B2"}

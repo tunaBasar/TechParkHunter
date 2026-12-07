@@ -38,6 +38,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ company_id: companyId }),
     }),
+  getJobs: (params) => request(`/jobs/?${new URLSearchParams(params)}`),
+  getJob: (id) => request(`/jobs/${id}`),
+  updateJob: (id, data) => request(`/jobs/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  collectJobs: (sources) =>
+    request('/jobs/collect', { method: 'POST', body: JSON.stringify({ sources: sources ?? null }) }),
+  buildJobCv: (id) => request(`/jobs/${id}/cv`, { method: 'POST' }),
+  atsCheck: (data) => request('/ats/check', { method: 'POST', body: JSON.stringify(data) }),
+  atsCv: (data) => request('/ats/cv', { method: 'POST', body: JSON.stringify(data) }),
   getEmailPreview: (companyId) => request(`/ai/email-preview/${companyId}`),
   sendEmail: (companyId, subject, body) =>
     request('/ai/send-email', {

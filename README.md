@@ -25,6 +25,15 @@ Bu tasarım bilinçli bir tercihtir: yerel LLM (Ollama) her makinede çalıştı
 
 > 🤝 Cowork ile bu projeyi nasıl kullanacağınız (API referansı, iletişim e-postası bulma stratejisi, örnek prompt) için **[COWORK_GUIDE.md](./COWORK_GUIDE.md)** dosyasına bakın.
 
+## 🎯 İş İlanları, ATS Puanı ve İlana Özel CV
+
+Ayrıntılı tasarım: [docs/automation_plan.md](./docs/automation_plan.md).
+
+- **İlanlar** sayfası: RemoteOK ve We Work Remotely'den ilanları toplar ("İlanları topla" butonu ya da `uv run python -m scripts.collect_jobs`). Kaynaklar `backend/data/settings/job_sources.yaml` dosyasından açılıp kapatılır; LinkedIn, Indeed, Kariyer.net, Youthall ve Jobgether girişli tarayıcı profiliyle Faz 2'de gelir.
+- **ATS puanı** (`backend/app/ats/`): ilandaki becerileri eş anlamlılarıyla çıkarır, zorunlu/tercih bölümlerini ayırır, CV'nin kapsamasını ölçer; İstanbul, kıdemli unvan, yüksek deneyim yılı, başka dil ve ikamet şartı gibi eleyicileri işaretler.
+- **ATS Kontrol** sayfası: herhangi bir ilan metnini yapıştırıp puanı, eksikleri ve ilana özel CV'yi alırsın.
+- **İlana özel CV** (`backend/app/cv/`): `backend/data/profile/cv_inventory.yaml` envanterindeki onaylı maddelerden seçim yapar, ilanın terimlerini (ör. "Go (Golang)") kullanır ve tek sayfalık ATS dostu PDF üretir. Envanterde olmayan hiçbir cümle yazılmaz. Örnek yapı: `backend/app/cv/cv_inventory.example.yaml`.
+
 ## 🚀 Kurulum
 
 ```bash

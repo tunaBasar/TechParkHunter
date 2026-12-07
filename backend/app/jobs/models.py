@@ -1,0 +1,210 @@
+"""İş ilanı modeli ve SQLite deposu (aynı techpark_hunter.db içinde)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Optional
+
+import aiosqlite
+from pydantic import BaseModel, Field
+
+
+class JobStatus(str, Enum):
+    NEW = "new"                    # toplandı, puanlandı
+    SHORTLISTED = "shortlisted"    # başvurmaya değer (kullanıcı ya da Claude)
+    PACKET_READY = "packet_ready"  # ilana özel CV + cevaplar hazır
+    APPLIED = "applied"            # kullanıcı Başvur'a bastı
+    SKIPPED = "skipped"            # ilgilenmiyorum / elendi
+    INTERVIEW = "interview"
+    REJECTED = "rejected"
+
+
+class ApplyType(str, Enum):
+    EASY_APPLY = "easy_apply"  # site içi form (LinkedIn Easy Apply, Kariyer.net...)
+    EXTERNAL = "external"      # şirketin kendi ATS'i (Greenhouse, Lever, Workday...)
+    EMAIL = "email"
+    UNKNOWN = "unknown"
+
+
+class JobPosting(BaseModel):
+    id: str = ""
+    source: str
+    external_id: str
+    url: str
+    title: str
+    company: str = ""
+    location: str = ""
+    remote: Optional[bool] = None
+    description: str = ""
+    apply_url: str = ""
+    apply_type: ApplyType = ApplyType.UNKNOWN
+    posted_at: Optional[str] = None
+    collected_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    tags: list[str] = []
+    salary: str = ""
+    status: JobStatus = JobStatus.NEW
+    ats_score: Optional[int] = None
+    ats: dict = {}
+    ai_eval: dict = {}
+    notes: str = ""
+
+    def model_post_init(self, __context) -> None:
+        if not self.id:
+            digest = hashlib.sha1(f"{self.source}:{self.external_id}".encode()).hexdigest()[:12]
+            self.id = f"{self.source}_{digest}"
+
+
+CREATE_JOBS_SQL = """
+CREATE TABLE IF NOT EXISTS jobs (
+    id TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    url TEXT NOT NULL,
+    title TEXT NOT NULL,
+    company TEXT,
+    location TEXT,
+    remote INTEGER,
+    description TEXT,
+    apply_url TEXT,
+    apply_type TEXT,
+    posted_at TEXT,
+    collected_at TEXT,
+    tags TEXT,
+    salary TEXT,
+    status TEXT DEFAULT 'new',
+    ats_score INTEGER,
+    ats TEXT,
+    ai_eval TEXT,
+    notes TEXT DEFAULT '',
+    updated_at TEXT
+);
+"""
+CREATE_JOBS_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);",
+    "CREATE INDEX IF NOT EXISTS idx_jobs_score ON jobs(ats_score);",
+    "CREATE INDEX IF NOT EXISTS idx_jobs_source ON jobs(source);",
+]
+
+# Yeniden toplamada kullanıcı/Claude alanları (status, notes, ai_eval) korunur.
+UPSERT_JOB_SQL = """
+INSERT INTO jobs (id, source, external_id, url, title, company, location, remote,
+    description, apply_url, apply_type, posted_at, collected_at, tags, salary,
+    status, ats_score, ats, ai_eval, notes, updated_at)
+VALUES (:id, :source, :external_id, :url, :title, :company, :location, :remote,
+    :description, :apply_url, :apply_type, :posted_at, :collected_at, :tags, :salary,
+    :status, :ats_score, :ats, :ai_eval, :notes, :updated_at)
+ON CONFLICT(id) DO UPDATE SET
+    url = excluded.url, title = excluded.title, company = excluded.company,
+    location = excluded.location, remote = excluded.remote,
+    description = CASE WHEN length(excluded.description) > length(COALESCE(jobs.description, ''))
+                       THEN excluded.description ELSE jobs.description END,
+    apply_url = COALESCE(NULLIF(excluded.apply_url, ''), jobs.apply_url),
+    apply_type = CASE WHEN excluded.apply_type = 'unknown' THEN jobs.apply_type ELSE excluded.apply_type END,
+    posted_at = COALESCE(excluded.posted_at, jobs.posted_at),
+    tags = excluded.tags, salary = COALESCE(NULLIF(excluded.salary, ''), jobs.salary),
+    ats_score = excluded.ats_score, ats = excluded.ats,
+    updated_at = excluded.updated_at
+"""
+
+
+def _row_to_job(row: aiosqlite.Row) -> JobPosting:
+    d = dict(row)
+    d["tags"] = json.loads(d.get("tags") or "[]")
+    d["ats"] = json.loads(d.get("ats") or "{}")
+    d["ai_eval"] = json.loads(d.get("ai_eval") or "{}")
+    d["remote"] = None if d.get("remote") is None else bool(d["remote"])
+    d.pop("updated_at", None)
+    return JobPosting(**{k: v for k, v in d.items() if v is not None or k in ("remote", "ats_score")})
+
+
+class JobStore:
+    def __init__(self, db_path: str):
+        self.db_path = db_path
+
+    async def init(self) -> None:
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute(CREATE_JOBS_SQL)
+            for sql in CREATE_JOBS_INDEXES:
+                await db.execute(sql)
+            await db.commit()
+
+    async def upsert(self, jobs: list[JobPosting]) -> int:
+        """Yeni ilan sayısını döner."""
+        now = datetime.now(timezone.utc).isoformat()
+        async with aiosqlite.connect(self.db_path) as db:
+            cur = await db.execute("SELECT id FROM jobs")
+            existing = {r[0] for r in await cur.fetchall()}
+            new = 0
+            for job in jobs:
+                new += job.id not in existing
+                params = job.model_dump(mode="json")
+                params.update({
+                    "tags": json.dumps(job.tags, ensure_ascii=False),
+                    "ats": json.dumps(job.ats, ensure_ascii=False),
+                    "ai_eval": json.dumps(job.ai_eval, ensure_ascii=False),
+                    "remote": None if job.remote is None else int(job.remote),
+                    "updated_at": now,
+                })
+                await db.execute(UPSERT_JOB_SQL, params)
+            await db.commit()
+        return new
+
+    async def get(self, job_id: str) -> Optional[JobPosting]:
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute("SELECT * FROM jobs WHERE id = ?", (job_id,))
+            row = await cur.fetchone()
+            return _row_to_job(row) if row else None
+
+    async def list(
+        self,
+        status: Optional[str] = None,
+        source: Optional[str] = None,
+        min_score: Optional[int] = None,
+        search: Optional[str] = None,
+        hide_knocked_out: bool = False,
+        limit: int = 200,
+        offset: int = 0,
+    ) -> tuple[list[JobPosting], int]:
+        where, params = [], []
+        if status:
+            where.append("status = ?")
+            params.append(status)
+        if source:
+            where.append("source = ?")
+            params.append(source)
+        if min_score is not None:
+            where.append("ats_score >= ?")
+            params.append(min_score)
+        if search:
+            where.append("(title LIKE ? OR company LIKE ? OR description LIKE ?)")
+            params += [f"%{search}%"] * 3
+        if hide_knocked_out:
+            where.append("(ats IS NULL OR json_array_length(json_extract(ats, '$.tailored.knockouts')) = 0)")
+        clause = f"WHERE {' AND '.join(where)}" if where else ""
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(f"SELECT COUNT(*) FROM jobs {clause}", params)
+            total = (await cur.fetchone())[0]
+            cur = await db.execute(
+                f"SELECT * FROM jobs {clause} ORDER BY ats_score DESC NULLS LAST, collected_at DESC "
+                "LIMIT ? OFFSET ?", params + [limit, offset])
+            return [_row_to_job(r) for r in await cur.fetchall()], total
+
+    async def update(self, job_id: str, fields: dict) -> bool:
+        allowed = {"status", "notes", "ai_eval", "ats", "ats_score", "apply_type", "apply_url",
+                   "description"}
+        unknown = set(fields) - allowed
+        if unknown:
+            raise ValueError(f"Güncellenemez alan(lar): {sorted(unknown)}")
+        values = {k: (json.dumps(v, ensure_ascii=False) if k in ("ai_eval", "ats") else
+                      getattr(v, "value", v)) for k, v in fields.items()}
+        values["updated_at"] = datetime.now(timezone.utc).isoformat()
+        sets = ", ".join(f"{k} = ?" for k in values)
+        async with aiosqlite.connect(self.db_path) as db:
+            cur = await db.execute(f"UPDATE jobs SET {sets} WHERE id = ?", [*values.values(), job_id])
+            await db.commit()
+            return cur.rowcount > 0

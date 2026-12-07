@@ -1,0 +1,207 @@
+"""İlan kaynakları (toplayıcılar).
+
+Her toplayıcı `async def collect(cfg) -> list[JobPosting]` sağlar. Girişsiz
+açık kaynaklar (RemoteOK API, We Work Remotely RSS) burada; girişli tarayıcı
+gerektirenler (LinkedIn, Indeed, Kariyer.net, Youthall, Jobgether) Faz 2'de
+`browser` profiliyle eklenir.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import html
+import json
+import re
+import urllib.request
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from pathlib import Path
+
+import yaml
+
+from app.ats.engine import fold
+from app.jobs.models import ApplyType, JobPosting
+from app.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"
+
+DEFAULT_SOURCES = {
+    "sources": [
+        {"id": "remoteok", "type": "remoteok", "name": "RemoteOK", "enabled": True,
+         "tags": ["backend", "java", "golang", "python", "dotnet", "c#", "dev", "engineer"]},
+        {"id": "wwr_backend", "type": "rss", "name": "We Work Remotely — Back-End", "enabled": True,
+         "url": "https://weworkremotely.com/categories/remote-back-end-programming-jobs.rss"},
+        {"id": "wwr_fullstack", "type": "rss", "name": "We Work Remotely — Full-Stack", "enabled": True,
+         "url": "https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss"},
+        # Faz 2: girişli tarayıcı profiliyle çalışır.
+        {"id": "linkedin", "type": "linkedin", "name": "LinkedIn", "enabled": False,
+         "queries": ["backend developer", "java developer", "junior software engineer", "stajyer yazılım"],
+         "location": "Türkiye"},
+        {"id": "indeed", "type": "indeed", "name": "Indeed", "enabled": False,
+         "queries": ["backend developer", "java developer"], "location": "Türkiye"},
+        {"id": "kariyernet", "type": "kariyernet", "name": "Kariyer.net", "enabled": False,
+         "queries": ["backend developer", "java", "yazılım uzmanı"]},
+        {"id": "youthall", "type": "youthall", "name": "Youthall", "enabled": False,
+         "queries": ["yazılım", "backend"]},
+        {"id": "jobgether", "type": "jobgether", "name": "Jobgether", "enabled": False,
+         "queries": ["backend developer"]},
+    ],
+    # Başlıkta bunlardan biri geçmeyen ilanlar hiç kaydedilmez (pazarlama vb. elenir).
+    # Kelime sınırıyla aranır ("intern" "International"ı yakalamaz).
+    "title_keywords": [
+        "backend", "back-end", "back end", "software", "developer", "engineer", "programmer",
+        "java", "spring", "golang", "go", ".net", "c#", "python", "full stack", "fullstack",
+        "full-stack", "yazılım", "geliştirici", "mühendis", "mühendisi",
+    ],
+    "title_exclude": [
+        "frontend", "front-end", "ios", "android", "designer", "marketing", "marketer", "sales",
+        "recruiter", "data analyst", "qa", "manual test", "devrel", "developer relations",
+        "account", "support", "customer", "solutions engineer", "sales engineer",
+    ],
+}
+
+
+def sources_path(data_dir: str) -> Path:
+    return Path(data_dir) / "settings" / "job_sources.yaml"
+
+
+def load_sources(data_dir: str) -> dict:
+    path = sources_path(data_dir)
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(yaml.safe_dump(DEFAULT_SOURCES, allow_unicode=True, sort_keys=False),
+                        encoding="utf-8")
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+class _TextExtractor(HTMLParser):
+    BLOCK = {"p", "div", "br", "li", "h1", "h2", "h3", "h4", "h5", "tr", "ul", "ol", "section"}
+
+    def __init__(self):
+        super().__init__()
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.BLOCK:
+            self.parts.append("\n")
+        if tag == "li":
+            self.parts.append("- ")
+
+    def handle_endtag(self, tag):
+        if tag in self.BLOCK:
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+
+def html_to_text(markup: str) -> str:
+    parser = _TextExtractor()
+    parser.feed(html.unescape(markup or "") if "&lt;" in (markup or "") else (markup or ""))
+    text = "".join(parser.parts)
+    text = re.sub(r"[ \t\xa0]+", " ", text)
+    return re.sub(r"\n\s*\n+", "\n", text).strip()
+
+
+def _word_in(term: str, folded_text: str) -> bool:
+    t = re.escape(fold(term).strip())
+    left = r"(?<![a-z0-9])" if term[:1].isalnum() else ""
+    right = r"(?![a-z0-9])" if term[-1:].isalnum() else ""
+    return re.search(left + t + right, folded_text) is not None
+
+
+def title_allowed(title: str, cfg: dict) -> bool:
+    t = fold(title)
+    if any(_word_in(x, t) for x in cfg.get("title_exclude", [])):
+        return False
+    return any(_word_in(x, t) for x in cfg.get("title_keywords", []))
+
+
+def _fetch(url: str, timeout: int = 20) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+async def collect_remoteok(src: dict, cfg: dict) -> list[JobPosting]:
+    raw = json.loads(await asyncio.to_thread(_fetch, "https://remoteok.com/api"))
+    wanted = {t.lower() for t in src.get("tags", [])}
+    out = []
+    for item in raw[1:]:  # ilk eleman kullanım koşulları
+        tags = item.get("tags") or []
+        if isinstance(tags, str):
+            tags = re.findall(r"[\w#.+-]+", tags)
+        title = item.get("position") or ""
+        if wanted and not wanted & {t.lower() for t in tags} and not title_allowed(title, cfg):
+            continue
+        if not title_allowed(title, cfg):
+            continue
+        smin, smax = int(item.get("salary_min") or 0), int(item.get("salary_max") or 0)
+        out.append(JobPosting(
+            source=src["id"], external_id=str(item.get("id")), url=item.get("url", ""),
+            title=title, company=item.get("company", ""),
+            location=item.get("location") or "Remote", remote=True,
+            description=html_to_text(item.get("description", "")),
+            apply_url=item.get("apply_url") or item.get("url", ""),
+            apply_type=ApplyType.EXTERNAL, posted_at=item.get("date"), tags=tags,
+            salary=f"${smin:,}–${smax:,}" if smax else "",
+        ))
+    return out
+
+
+async def collect_rss(src: dict, cfg: dict) -> list[JobPosting]:
+    root = ET.fromstring(await asyncio.to_thread(_fetch, src["url"]))
+    out = []
+    for item in root.iter("item"):
+        get = lambda tag: (item.findtext(tag) or "").strip()  # noqa: E731
+        raw_title = get("title")
+        company, _, title = raw_title.partition(": ") if ": " in raw_title else ("", "", raw_title)
+        if not title_allowed(title, cfg):
+            continue
+        region = get("region")
+        country = re.sub(r"[^\w\s,.-]", "", get("country")).strip()
+        location = ", ".join(x for x in (region, country) if x) or "Remote"
+        link = get("link") or get("guid")
+        out.append(JobPosting(
+            source=src["id"], external_id=get("guid") or link, url=link, title=title,
+            company=company, location=location, remote=True,
+            description=html_to_text(get("description")), apply_url=link,
+            apply_type=ApplyType.EXTERNAL, posted_at=get("pubDate"),
+            tags=[t for t in (get("category"), get("type")) if t],
+        ))
+    return out
+
+
+COLLECTORS = {"remoteok": collect_remoteok, "rss": collect_rss}
+
+
+@dataclass
+class CollectReport:
+    per_source: dict[str, dict] = field(default_factory=dict)
+
+
+async def collect_all(data_dir: str, only: list[str] | None = None) -> tuple[list[JobPosting], CollectReport]:
+    cfg = load_sources(data_dir)
+    report = CollectReport()
+    jobs: list[JobPosting] = []
+    for src in cfg.get("sources", []):
+        if only and src["id"] not in only:
+            continue
+        if not src.get("enabled") and not only:
+            continue
+        collector = COLLECTORS.get(src["type"])
+        if not collector:
+            report.per_source[src["id"]] = {"status": "skipped",
+                                            "reason": "Bu kaynak türü henüz desteklenmiyor (Faz 2)."}
+            continue
+        try:
+            found = await collector(src, cfg)
+            jobs.extend(found)
+            report.per_source[src["id"]] = {"status": "ok", "found": len(found)}
+        except Exception as exc:  # ağ hatası, format değişikliği
+            logger.warning(f"{src['id']} toplanamadı: {exc}")
+            report.per_source[src["id"]] = {"status": "error", "error": str(exc)[:300]}
+    return jobs, report

@@ -1,0 +1,170 @@
+import hashlib
+from pathlib import Path
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from app.api.deps import get_job_store, get_settings
+from app.config import Settings
+from app.cv.inventory import InventoryError
+from app.cv.render import render_pdf
+from app.jobs.models import JobStatus, JobStore
+from app.jobs.service import collect_and_score, cv_context, job_text, score_text
+from app.jobs.sources import load_sources
+
+router = APIRouter()
+ats_router = APIRouter()
+
+
+def _ctx(settings: Settings):
+    try:
+        return cv_context(settings.CV_INVENTORY_PATH)
+    except InventoryError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+def _summary(job) -> dict:
+    d = job.model_dump(mode="json")
+    d["description"] = (job.description or "")[:400]
+    tailored = (job.ats or {}).get("tailored", {})
+    d["ats"] = {
+        "base_score": (job.ats or {}).get("base", {}).get("score"),
+        "score": tailored.get("score"),
+        "knockouts": tailored.get("knockouts", []),
+        "flags": tailored.get("flags", []),
+        "matched": tailored.get("matched_labels", []),
+        "missing": tailored.get("missing_entirely_labels", []),
+        "lang": (job.ats or {}).get("lang"),
+    }
+    return d
+
+
+class CollectRequest(BaseModel):
+    sources: Optional[list[str]] = None
+
+
+class JobUpdate(BaseModel):
+    status: Optional[JobStatus] = None
+    notes: Optional[str] = None
+
+
+@router.get("/")
+async def list_jobs(
+    status: Optional[str] = None,
+    source: Optional[str] = None,
+    min_score: Optional[int] = None,
+    q: Optional[str] = None,
+    hide_knocked_out: bool = False,
+    limit: int = 100,
+    offset: int = 0,
+    store: JobStore = Depends(get_job_store),
+):
+    jobs, total = await store.list(status, source, min_score, q, hide_knocked_out, limit, offset)
+    return {"jobs": [_summary(j) for j in jobs], "total": total}
+
+
+@router.get("/sources")
+async def list_sources(settings: Settings = Depends(get_settings)):
+    return load_sources(settings.DATA_DIR)
+
+
+@router.post("/collect")
+async def collect(
+    request: CollectRequest,
+    store: JobStore = Depends(get_job_store),
+    settings: Settings = Depends(get_settings),
+):
+    _ctx(settings)
+    return await collect_and_score(settings.DATA_DIR, settings.CV_INVENTORY_PATH, store,
+                                   request.sources)
+
+
+@router.get("/{job_id}")
+async def get_job(job_id: str, store: JobStore = Depends(get_job_store)):
+    job = await store.get(job_id)
+    if not job:
+        raise HTTPException(404, "İlan bulunamadı")
+    return job.model_dump(mode="json")
+
+
+@router.patch("/{job_id}")
+async def update_job(job_id: str, update: JobUpdate, store: JobStore = Depends(get_job_store)):
+    fields = update.model_dump(exclude_none=True)
+    if not fields or not await store.update(job_id, fields):
+        raise HTTPException(404, "İlan bulunamadı ya da değişiklik yok")
+    return {"success": True}
+
+
+def _job_cv_path(settings: Settings, job_id: str) -> Path:
+    return Path(settings.DATA_DIR) / "applications" / "jobs" / job_id / settings.CV_ATTACHMENT_NAME
+
+
+@router.post("/{job_id}/cv")
+async def build_job_cv(
+    job_id: str,
+    store: JobStore = Depends(get_job_store),
+    settings: Settings = Depends(get_settings),
+):
+    """İlana özel CV PDF'ini üretir (envanterden seçim, tek sayfa)."""
+    job = await store.get(job_id)
+    if not job:
+        raise HTTPException(404, "İlan bulunamadı")
+    ctx = _ctx(settings)
+    lang = (job.ats or {}).get("lang") or "en"
+    doc, info = await render_pdf(ctx.inventory, _job_cv_path(settings, job_id), job_text(job), lang)
+    return {"pdf_url": f"/api/jobs/{job_id}/cv.pdf", "render": info, "selection": doc.selection}
+
+
+@router.get("/{job_id}/cv.pdf")
+async def download_job_cv(job_id: str, settings: Settings = Depends(get_settings)):
+    path = _job_cv_path(settings, job_id)
+    if not path.exists():
+        raise HTTPException(404, "Önce CV üretin")
+    return FileResponse(path, media_type="application/pdf", filename=settings.CV_ATTACHMENT_NAME)
+
+
+# --- Serbest metinle ATS kontrolü (LinkedIn vb. bir ilanı yapıştırmak için) ---
+
+
+class AtsCheckRequest(BaseModel):
+    text: str
+    title: str = ""
+    location: str = ""
+    lang: Optional[str] = None
+
+
+def _adhoc_key(req: AtsCheckRequest) -> str:
+    return hashlib.sha1(f"{req.title}\n{req.location}\n{req.text}".encode()).hexdigest()[:16]
+
+
+@ats_router.post("/check")
+async def ats_check(req: AtsCheckRequest, settings: Settings = Depends(get_settings)):
+    if len(req.text.strip()) < 50:
+        raise HTTPException(400, "İlan metni çok kısa")
+    ctx = _ctx(settings)
+    text = "\n".join(x for x in (req.title, f"Location: {req.location}" if req.location else "",
+                                 req.text) if x)
+    return score_text(ctx, text, title=req.title, location=req.location, lang=req.lang)
+
+
+@ats_router.post("/cv")
+async def ats_cv(req: AtsCheckRequest, settings: Settings = Depends(get_settings)):
+    ctx = _ctx(settings)
+    text = "\n".join(x for x in (req.title, req.text) if x)
+    lang = req.lang or score_text(ctx, text, title=req.title)["lang"]
+    key = _adhoc_key(req)
+    path = Path(settings.DATA_DIR) / "applications" / "adhoc" / key / settings.CV_ATTACHMENT_NAME
+    doc, info = await render_pdf(ctx.inventory, path, text, lang)
+    return {"pdf_url": f"/api/ats/cv/{key}.pdf", "render": info, "selection": doc.selection}
+
+
+@ats_router.get("/cv/{key}.pdf")
+async def ats_cv_download(key: str, settings: Settings = Depends(get_settings)):
+    if not key.isalnum():
+        raise HTTPException(400, "Geçersiz anahtar")
+    path = Path(settings.DATA_DIR) / "applications" / "adhoc" / key / settings.CV_ATTACHMENT_NAME
+    if not path.exists():
+        raise HTTPException(404, "CV bulunamadı")
+    return FileResponse(path, media_type="application/pdf", filename=settings.CV_ATTACHMENT_NAME)

@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     CV_PATH: str = "~/Desktop/job/CV.pdf"
     CV_ATTACHMENT_NAME: str = "Tunahan_Basar_CV.pdf"
 
+    # İlana özel CV'lerin kaynağı (onaylı maddeler). Repoya girmez.
+    CV_INVENTORY_PATH: str = "data/profile/cv_inventory.yaml"
+
     class Config:
         env_file = ".env"
 

@@ -1,0 +1,138 @@
+# ATS beceri sözlüğü: kanonik beceri -> ilanda/CV'de geçebilecek yazımlar.
+#
+# Eşleştirme, metin küçük harfe ve ASCII'ye indirgendikten sonra kelime
+# sınırlarıyla yapılır ("Spring Boot" == "spring-boot" değil, alias ekleyin).
+# `cs` (case-sensitive) altındaki yazımlar orijinal metinde büyük/küçük harfe
+# duyarlı aranır; "Go", "REST", "AI" gibi kısa kelimeler için gerekli.
+# `implies`: bu beceri varsa kapsanmış sayılan genel beceriler.
+# `weight`: ilan değerlendirmesinde ağırlık (varsayılan 1). Çok genel
+# kavramlar (git, agile) daha düşük ağırlıklıdır.
+
+# --- Programlama dilleri ---
+java: {label: Java, aliases: [java, java 8, java 11, java 17, java 21, jdk, j2ee, jakarta ee]}
+kotlin: {label: Kotlin, aliases: [kotlin]}
+go: {label: Go, aliases: [golang, go lang], cs: [Go, GO]}
+csharp: {label: "C#", aliases: ["c#", c sharp, csharp]}
+python: {label: Python, aliases: [python, python3]}
+javascript: {label: JavaScript, aliases: [javascript, js, ecmascript, es6]}
+typescript: {label: TypeScript, aliases: [typescript, ts]}
+sql: {label: SQL, aliases: [sql, t-sql, pl/sql, plsql]}
+cpp: {label: "C++", aliases: ["c++", cpp]}
+php: {label: PHP, aliases: [php, laravel], weight: 1}
+ruby: {label: Ruby, aliases: [ruby, rails, ruby on rails]}
+rust: {label: Rust, cs: [Rust]}
+scala: {label: Scala, aliases: [scala]}
+dart: {label: Dart, cs: [Dart]}
+
+# --- Backend çatıları ---
+spring: {label: Spring, aliases: [spring framework, spring mvc, spring]}
+spring_boot: {label: Spring Boot, aliases: [spring boot, springboot, spring-boot], implies: [spring, java]}
+spring_cloud: {label: Spring Cloud, aliases: [spring cloud, eureka, spring cloud gateway], implies: [spring]}
+spring_security: {label: Spring Security, aliases: [spring security], implies: [spring]}
+jpa: {label: JPA / Hibernate, aliases: [jpa, hibernate, spring data jpa, spring data]}
+dotnet: {label: .NET, aliases: [.net, dotnet, .net core, net core, .net framework, .net 6, .net 7, .net 8]}
+aspnet: {label: ASP.NET Core, aliases: [asp.net, asp.net core, asp.net mvc, asp.net web api], implies: [dotnet, csharp]}
+ef_core: {label: Entity Framework, aliases: [entity framework, ef core, entity framework core], implies: [dotnet]}
+maui: {label: .NET MAUI, aliases: [.net maui, maui, xamarin]}
+fiber: {label: Go Fiber, aliases: [go fiber, gofiber, fiber framework], implies: [go]}
+gin: {label: Gin, aliases: [gin framework, gin-gonic]}
+fastapi: {label: FastAPI, aliases: [fastapi], implies: [python]}
+django: {label: Django, aliases: [django], implies: [python]}
+flask: {label: Flask, aliases: [flask], implies: [python]}
+nodejs: {label: Node.js, aliases: [node.js, nodejs, node js]}
+express: {label: Express, aliases: [express.js, expressjs]}
+nestjs: {label: NestJS, aliases: [nestjs, nest.js]}
+
+# --- API ve mimari ---
+rest: {label: REST API, aliases: [rest api, rest apis, restful, restful api, rest servis, rest servisleri, rest services], cs: [REST]}
+graphql: {label: GraphQL, aliases: [graphql]}
+grpc: {label: gRPC, aliases: [grpc]}
+openapi: {label: OpenAPI / Swagger, aliases: [swagger, openapi, open api]}
+microservices: {label: Microservices, aliases: [microservice, microservices, micro-services, mikroservis, mikroservisler, mikro servis]}
+event_driven: {label: Event-driven architecture, aliases: [event-driven, event driven, olay güdümlü, olay tabanlı]}
+distributed: {label: Distributed systems, aliases: [distributed systems, distributed system, dağıtık sistem, dağıtık sistemler]}
+api_gateway: {label: API Gateway, aliases: [api gateway]}
+multi_tenant: {label: Multi-tenant, aliases: [multi-tenant, multitenant, multi tenant, çok kiracılı]}
+oop: {label: OOP, aliases: [oop, object-oriented, object oriented, nesne yönelimli, nesneye dayalı], cs: [OOP]}
+solid: {label: SOLID, cs: [SOLID]}
+design_patterns: {label: Design patterns, aliases: [design patterns, design pattern, tasarım desenleri, tasarım kalıpları]}
+clean_code: {label: Clean code, aliases: [clean code, temiz kod], weight: 0.5}
+ddd: {label: DDD, aliases: [domain-driven design, domain driven design], cs: [DDD]}
+websocket: {label: WebSocket, aliases: [websocket, websockets, socket.io]}
+
+# --- Veri ve mesajlaşma ---
+postgresql: {label: PostgreSQL, aliases: [postgresql, postgres, postgre sql, psql], implies: [sql]}
+mysql: {label: MySQL, aliases: [mysql, mariadb], implies: [sql]}
+mssql: {label: MSSQL, aliases: [mssql, ms sql, sql server, microsoft sql server], implies: [sql]}
+oracle: {label: Oracle, aliases: [oracle db, oracle database, oracle], implies: [sql]}
+sqlite: {label: SQLite, aliases: [sqlite]}
+mongodb: {label: MongoDB, aliases: [mongodb, mongo db, mongo]}
+redis: {label: Redis, aliases: [redis]}
+elasticsearch: {label: Elasticsearch, aliases: [elasticsearch, elastic search, elk, opensearch]}
+cassandra: {label: Cassandra, aliases: [cassandra]}
+kafka: {label: Apache Kafka, aliases: [kafka, apache kafka]}
+rabbitmq: {label: RabbitMQ, aliases: [rabbitmq, rabbit mq, amqp]}
+message_queue: {label: Message queues, aliases: [message queue, message queues, message broker, mesaj kuyruğu], weight: 0.5}
+hazelcast: {label: Hazelcast, aliases: [hazelcast]}
+voltdb: {label: VoltDB, aliases: [voltdb]}
+ignite: {label: Apache Ignite, aliases: [apache ignite]}
+akka: {label: Akka, aliases: [akka]}
+flyway: {label: Flyway / Liquibase, aliases: [flyway, liquibase, database migration, db migration]}
+caching: {label: Caching, aliases: [caching, cache, önbellek], weight: 0.5}
+nosql: {label: NoSQL, aliases: [nosql], weight: 0.5}
+
+# --- Frontend / mobil ---
+react: {label: React, aliases: [react, react.js, reactjs]}
+nextjs: {label: Next.js, aliases: [next.js, nextjs], implies: [react]}
+angular: {label: Angular, aliases: [angular, angularjs]}
+vue: {label: Vue, aliases: [vue, vue.js, vuejs, nuxt]}
+react_native: {label: React Native, aliases: [react native, expo], implies: [react]}
+flutter: {label: Flutter, aliases: [flutter]}
+html_css: {label: HTML/CSS, aliases: [html, css, html5, css3, tailwind], weight: 0.5}
+
+# --- Test ---
+junit: {label: JUnit, aliases: [junit, junit5, junit 5, mockito], implies: [unit_testing]}
+pytest: {label: pytest, aliases: [pytest], implies: [unit_testing]}
+testcontainers: {label: Testcontainers, aliases: [testcontainers], implies: [unit_testing]}
+unit_testing: {label: Unit testing, aliases: [unit test, unit tests, unit testing, birim test, birim testleri, integration test, integration tests, entegrasyon testi, tdd, test-driven]}
+
+# --- DevOps / altyapı ---
+docker: {label: Docker, aliases: [docker, dockerfile, containerization, konteyner]}
+docker_compose: {label: Docker Compose, aliases: [docker compose, docker-compose], implies: [docker]}
+kubernetes: {label: Kubernetes, aliases: [kubernetes, k8s, helm, openshift]}
+cicd: {label: CI/CD, aliases: [ci/cd, ci cd, cicd, continuous integration, continuous delivery, continuous deployment, sürekli entegrasyon]}
+github_actions: {label: GitHub Actions, aliases: [github actions], implies: [cicd]}
+gitlab_ci: {label: GitLab CI, aliases: [gitlab ci, gitlab-ci], implies: [cicd]}
+jenkins: {label: Jenkins, aliases: [jenkins], implies: [cicd]}
+git: {label: Git, aliases: [git, github, gitlab, bitbucket], weight: 0.5}
+linux: {label: Linux, aliases: [linux, ubuntu, unix, bash, shell scripting, systemd]}
+aws: {label: AWS, aliases: [aws, amazon web services, ec2, s3, aws lambda]}
+azure: {label: Azure, aliases: [azure, microsoft azure]}
+gcp: {label: Google Cloud, aliases: [gcp, google cloud, google cloud platform]}
+cloud: {label: Cloud, aliases: [cloud, bulut], weight: 0.5}
+terraform: {label: Terraform, aliases: [terraform, ansible]}
+nginx: {label: Nginx, aliases: [nginx, reverse proxy]}
+monitoring: {label: Monitoring, aliases: [prometheus, grafana, observability, monitoring, izleme]}
+security: {label: Application security, aliases: [oauth, oauth2, jwt, authentication, authorization, rate limiting, mfa, multi-factor authentication, güvenlik açığı, owasp]}
+logging: {label: Logging, aliases: [log4j, logback, slf4j, logging], weight: 0.5}
+
+# --- Yapay zeka ---
+llm: {label: LLM, aliases: [llm, llms, large language model, large language models, büyük dil modeli, gpt, chatgpt, gemini, claude, openai, llama, local llm, yerel llm]}
+langchain: {label: LangChain, aliases: [langchain, langgraph]}
+rag: {label: RAG, aliases: [retrieval-augmented, retrieval augmented, vector database, vektör veritabanı, embeddings], cs: [RAG]}
+agents: {label: AI agents, aliases: [multi-agent, multi agent, ai agent, ai agents, agentic, çok ajanlı]}
+mcp: {label: MCP, aliases: [model context protocol], cs: [MCP]}
+ml: {label: Machine learning, aliases: [machine learning, makine öğrenmesi, makine öğrenimi, scikit-learn, sklearn]}
+deep_learning: {label: Deep learning, aliases: [deep learning, derin öğrenme, neural network, neural networks, cnn, lstm]}
+tensorflow: {label: TensorFlow, aliases: [tensorflow, keras]}
+pytorch: {label: PyTorch, aliases: [pytorch]}
+computer_vision: {label: Computer vision, aliases: [computer vision, görüntü işleme, image processing, yolo, yolov8, yolox, opencv, bilgisayarlı görü]}
+data_labeling: {label: Data labeling, aliases: [cvat, data annotation, data labeling, veri etiketleme]}
+ai: {label: AI, aliases: [artificial intelligence, yapay zeka, yapay zekâ], cs: [AI]}
+
+# --- Süreç / araçlar ---
+agile: {label: Agile/Scrum, aliases: [agile, scrum, kanban, çevik], weight: 0.5}
+jira: {label: Jira, aliases: [jira, confluence], weight: 0.5}
+algorithms: {label: Algorithms & data structures, aliases: [algorithms, data structures, algoritma, algoritmalar, veri yapıları]}
+iot: {label: IoT, aliases: [iot, internet of things, nesnelerin interneti, mqtt]}
+gps_rtls: {label: GPS/RTLS, aliases: [gps, rtls, telematics, telematik, konum takibi]}
