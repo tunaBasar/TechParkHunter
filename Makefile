@@ -1,4 +1,4 @@
-.PHONY: dev backend frontend install clean scrape scrape-all
+.PHONY: dev backend frontend install clean scrape scrape-all browser-login browser-check collect-jobs
 
 install:
 	cd backend && uv sync
@@ -32,3 +32,14 @@ clean:
 	rm -f backend/techpark_hunter.db
 	rm -rf backend/data/companies/*.json
 	@echo "🧹 Temizlendi!"
+
+# Otomasyon tarayıcı profiline tek seferlik giriş: make browser-login SITE=linkedin
+browser-login:
+	@if [ -z "$(SITE)" ]; then echo "Kullanım: make browser-login SITE=linkedin|indeed|kariyernet|youthall|jobgether"; exit 1; fi
+	cd backend && uv run python -m scripts.browser_login $(SITE)
+
+browser-check:
+	cd backend && uv run python -m scripts.browser_login --check
+
+collect-jobs:
+	cd backend && uv run python -m scripts.collect_jobs
