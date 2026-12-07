@@ -40,6 +40,15 @@ def init() -> None:
     search_profile.init()
     store.init()
 
+    from app.ai import portability
+    from app.ai.evaluate import evaluate_new_job
+    from app.platform import scheduler
+
+    portability.register()
+    # Toplamadan sonra (en geç 15 dk içinde) yeni ilanları değerlendirir; kilitli,
+    # aynı anda iki değerlendirme çalışmaz. Sağlayıcı yoksa sessizce atlar.
+    scheduler.register_job("evaluate_new", evaluate_new_job, interval=900)
+
 
 def _ai_error(exc: Exception) -> HTTPException:
     if isinstance(exc, ProviderNotConfigured):

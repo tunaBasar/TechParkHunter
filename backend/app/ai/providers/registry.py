@@ -92,10 +92,18 @@ class ProviderRegistry:
         secret = (secret or "").strip() or None
         if (type, mode) in SECRET_REQUIRED and not secret:
             raise ValueError("Bu sağlayıcı için anahtar/token gerekli")
+        rec = self.add_record(type, mode, label, model)
+        if secret:
+            self.secrets.set(secret_name(rec["id"]), secret)
+        return self.get(rec["id"])
+
+    def add_record(self, type: str, mode: str, label: str, model: str | None = None) -> dict:
+        """Sırsız kayıt (içe aktarma için). `model` serbest metindir."""
+        if (type, mode) not in ADAPTERS:
+            raise ValueError("Geçersiz sağlayıcı türü ya da modu")
+        model = (model or "").strip()[:100] or None
         pid = uuid.uuid4().hex[:12]
         now = _now()
-        if secret:
-            self.secrets.set(secret_name(pid), secret)
         with connect(self.db_path) as c:
             c.execute("INSERT INTO ai_providers (id, type, mode, label, model, status, created_at,"
                       " updated_at) VALUES (?,?,?,?,?, 'untested', ?, ?)",

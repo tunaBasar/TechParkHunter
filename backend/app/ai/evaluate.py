@@ -8,6 +8,7 @@ zekaya yalnızca bilgi olarak verilir. Toplu değerlendirme, ATS puanı
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 
@@ -90,19 +91,61 @@ def eval_threshold() -> int:
         return 40
 
 
+# Aynı anda tek toplu değerlendirme (zamanlayıcı + API).
+_lock = asyncio.Lock()
+
+
 async def evaluate_pending(store, force: bool = False, limit: int = 50,
-                           threshold: int | None = None) -> dict:
-    """ATS puanı eşiğin üstündeki (henüz değerlendirilmemiş) ilanları değerlendirir."""
+                           threshold: int | None = None, notify: bool = False) -> dict:
+    """ATS puanı eşiğin üstündeki (henüz değerlendirilmemiş) ilanları değerlendirir.
+    `notify` ise yeni "apply" kararları için tek özet bildirim gönderir."""
+    if _lock.locked():
+        return {"skipped": "Başka bir değerlendirme sürüyor", "evaluated": 0}
+    async with _lock:
+        return await _evaluate_pending(store, force, limit, threshold, notify)
+
+
+async def _evaluate_pending(store, force, limit, threshold, notify) -> dict:
     threshold = eval_threshold() if threshold is None else threshold
     jobs, _ = await store.list(min_score=threshold, limit=1000)
     todo = [j for j in jobs if force or not (j.ai_eval or {}).get("decision")][:limit]
     stats = {"threshold": threshold, "candidates": len(todo), "evaluated": 0, "errors": []}
+    applied = []
     for job in todo:
         try:
-            await evaluate_job(job, store)
+            result = await evaluate_job(job, store)
             stats["evaluated"] += 1
+            if result["decision"] == "apply":
+                applied.append(job)
         except ProviderNotConfigured:
             raise
         except ProviderError as exc:
             stats["errors"].append({"job_id": job.id, "error": str(exc)[:300]})
+    stats["apply"] = [j.id for j in applied]
+    if notify and applied:
+        notify_apply(applied)
+    return stats
+
+
+def notify_apply(jobs: list) -> int:
+    """Yeni uygun ilanlar için tek özet bildirim; url ilk ilanın detayı."""
+    from app.platform.push import send_push
+
+    names = ", ".join(f"{j.company} {j.title}".strip() for j in jobs[:3])
+    more = f" ve {len(jobs) - 3} ilan daha" if len(jobs) > 3 else ""
+    return send_push(f"{len(jobs)} yeni uygun ilan", f"{names}{more}", url=f"/jobs/{jobs[0].id}")
+
+
+async def evaluate_new_job() -> dict | None:
+    """Zamanlayıcı işi: eşik üstündeki yeni ilanları değerlendirir. Sağlayıcı
+    atanmamışsa sessizce atlar (log'a yazar)."""
+    from app.api.deps import get_job_store
+
+    try:
+        stats = await evaluate_pending(get_job_store(), notify=True)
+    except ProviderNotConfigured:
+        logger.info("Değerlendirme atlandı: 'evaluate' görevine sağlayıcı atanmamış")
+        return None
+    if stats.get("evaluated"):
+        logger.info("Yeni ilan değerlendirmesi: %s", stats)
     return stats

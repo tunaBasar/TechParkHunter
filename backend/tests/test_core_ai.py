@@ -104,10 +104,15 @@ def task_of(system: str) -> str:
 
 
 @pytest.fixture
-def client(env):
+def client(env, monkeypatch):
     from app.api.deps import get_job_store
     from app.api.routes import core_ai
     from app.jobs.models import JobStore
+    from app.platform import portability, scheduler
+
+    # init() global kayıt yapar (bölümler, zamanlayıcı); diğer testlere sızmasın.
+    monkeypatch.setattr(portability, "_sections", dict(portability._sections))
+    monkeypatch.setattr(scheduler, "_jobs", dict(scheduler._jobs))
 
     app = FastAPI()
     core_ai.include(app)
@@ -556,3 +561,82 @@ def test_evaluate_threshold_and_decision_filter(client, env):
     r = client.post("/api/jobs/b/evaluate")
     assert r.status_code == 200 and r.json()["ai_eval"]["decision"] in ("apply", "skip")
     assert client.post("/api/jobs/yok/evaluate").status_code == 404
+
+
+# --- Faz 2 entegrasyonu -------------------------------------------------------
+
+def test_scheduled_evaluation_skips_without_provider_and_notifies(client, env, monkeypatch):
+    from app.ai import evaluate
+    from app.api import deps
+    from app.platform import push
+
+    store = client.store
+    monkeypatch.setattr(deps, "get_job_store", lambda: store)
+    sent = []
+    monkeypatch.setattr(push, "send_push", lambda t, b, url="/": sent.append((t, b, url)) or 1)
+    asyncio.run(store.upsert([_job("a", 80), _job("c", 75), _job("b", 10)]))
+
+    assert asyncio.run(evaluate.evaluate_new_job()) is None and not sent  # sağlayıcı yok
+
+    assign_all(env)
+    env.responder = lambda s, p, sc: {"score": 90, "decision": "apply", "reasons": ["Uygun"],
+                                      "risks": []}
+    stats = asyncio.run(evaluate.evaluate_new_job())
+    assert stats["evaluated"] == 2 and len(sent) == 1
+    title, body, url = sent[0]
+    assert title == "2 yeni uygun ilan" and "Mavi Bulut Backend Developer" in body
+    assert url in ("/jobs/a", "/jobs/c")
+    assert asyncio.run(evaluate.evaluate_new_job())["evaluated"] == 0 and len(sent) == 1
+
+
+def test_evaluation_lock_prevents_parallel_runs(client, env):
+    from app.ai import evaluate
+
+    async def run():
+        async with evaluate._lock:
+            return await evaluate.evaluate_pending(client.store)
+
+    assert asyncio.run(run())["skipped"]
+
+
+def test_export_import_sections_without_secrets(client, env):
+    from app.ai import portability
+    from app.ai.providers.registry import get_registry
+    from app.knowledge.store import add_document, add_suggestion, corpus
+
+    pid = assign_all(env)
+    get_registry().add("openai", "api_key", "GPT", "sk-ikinci-GIZLI-999", model="gpt-x")
+    search_profile.set_profile("Profil metni")
+    add_document("hayat.md", LIFE_DOC.encode())
+    add_suggestion("https://e.x", "Olgu", "kanıt")
+
+    blob = b"".join(portability.export_providers().values()) + \
+        b"".join(portability.export_knowledge().values()) + \
+        b"".join(portability.export_profile().values())
+    for bad in (SECRET.encode(), b"sk-ikinci", b"ai_provider_", pid.encode()):
+        assert bad not in blob
+    prov = json.loads(portability.export_providers()["providers.json"])
+    assert {"type": "openai", "mode": "api_key", "label": "GPT", "model": "gpt-x"} in prov
+
+    exported = (portability.export_profile(), portability.export_knowledge(),
+                portability.export_providers())
+    # Temiz bir veritabanına içe aktar.
+    from app.platform import db as pdb
+    import tempfile, os
+    pdb.set_db_path(os.path.join(tempfile.mkdtemp(), "yeni.db"))
+    reg_mod.set_registry(reg_mod.ProviderRegistry(secrets=FakeSecrets()))
+    assert portability.import_profile(exported[0]) == 1
+    assert portability.import_knowledge(exported[1]) == 2
+    assert portability.import_knowledge(exported[1]) == 0  # tekrar eklemez
+    assert portability.import_providers(exported[2]) == 2
+    assert search_profile.get_profile()["text"] == "Profil metni"
+    assert "Hal Takip" in corpus()
+    provs = get_registry().list()
+    assert all(not p["has_secret"] and p["status"] == "untested" for p in provs)
+
+
+def test_provider_model_free_text(client):
+    r = client.post("/api/ai/providers", json={"type": "gemini", "mode": "cli",
+                                               "model": " gemini-3-pro-preview "})
+    assert r.json()["model"] == "gemini-3-pro-preview"
+    assert client.get("/api/ai/providers").json()[0]["model"] == "gemini-3-pro-preview"
