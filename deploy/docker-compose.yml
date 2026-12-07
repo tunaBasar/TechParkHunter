@@ -26,6 +26,7 @@ services:
       DOMAIN: ${DOMAIN:?DOMAIN gerekli (örn. benim.duckdns.org)}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./pwa:/srv/pwa:ro
       - caddy_data:/data
       - caddy_config:/config
 

@@ -73,6 +73,27 @@ Uygulama tek kullanıcılıktır: herkes kendi sunucusuna kurar. Aşağıdaki yo
 4. *Networking > VCN > Security List > Ingress Rules*: kaynak `0.0.0.0/0`, TCP **80** ve **443** ekle.
 5. VM içinde güvenlik duvarını aç: `sudo iptables -I INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT && sudo netfilter-persistent save` (Ubuntu imajında iptables kuralları varsayılan olarak kapalı portlar içerir).
 
+### Tek sunucu kurulumu (Oracle, alan adı olmadan)
+Alan adı almadan tek sunucuda hem API'yi hem arayüzü (PWA) Caddy ile aynı kökenden servis edebilirsin (CORS gerekmez, Netlify şart değil; Netlify yolu aşağıda seçenek olarak durur).
+
+1. **Adres:** sunucunun IP'sini tireli yaz: `203.0.113.10` için `203-0-113-10.sslip.io`. Caddy bu adres için Let's Encrypt sertifikasını kendisi alır. Ortak sslip.io limitine takılırsan (sertifika hatası) `203-0-113-10.nip.io` adresine geç, `DOMAIN` ve aşağıdaki adresleri güncelle.
+2. **Portlar:** Oracle'da iki yerde açılmalı. (a) Konsolda VCN > Security List'e 80 ve 443 TCP giriş kuralı. (b) Ubuntu iptables:
+   ```bash
+   sudo iptables -I INPUT -p tcp --dport 80 -j ACCEPT
+   sudo iptables -I INPUT -p tcp --dport 443 -j ACCEPT
+   sudo netfilter-persistent save
+   ```
+3. **`backend/.env`:** `TPH_MASTER_KEY` (üret ve **yedekle**, kaybedersen sır kasası çözülemez), `AUTH_REQUIRED=true`, `ALLOWED_ORIGINS=https://<alan>`, `MCP_PUBLIC_URL=https://<alan>`. `DATA_DIR` ve `DATABASE_URL` satırlarını `.env`'e BOŞ yazma: compose `env_file` Dockerfile'daki ENV değerini boş değerle ezer, satırı hiç yazma.
+4. **`deploy/.env`:** `DOMAIN=203-0-113-10.sslip.io`
+5. **İlk kurulum kodu:** arayüzde şifre belirlerken istenir: `docker compose exec api cat /app/data/setup_code.txt` (`deploy/` içinde).
+6. **Güncelleme:** yerel makineden, değişiklikleri commit ettikten sonra:
+   ```bash
+   TPH_SSH=ubuntu@IP TPH_SSH_KEY=~/.ssh/anahtar deploy/sync.sh
+   ```
+   Betik arayüzü derler, commit'lenmiş HEAD'i ve `dist`'i gönderir, `docker compose up -d --build` çalıştırır ve `/health` kontrol eder. `.env` ve veri dosyaları gönderilmez.
+7. **Yedekleme:** Docker volume'ları (`docker volume ls`, bkz. bölüm 12) ve uygulamadan *Dışa aktar*. `TPH_MASTER_KEY` ayrıca saklanmalı.
+8. **Not:** Oracle uzun süre boşta kalan Always Free sunucuları geri alabilir. Sunucuyu düzenli kullan ya da CPU/ağ etkinliğini düşük tutma, yedeği sunucu dışında tut.
+
 ### 2. Alan adı
 HTTPS için bir alan adı gerekir. Ücretsiz seçenek: <https://www.duckdns.org> üzerinde bir alt alan adı (`benim.duckdns.org`) oluştur ve VM'in genel IP'sine yönlendir. Kendi alan adın varsa bir `A` kaydı ekle. Caddy sertifikayı otomatik alır.
 

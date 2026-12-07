@@ -29,7 +29,21 @@ export default defineConfig({
         // Çevrimdışı kabuk: derlenen dosyalar önbelleğe alınır, API asla önbelleğe alınmaz.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//],
+        // Aynı kökende servis edilince backend yolları (API, MCP, OAuth) SPA kabuğuna düşmemeli.
+        navigateFallbackDenylist: [
+          /^\/api(\/|$)/,
+          /^\/mcp(\/|$)/,
+          /^\/mcp-auth(\/|$)/,
+          /^\/authorize(\/|$|\?)/,
+          /^\/token(\/|$)/,
+          /^\/register(\/|$)/,
+          /^\/revoke(\/|$)/,
+          /^\/\.well-known\//,
+          /^\/health(\/|$)/,
+          /^\/docs(\/|$)/,
+          /^\/redoc(\/|$)/,
+          /^\/openapi\.json$/,
+        ],
         importScripts: ['push-sw.js'],
         cleanupOutdatedCaches: true,
       },
