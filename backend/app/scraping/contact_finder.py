@@ -26,6 +26,15 @@ PAGE_TIMEOUT_MS = 15000
 
 # Yaygın iletişim sayfası yolları (TR + EN). Ana sayfada mailto: bulunamazsa
 # sırayla bu yollar denenir.
+# İK adresi çoğunlukla kariyer sayfasında yazar; önce bunlara bakılır.
+CAREER_PAGE_PATHS = [
+    "/kariyer",
+    "/insan-kaynaklari",
+    "/career",
+    "/careers",
+    "/tr/kariyer",
+]
+
 CONTACT_PAGE_PATHS = [
     "/iletisim",
     "/iletisim.html",
@@ -46,6 +55,32 @@ IGNORED_LOCAL_PARTS = {"noreply", "no-reply", "webmaster", "postmaster", "exampl
 EMAIL_REGEX = re.compile(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}")
 
 
+# Adres türüne göre öncelik: 0 = İK/kariyer, 1 = genel, 2 = kişi/diğer,
+# 3 = başvuru için uygun olmayan (satış, destek, admin...). Kasım 2026'da
+# letstalk@testinium.com (satış formu) reddetti, admin@levelend.com.tr yoktu.
+HR_WORDS = ("kariyer", "career", "ik", "hr", "insankaynak", "ik.", "jobs", "job", "cv",
+            "basvuru", "recruit", "isealim", "ise-alim", "talent", "people")
+GENERAL_WORDS = ("info", "bilgi", "iletisim", "contact", "hello", "merhaba", "office", "ofis",
+                 "mail", "genel", "kurumsal", "corporate")
+BAD_WORDS = ("sales", "satis", "destek", "support", "admin", "letstalk", "marketing",
+             "pazarlama", "muhasebe", "accounting", "finance", "finans", "kvkk", "privacy",
+             "mobile", "demo", "partner", "press", "basin", "abuse", "billing", "fatura",
+             "teklif", "order", "siparis", "servis", "service", "help", "yardim", "tech",
+             "teknik", "noc", "it@", "webadmin", "hostmaster")
+
+
+def email_rank(email: str) -> int:
+    local = email.split("@", 1)[0].lower()
+    if any(local == w or local.startswith(w + ".") or local.startswith(w + "-") or w in local
+           for w in HR_WORDS if len(w) > 2) or local in {"ik", "hr"}:
+        return 0
+    if any(w in local for w in BAD_WORDS) or any(w == local for w in ("it",)):
+        return 3
+    if any(local == w or local.startswith(w) for w in GENERAL_WORDS):
+        return 1
+    return 2
+
+
 def _is_plausible_email(email: str) -> bool:
     local_part = email.split("@", 1)[0].lower()
     if local_part in IGNORED_LOCAL_PARTS:
@@ -55,42 +90,48 @@ def _is_plausible_email(email: str) -> bool:
     return True
 
 
-async def _extract_mailto_from_page(page) -> Optional[str]:
+async def _extract_emails_from_page(page) -> list[str]:
+    found: list[str] = []
     try:
         hrefs = await page.eval_on_selector_all(
             "a[href^='mailto:']", "els => els.map(el => el.getAttribute('href'))"
         )
     except Exception as exc:
         logger.debug(f"mailto extraction failed: {exc}")
-        return None
-
+        hrefs = []
     for href in hrefs:
         if not href:
             continue
-        # "mailto:info@x.com?subject=..." gibi ekstra parametreleri temizle.
         candidate = href.replace("mailto:", "").split("?")[0].strip()
         match = EMAIL_REGEX.search(candidate)
         if match and _is_plausible_email(match.group(0)):
-            return match.group(0)
-
-    # mailto linki yoksa, sayfa metninde geçen bir e-posta adresine bak
-    # (bazı siteler mailto: kullanmadan düz metin olarak yazıyor).
+            found.append(match.group(0).lower())
     try:
         body_text = await page.inner_text("body")
     except Exception:
-        return None
-
+        body_text = ""
     for match in EMAIL_REGEX.finditer(body_text or ""):
-        candidate = match.group(0)
-        if _is_plausible_email(candidate):
-            return candidate
+        if _is_plausible_email(match.group(0)):
+            found.append(match.group(0).lower())
+    return found
 
-    return None
+
+def _best(emails: list[str], site_host: str) -> Optional[str]:
+    """Sitenin kendi alan adındaki adresleri öne alır, sonra türüne göre sıralar."""
+    if not emails:
+        return None
+    host = site_host.lower().replace("www.", "")
+    def key(e: str):
+        dom = e.split("@")[-1]
+        same = dom == host or host.endswith("." + dom) or dom.endswith("." + host)
+        return (0 if same else 1, email_rank(e))
+    return sorted(dict.fromkeys(emails), key=key)[0]
 
 
 async def find_contact_email(website_url: str) -> Optional[str]:
-    """Verilen web sitesinde ana sayfa ve yaygın iletişim sayfalarını gezip
-    bir e-posta adresi bulmaya çalışır. Bulamazsa None döner."""
+    """Ana sayfa, kariyer sayfaları ve iletişim sayfalarındaki tüm adresleri
+    toplar; İK/kariyer adresini, yoksa genel adresi (info@ gibi) seçer.
+    Hiç adres bulamazsa None döner — tahmin yapılmaz."""
 
     if not website_url:
         return None
@@ -101,6 +142,7 @@ async def find_contact_email(website_url: str) -> Optional[str]:
         parsed = urlparse(website_url)
 
     base = f"{parsed.scheme}://{parsed.netloc}"
+    collected: list[str] = []
 
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True)
@@ -108,32 +150,21 @@ async def find_contact_email(website_url: str) -> Optional[str]:
             context = await browser.new_context(user_agent=USER_AGENT)
             page = await context.new_page()
 
-            # 1) Ana sayfa
-            try:
-                await page.goto(website_url, wait_until="networkidle", timeout=PAGE_TIMEOUT_MS)
-                found = await _extract_mailto_from_page(page)
-                if found:
-                    return found
-            except PlaywrightTimeoutError:
-                logger.debug(f"Timeout loading homepage: {website_url}")
-            except Exception as exc:
-                logger.debug(f"Failed to load homepage {website_url}: {exc}")
-
-            # 2) Yaygın iletişim sayfası yolları
-            for path in CONTACT_PAGE_PATHS:
-                candidate_url = urljoin(base, path)
+            urls = [website_url] + [urljoin(base, x) for x in CAREER_PAGE_PATHS + CONTACT_PAGE_PATHS]
+            for i, url in enumerate(urls):
                 try:
-                    await page.goto(
-                        candidate_url, wait_until="networkidle", timeout=PAGE_TIMEOUT_MS
-                    )
-                    found = await _extract_mailto_from_page(page)
-                    if found:
-                        return found
+                    await page.goto(url, wait_until="networkidle", timeout=PAGE_TIMEOUT_MS)
+                    collected += await _extract_emails_from_page(page)
                 except PlaywrightTimeoutError:
-                    continue
-                except Exception:
-                    continue
-
-            return None
+                    logger.debug(f"Timeout loading {url}")
+                except Exception as exc:
+                    logger.debug(f"Failed to load {url}: {exc}")
+                best = _best(collected, parsed.netloc)
+                if best and email_rank(best) == 0:
+                    break  # İK adresi bulundu, daha fazla gezmeye gerek yok
+                # Kariyer sayfaları bittiyse ve genel bir adres varsa yeterli.
+                if best and email_rank(best) == 1 and i >= len(CAREER_PAGE_PATHS):
+                    break
+            return _best(collected, parsed.netloc)
         finally:
             await browser.close()

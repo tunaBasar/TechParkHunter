@@ -1,0 +1,45 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://izmirbilimpark.com.tr/aktif-firmalar/
+# Site yapısı: WordPress. Tek sayfada 96 aktif firma kartı (sayfalama yok).
+#   Kartta isim, "Ana Faaliyet Alanı", e-posta ve web sitesi var; ayrı detay
+#   sayfası yok. Faaliyet alanı ayrı bir elemente sarılmadığı için description
+#   olarak .firm-details metninin tamamı alınıyor; sektör etiketleme bu metinden
+#   yapılıyor. E-posta düz metin, _clean_contact_email() regex ile ayıklıyor.
+
+site:
+  name: "İzmir Bilimpark (İzmir Ekonomi Üniversitesi - İTOB OSB)"
+  slug: "izmir_bilimpark"
+  base_url: "https://izmirbilimpark.com.tr"
+  company_list_url: "https://izmirbilimpark.com.tr/aktif-firmalar/"
+
+navigation:
+  type: "pagination"
+  next_button: null
+  max_pages: 1
+
+selectors:
+  company_container: "div.row.align-items-center:has(div.firm-details)"
+  fields:
+    name:
+      selector: "h3.firm-name"
+      type: "text"
+    description:
+      selector: "div.firm-details"
+      type: "text"
+    contact_email:
+      selector: "div.firm-contact"
+      type: "text"
+    website:
+      selector: "div.firm-contact a[href^='http']"
+      type: "attribute"
+      attribute: "href"
+    logo:
+      selector: "div.firm-logo img"
+      type: "attribute"
+      attribute: "src"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "Bilgisayar ve İletişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]
