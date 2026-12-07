@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { BellPlus, Check, KeyRound, LogIn, ShieldCheck, X } from 'lucide-react';
-import { api } from '../lib/api.js';
+import { api, sourceList } from '../lib/api.js';
 import { useAsync, useToast } from '../lib/hooks.js';
 import { Empty, ErrorBox, Loading, PageHead, Switch } from '../components/ui.jsx';
 
@@ -20,7 +20,7 @@ export default function Sources() {
     try { await api.alerts.decide(a.id, ok); toast(ok ? 'Alarm kurulacak.' : 'Alarm reddedildi.'); al.reload(); } catch (e) { toast(e.message, 'err'); }
   }
   async function login(s) {
-    try { const r = await api.live.login(LOGIN_SITE[s.id] || s.id); nav(`/canli/${r.session_id}`); } catch (e) { toast(e.message, 'err'); }
+    try { const r = await api.live.login(LOGIN_SITE[s.type] || LOGIN_SITE[s.id] || s.id); nav(`/canli/${r.session_id}`); } catch (e) { toast(e.message, 'err'); }
   }
   const suggested = (al.data || []).filter((a) => a.status === 'suggested');
   const active = (al.data || []).filter((a) => a.status === 'active');
@@ -30,15 +30,15 @@ export default function Sources() {
       <PageHead title="Kaynaklar" />
       {src.loading && !src.data ? <Loading rows={3} /> : src.error ? <ErrorBox error={src.error} onRetry={src.reload} /> : (
         <div className="card">
-          {(src.data || []).map((s) => (
+          {sourceList(src.data).map((s) => (
             <div className="list-item" key={s.id}>
               <div className="grow">
                 <div className="card-title">{s.name}</div>
                 <div className="tiny muted row" style={{ gap: 4 }}>
-                  {s.needs_login ? (s.session ? <><ShieldCheck size={14} aria-hidden="true" />Oturum açık</> : <><KeyRound size={14} aria-hidden="true" />Oturum yok, sunucuda giriş gerekli</>) : 'Girişsiz kaynak'}
+                  {s.needs_browser ? (s.session === 'logged_in' ? <><ShieldCheck size={14} aria-hidden="true" />Oturum açık</> : <><KeyRound size={14} aria-hidden="true" />Oturum yok, sunucuda giriş gerekli</>) : 'Girişsiz kaynak'}
                 </div>
               </div>
-              {LOGIN_SITE[s.id] && <button className="btn btn-sm" onClick={() => login(s)} aria-label={`${s.name} için sunucu tarayıcısında giriş yap`}><LogIn size={18} aria-hidden="true" />Giriş yap</button>}
+              {(LOGIN_SITE[s.type] || LOGIN_SITE[s.id]) && <button className="btn btn-sm" onClick={() => login(s)} aria-label={`${s.name} için sunucu tarayıcısında giriş yap`}><LogIn size={18} aria-hidden="true" />Giriş yap</button>}
               <Switch checked={!!s.enabled} onChange={(v) => toggle(s, v)} label={`${s.name} kaynağı`} />
             </div>
           ))}

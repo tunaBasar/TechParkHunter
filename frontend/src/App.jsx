@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { getToken } from './lib/api.js';
 import { ToastProvider } from './components/Toast.jsx';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
 import Shell from './components/Shell.jsx';
 import Login from './pages/Login.jsx';
 import Wizard from './pages/Wizard.jsx';
@@ -34,6 +35,7 @@ export default function App() {
   return (
     <ToastProvider>
       <BrowserRouter>
+        <ErrorBoundary>
         <Routes>
           <Route path="/giris" element={<Login />} />
           <Route path="/kurulum" element={<Guard><Wizard /></Guard>} />
@@ -55,6 +57,7 @@ export default function App() {
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </ErrorBoundary>
       </BrowserRouter>
     </ToastProvider>
   );

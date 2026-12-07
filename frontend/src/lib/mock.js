@@ -21,13 +21,13 @@ const db = {
   mcpClients: [{ client_id: 'c1', name: 'Claude', redirect: 'https://claude.ai/api/mcp/auth_callback', connected_at: Math.floor(Date.now() / 1000) - 86400 * 2, last_used_at: Math.floor(Date.now() / 1000) - 3600, expires_at: Math.floor(Date.now() / 1000) + 86400 * 28 }],
   routing: { evaluate: null, cv: null, cover_letter: null, answers: null, outreach: null, alerts: null, enrich: null, validate: null },
   sources: [
-    { id: 'linkedin', name: 'LinkedIn', enabled: true, session: true, needs_login: true },
-    { id: 'indeed', name: 'Indeed', enabled: true, session: false, needs_login: false },
-    { id: 'kariyer', name: 'Kariyer.net', enabled: true, session: true, needs_login: true },
-    { id: 'youthall', name: 'Youthall', enabled: false, session: false, needs_login: true },
-    { id: 'jobgether', name: 'Jobgether', enabled: false, session: false, needs_login: false },
-    { id: 'remoteok', name: 'RemoteOK', enabled: true, session: false, needs_login: false },
-    { id: 'wwr', name: 'We Work Remotely', enabled: true, session: false, needs_login: false },
+    { id: 'linkedin', type: 'linkedin', name: 'LinkedIn', enabled: true, needs_browser: true, session: 'logged_in', last_run: null },
+    { id: 'indeed', type: 'indeed', name: 'Indeed', enabled: true, needs_browser: true, session: 'logged_out', last_run: null },
+    { id: 'kariyernet', type: 'kariyernet', name: 'Kariyer.net', enabled: true, needs_browser: true, session: 'logged_in', last_run: null },
+    { id: 'youthall', type: 'youthall', name: 'Youthall', enabled: false, needs_browser: true, session: 'logged_out', last_run: null },
+    { id: 'jobgether', type: 'jobgether', name: 'Jobgether', enabled: false, needs_browser: true, session: 'unknown', last_run: null },
+    { id: 'remoteok', type: 'remoteok', name: 'RemoteOK', enabled: true, needs_browser: false, session: 'not_required', last_run: null },
+    { id: 'wwr_backend', type: 'rss', name: 'We Work Remotely — Back-End', enabled: true, needs_browser: false, session: 'not_required', last_run: null },
   ],
   alerts: [
     { id: 'a1', source: 'linkedin', query: 'junior yazılım geliştirici', location: 'Ankara', status: 'suggested' },
@@ -179,7 +179,7 @@ export async function mockRequest(method, fullPath, body, blob) {
     return { id };
   }
   if (path === '/jobs/collect') return { collected: 3, new: 1 };
-  if (path === '/jobs/sources') return db.sources;
+  if (path === '/jobs/sources') return { sources: db.sources, title_keywords: [] };
   if ((m = path.match(/^\/jobs\/sources\/(.+)$/))) { Object.assign(find(db.sources, m[1]) || {}, body); return find(db.sources, m[1]); }
   if ((m = path.match(/^\/jobs\/([^/]+)\/evaluate$/))) {
     const j = find(db.jobs, m[1]);

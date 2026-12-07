@@ -185,3 +185,9 @@ export function liveUrl(sessionId) {
   const base = API_BASE || window.location.origin;
   return `${base.replace(/^http/, 'ws')}/api/live/${sessionId}?token=${encodeURIComponent(getToken() || '')}`;
 }
+
+// GET /jobs/sources gerçek backend'de `{...ayarlar, sources: [...]}` nesnesi döner.
+export function sourceList(data) {
+  if (Array.isArray(data)) return data;
+  return Array.isArray(data?.sources) ? data.sources : [];
+}

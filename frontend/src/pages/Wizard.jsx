@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, FileUp, Upload } from 'lucide-react';
-import { api } from '../lib/api.js';
+import { api, sourceList } from '../lib/api.js';
 import { useAsync, useToast } from '../lib/hooks.js';
 import { TASKS } from '../lib/tasks.js';
 import ProviderForm from '../components/ProviderForm.jsx';
@@ -104,7 +104,7 @@ export default function Wizard() {
             <h1>Kaynakları aç</h1>
             <p className="muted">İlanların toplanacağı siteler. Girişli kaynakların oturumu sunucudaki tarayıcıda açılır, sonra Kaynaklar ekranından durumunu görürsün.</p>
             <div className="card">
-              {(sources.data || []).map((s) => (
+              {sourceList(sources.data).map((s) => (
                 <div className="list-item" key={s.id}>
                   <span className="grow card-title">{s.name}</span>
                   <Switch checked={!!s.enabled} onChange={(v) => toggle(s, v)} label={`${s.name} kaynağı`} />
