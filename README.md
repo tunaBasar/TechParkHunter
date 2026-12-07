@@ -187,6 +187,8 @@ TechPark Hunter, claude.ai'ye (telefondaki Claude uygulaması dahil) **özel ba�
 ### Lokal geliştirme
 `cd backend && AUTH_REQUIRED=false uv run uvicorn app.main:app --reload` ve `cd frontend && npm run dev`.
 
+Arayüz duman testi (gerçek backend, kopya veriyle; masaüstü+mobil ekran görüntüleri `~/.jcode/scratch/ui_real/shots/`): `cd backend && uv run python ../frontend/scripts/ui_smoke_real.py`.
+
 ## 🛠️ CLI Komutları
 
 | Komut | Açıklama |
