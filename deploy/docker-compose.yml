@@ -7,6 +7,7 @@ services:
     env_file: ../backend/.env
     environment:
       AUTH_REQUIRED: "true"
+      TZ: "Europe/Istanbul"
       TRUSTED_PROXIES: "127.0.0.1,::1,172.16.0.0/12,10.0.0.0/8"
     volumes:
       - data:/app/data
