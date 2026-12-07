@@ -1,0 +1,9 @@
+From: Mail Delivery Subsystem <mailer-daemon@googlemail.com>
+To: tuna@example.test
+Subject: Delivery Status Notification (Failure)
+Message-ID: <bounce-1@googlemail.com>
+X-Failed-Recipients: eski@kapaliyazilim.test
+Date: Mon, 07 Dec 2026 10:02:00 +0300
+Content-Type: text/plain; charset=utf-8
+
+Adres bulunamadı: eski@kapaliyazilim.test
