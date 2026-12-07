@@ -1,0 +1,186 @@
+// Sözleşmeye (docs/api_contract.md) uygun sahte veri katmanı. Kişi ve şirketler tamamen kurgusaldır.
+const lag = (ms = 150) => new Promise((r) => setTimeout(r, ms));
+const ago = (d) => new Date(Date.now() - d * 864e5).toISOString();
+
+const db = {
+  initialized: true,
+  settings: {
+    ai_eval_threshold: 40, outreach_threshold: 70, daily_invite_limit: 10, daily_email_limit: 10,
+    cv_retention_days: 30, collect_times: ['08:30', '13:30', '19:30'], phone_cv_cache: 10,
+  },
+  profile: { text: 'Konum: Ankara ve uzaktan.\nKıdem: junior / yeni mezun, 0-2 yıl.\nYazım tarzı: sade, abartısız, kısa cümleler.\nHariç tutulan şirketler: (henüz yok)', updated_at: ago(2) },
+  docs: [
+    { id: 'd1', filename: 'hayat_belgesi.md', kind: 'md', size: 18200, created_at: ago(3) },
+    { id: 'd2', filename: 'ornek_cv.pdf', kind: 'pdf', size: 52400, created_at: ago(9) },
+  ],
+  suggestions: [
+    { id: 's1', source_url: 'https://github.com/ornek-kisi/yol-haritasi', text: 'Açık kaynak: "yol-haritasi" deposu, rota optimizasyonu için Python kütüphanesi (42 yıldız).', status: 'pending' },
+    { id: 's2', source_url: 'https://ornek-blog.dev/yazilar/fastapi-ile-kuyruk', text: 'Blog yazısı: "FastAPI ile görev kuyruğu" (2025), arka plan işleri anlatımı.', status: 'pending' },
+  ],
+  providers: [],
+  routing: { evaluate: null, cv: null, cover_letter: null, answers: null, outreach: null, alerts: null, enrich: null },
+  sources: [
+    { id: 'linkedin', name: 'LinkedIn', enabled: true, session: true, needs_login: true },
+    { id: 'indeed', name: 'Indeed', enabled: true, session: false, needs_login: false },
+    { id: 'kariyer', name: 'Kariyer.net', enabled: true, session: true, needs_login: true },
+    { id: 'youthall', name: 'Youthall', enabled: false, session: false, needs_login: true },
+    { id: 'jobgether', name: 'Jobgether', enabled: false, session: false, needs_login: false },
+    { id: 'remoteok', name: 'RemoteOK', enabled: true, session: false, needs_login: false },
+    { id: 'wwr', name: 'We Work Remotely', enabled: true, session: false, needs_login: false },
+  ],
+  alerts: [
+    { id: 'a1', source: 'linkedin', query: 'junior yazılım geliştirici', location: 'Ankara', status: 'suggested' },
+    { id: 'a2', source: 'kariyer', query: 'yazılım mühendisi stajyer', location: 'Uzaktan', status: 'suggested' },
+    { id: 'a3', source: 'indeed', query: 'python backend', location: 'Türkiye', status: 'active' },
+  ],
+};
+
+const J = (id, title, company, location, source, decision, score, reason, extra = {}) => ({
+  id, title, company, location, source, url: 'https://example.com/ilan/' + id, apply_url: 'https://example.com/basvur/' + id,
+  apply_type: 'external', remote: /uzaktan/i.test(location), salary: '', tags: ['python', 'api'], status: 'new',
+  posted_at: ago(1), collected_at: ago(0.2), notes: '',
+  description: `${title} rolü için ${company} ekibine katılacak bir geliştirici arıyoruz.\n\nSorumluluklar:\n- REST servisleri geliştirmek ve bakımını yapmak\n- Kod incelemelerine katılmak\n- Test yazmak\n\nAradığımız özellikler:\n- Python ya da benzeri bir dilde temel deneyim\n- Git ve SQL bilgisi\n- Takım çalışmasına yatkınlık`,
+  ats: { base_score: score - 6, score: score - 2, knockouts: [], flags: [], matched: ['Python', 'REST API', 'Git'], missing: ['Docker'], lang: 'tr' },
+  ai_eval: { decision, score, reason, risks: [], },
+  ...extra,
+});
+db.jobs = [
+  J('j1', 'Junior Backend Geliştirici', 'Örnek Yazılım A.Ş.', 'Ankara, ODTÜ Teknokent', 'linkedin', 'apply', 88, 'Python ve API deneyimi ilanla örtüşüyor, konum uygun, kıdem junior.'),
+  J('j2', 'Yazılım Mühendisi (Uzaktan)', 'Kuzey Bulut Teknoloji', 'Uzaktan', 'remoteok', 'apply', 81, 'Uzaktan çalışma ve Python yığını örtüşüyor. Maaş bilgisi yok.', { ai_eval: { decision: 'apply', score: 81, reason: 'Uzaktan çalışma ve Python yığını örtüşüyor. Maaş bilgisi yok.', risks: ['Maaş aralığı belirtilmemiş'] } }),
+  J('j3', 'Veri Mühendisi Stajyeri', 'Deneme Veri Çözümleri', 'Ankara, Bilkent Cyberpark', 'kariyer', 'maybe', 62, 'Veri hattı işi ilgi alanına yakın ama stajyer pozisyonu, ücret belirsiz.'),
+  J('j4', 'Mobil Uygulama Geliştirici', 'Mavi Kapı Yazılım', 'İstanbul', 'indeed', 'maybe', 55, 'React Native istiyor, belgede sınırlı deneyim var. İstanbul ofiste.', { ats: { base_score: 48, score: 53, knockouts: [], flags: ['Ofiste çalışma'], matched: ['JavaScript'], missing: ['React Native', 'Swift'], lang: 'tr' } }),
+  J('j5', 'Kıdemli Java Mimarı', 'Büyük Banka Teknoloji', 'İstanbul', 'linkedin', 'skip', 18, '8+ yıl kıdem istiyor, kıdem uyumsuz.', { ats: { base_score: 15, score: 18, knockouts: ['En az 8 yıl deneyim'], flags: [], matched: [], missing: ['Java', 'Spring'], lang: 'tr' } }),
+  J('j6', 'Full Stack Developer', 'Nimbus Labs', 'Remote (EU)', 'wwr', 'maybe', 49, 'İngilizce ilan, saat dilimi şartı var. Teknik uyum orta.', { ats: { base_score: 44, score: 47, knockouts: [], flags: ['Saat dilimi: CET'], matched: ['Python', 'SQL'], missing: ['TypeScript'], lang: 'en' } }),
+  J('j7', 'QA Otomasyon Mühendisi', 'Yıldız Savunma Sistemleri', 'Ankara', 'youthall', 'skip', 30, 'Savunma sanayi filtresi: profilde hariç tutulmuş.'),
+  J('j8', 'Python Developer', 'Orman Dijital', 'Eskişehir', 'indeed', 'apply', 74, 'Python odaklı, junior dostu, Eskişehir Teknokent.'),
+  J('j9', 'Yeni ilan, henüz değerlendirilmedi', 'Taze Teknoloji', 'Ankara', 'linkedin', null, 0, '', { ai_eval: {}, ats: { base_score: 40, score: 44, knockouts: [], flags: [], matched: ['Python'], missing: [], lang: 'tr' } }),
+];
+db.applications = [
+  { id: 'p1', job_id: 'j1', packet_id: 'pk1', company: 'Örnek Yazılım A.Ş.', title: 'Junior Backend Geliştirici', source: 'linkedin', status: 'applied', applied_at: ago(1) },
+  { id: 'p2', job_id: null, packet_id: null, company: 'Deneme Veri Çözümleri', title: 'Veri Analisti', source: 'kariyer', status: 'interview', applied_at: ago(6) },
+  { id: 'p3', job_id: null, packet_id: 'pk3', company: 'Orman Dijital', title: 'Python Developer', source: 'indeed', status: 'packet_ready', applied_at: null },
+  { id: 'p4', job_id: null, packet_id: null, company: 'Mavi Kapı Yazılım', title: 'Frontend Geliştirici', source: 'e-posta', status: 'rejected', applied_at: ago(20) },
+];
+db.queue = [
+  { id: 'q1', type: 'email', to: 'ik@ornekyazilim.example', company: 'Örnek Yazılım A.Ş.', subject: 'Junior Backend Geliştirici başvurusu', body: 'Merhaba,\n\nJunior Backend Geliştirici ilanınız için başvurdum. Python ve REST API konusunda çalıştığım projeleri özgeçmişimde bulabilirsiniz.\n\nİyi çalışmalar.' },
+  { id: 'q2', type: 'email', to: 'insankaynaklari@ormandijital.example', company: 'Orman Dijital', subject: 'Python Developer pozisyonu hakkında', body: 'Merhaba,\n\nPython Developer pozisyonuyla ilgileniyorum. Cover letter ve CV ekte.\n\nSaygılarımla.' },
+  { id: 'q3', type: 'linkedin_invite', to: 'Ayşe Örnek (İşe Alım Uzmanı)', company: 'Örnek Yazılım A.Ş.', subject: '', body: 'Merhaba Ayşe Hanım, Junior Backend ilanınız için başvurdum. Bağlanmak isterim.' },
+  { id: 'q4', type: 'linkedin_invite', to: 'Mert Deneme (Teknik İK)', company: 'Deneme Veri Çözümleri', subject: '', body: 'Merhaba Mert Bey, veri mühendisliği stajı için başvurdum, tanışmak isterim.' },
+];
+db.companies = [
+  { id: 'c1', name: 'Örnek Yazılım A.Ş.', sector: 'Yazılım', website: 'https://ornek.example', source_name: 'ODTÜ Teknokent', application_status: 'not_applied', description: 'Kurumsal yazılım ve API çözümleri.' },
+  { id: 'c2', name: 'Deneme Veri Çözümleri', sector: 'Veri', website: 'https://deneme.example', source_name: 'Bilkent Cyberpark', application_status: 'applied', description: 'Veri hattı ve analitik.' },
+  { id: 'c3', name: 'Orman Dijital', sector: 'E-ticaret', website: 'https://orman.example', source_name: 'Eskişehir Teknokent', application_status: 'not_applied', description: 'Perakende yazılımı.' },
+  { id: 'c4', name: 'Yıldız Savunma Sistemleri', sector: 'Savunma', website: 'https://yildiz.example', source_name: 'ODTÜ Teknokent', application_status: 'not_applied', description: 'Gömülü yazılım.' },
+];
+
+const find = (list, id) => list.find((x) => x.id === id);
+const PDF = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF';
+
+export async function mockRequest(method, fullPath, body, blob) {
+  await lag();
+  const [path, query = ''] = fullPath.split('?');
+  const q = new URLSearchParams(query);
+  const err = (status, detail) => Object.assign(new Error(detail), { status });
+  let m;
+
+  if (blob) return new Blob([PDF], { type: 'application/pdf' });
+  if (path === '/auth/status') return { initialized: db.initialized, setup_code_required: !db.initialized };
+  if (path === '/auth/setup') { db.initialized = true; return { token: 'mock-token' }; }
+  if (path === '/auth/login') {
+    if (body?.password === 'yanlis') throw err(401, 'Şifre yanlış.');
+    return { token: 'mock-token', expires_at: ago(-30) };
+  }
+  if (path === '/auth/logout') return { ok: true };
+  if (path === '/settings') { if (method === 'PUT') Object.assign(db.settings, body); return { ...db.settings }; }
+  if (path === '/secrets') return [];
+  if (path === '/export') return new Blob(['{}'], { type: 'application/zip' });
+  if (path === '/import') return { imported: { applications: 3, docs: 1 } };
+  if (path === '/applications') return db.applications;
+  if (path === '/push/vapid-key') return { key: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U' };
+  if (path === '/push/subscribe') return { ok: true };
+  if (path === '/profile/prompt') {
+    if (method === 'PUT') db.profile = { text: body.text, updated_at: new Date().toISOString() };
+    return db.profile;
+  }
+  if (path === '/knowledge/docs') {
+    if (method === 'POST') {
+      const f = body.file;
+      const d = { id: 'd' + Date.now(), filename: f?.name || 'belge.txt', kind: (f?.name || '').split('.').pop(), size: f?.size || 0, created_at: new Date().toISOString() };
+      db.docs.push(d);
+      return d;
+    }
+    return db.docs;
+  }
+  if ((m = path.match(/^\/knowledge\/docs\/(.+)$/))) { db.docs = db.docs.filter((d) => d.id !== m[1]); return { ok: true }; }
+  if (path === '/knowledge/enrich') return { started: true };
+  if (path === '/knowledge/suggestions') return db.suggestions;
+  if ((m = path.match(/^\/knowledge\/suggestions\/(.+)\/(accept|reject)$/))) {
+    const s = find(db.suggestions, m[1]);
+    if (s) s.status = m[2] === 'accept' ? 'accepted' : 'rejected';
+    return s;
+  }
+  if (path === '/ai/providers') {
+    if (method === 'POST') {
+      const p = { id: 'p' + Date.now(), type: body.type, mode: body.mode, label: body.label || body.type, status: 'untested' };
+      db.providers.push(p);
+      return p;
+    }
+    return db.providers;
+  }
+  if ((m = path.match(/^\/ai\/providers\/(.+)\/test$/))) {
+    const p = find(db.providers, m[1]);
+    if (p) p.status = 'ok';
+    return { ok: true, status: 'ok' };
+  }
+  if ((m = path.match(/^\/ai\/providers\/([^/]+)$/))) {
+    db.providers = db.providers.filter((p) => p.id !== m[1]);
+    Object.keys(db.routing).forEach((k) => { if (db.routing[k] === m[1]) db.routing[k] = null; });
+    return { ok: true };
+  }
+  if (path === '/ai/routing') { if (method === 'PUT') Object.assign(db.routing, body); return db.routing; }
+  if (path === '/jobs/' || path === '/jobs') {
+    let l = db.jobs;
+    if (q.get('decision')) l = l.filter((j) => j.ai_eval?.decision === q.get('decision'));
+    if (q.get('status')) l = l.filter((j) => j.status === q.get('status'));
+    return { jobs: l, total: l.length };
+  }
+  if (path === '/jobs/collect') return { collected: 3, new: 1 };
+  if (path === '/jobs/sources') return db.sources;
+  if ((m = path.match(/^\/jobs\/sources\/(.+)$/))) { Object.assign(find(db.sources, m[1]) || {}, body); return find(db.sources, m[1]); }
+  if ((m = path.match(/^\/jobs\/([^/]+)\/evaluate$/))) {
+    const j = find(db.jobs, m[1]);
+    j.ai_eval = { decision: 'maybe', score: 58, reason: 'Teknik uyum orta, kıdem uygun görünüyor. Ayrıntı için açıklamayı oku.', risks: ['Maaş belirtilmemiş'] };
+    return j;
+  }
+  if ((m = path.match(/^\/jobs\/([^/]+)$/))) {
+    const j = find(db.jobs, m[1]);
+    if (!j) throw err(404, 'İlan bulunamadı.');
+    if (method === 'PATCH') Object.assign(j, body);
+    return j;
+  }
+  if (path === '/alerts') return db.alerts;
+  if ((m = path.match(/^\/alerts\/(.+)\/(approve|reject)$/))) {
+    const a = find(db.alerts, m[1]);
+    if (a) a.status = m[2] === 'approve' ? 'active' : 'rejected';
+    return a;
+  }
+  if (path === '/companies/' || path === '/companies') {
+    let l = db.companies;
+    const s = (q.get('search') || '').toLowerCase();
+    if (s) l = l.filter((c) => c.name.toLowerCase().includes(s));
+    return { companies: l, total: l.length, page: 1, per_page: 20, total_pages: 1 };
+  }
+  if (path === '/queue') {
+    const t = q.get('type');
+    return db.queue.filter((x) => !t || x.type === t);
+  }
+  if (path === '/queue/approve') { db.queue = db.queue.filter((x) => !body.ids.includes(x.id)); return { queued: body.ids.length }; }
+  if (path === '/queue/progress') return { sent: 0, total: 0 };
+  if ((m = path.match(/^\/queue\/(.+)$/))) {
+    if (method === 'DELETE') { db.queue = db.queue.filter((x) => x.id !== m[1]); return { ok: true }; }
+    Object.assign(find(db.queue, m[1]) || {}, body);
+    return find(db.queue, m[1]);
+  }
+  throw err(404, 'Sahte veri katmanında bu uç nokta yok: ' + path);
+}

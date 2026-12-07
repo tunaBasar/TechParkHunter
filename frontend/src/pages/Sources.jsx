@@ -1,0 +1,64 @@
+import { BellPlus, Check, KeyRound, ShieldCheck, X } from 'lucide-react';
+import { api } from '../lib/api.js';
+import { useAsync, useToast } from '../lib/hooks.js';
+import { Empty, ErrorBox, Loading, PageHead, Switch } from '../components/ui.jsx';
+
+export default function Sources() {
+  const toast = useToast();
+  const src = useAsync(api.jobs.sources, []);
+  const al = useAsync(api.alerts.list, []);
+
+  async function toggle(s, enabled) {
+    try { await api.jobs.setSource(s.id, { enabled }); src.reload(); } catch (e) { toast(e.message, 'err'); }
+  }
+  async function decide(a, ok) {
+    try { await api.alerts.decide(a.id, ok); toast(ok ? 'Alarm kurulacak.' : 'Alarm reddedildi.'); al.reload(); } catch (e) { toast(e.message, 'err'); }
+  }
+  const suggested = (al.data || []).filter((a) => a.status === 'suggested');
+  const active = (al.data || []).filter((a) => a.status === 'active');
+
+  return (
+    <div className="page">
+      <PageHead title="Kaynaklar" />
+      {src.loading && !src.data ? <Loading rows={3} /> : src.error ? <ErrorBox error={src.error} onRetry={src.reload} /> : (
+        <div className="card">
+          {(src.data || []).map((s) => (
+            <div className="list-item" key={s.id}>
+              <div className="grow">
+                <div className="card-title">{s.name}</div>
+                <div className="tiny muted row" style={{ gap: 4 }}>
+                  {s.needs_login ? (s.session ? <><ShieldCheck size={14} aria-hidden="true" />Oturum açık</> : <><KeyRound size={14} aria-hidden="true" />Oturum yok, sunucuda giriş gerekli</>) : 'Girişsiz kaynak'}
+                </div>
+              </div>
+              <Switch checked={!!s.enabled} onChange={(v) => toggle(s, v)} label={`${s.name} kaynağı`} />
+            </div>
+          ))}
+        </div>
+      )}
+
+      <h2 className="section-title">Önerilen iş alarmları</h2>
+      <p className="hint" style={{ marginBottom: 8 }}>Yapay zeka Arama Profiline göre alarm önerir. Onayladığında otomasyon alarmı kurar.</p>
+      {al.loading && !al.data ? <Loading rows={2} /> : al.error ? <ErrorBox error={al.error} onRetry={al.reload} /> : suggested.length === 0 ? (
+        <Empty icon={BellPlus} title="Bekleyen alarm önerisi yok" />
+      ) : (
+        <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+          {suggested.map((a) => (
+            <li key={a.id} className="card stack" style={{ gap: 10 }}>
+              <div><div className="card-title">{a.query}</div><div className="small muted">{a.source} · {a.location}</div></div>
+              <div className="row">
+                <button className="btn btn-primary grow" onClick={() => decide(a, true)}><Check size={20} aria-hidden="true" />Onayla</button>
+                <button className="btn grow" onClick={() => decide(a, false)}><X size={20} aria-hidden="true" />Reddet</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {active.length > 0 && (
+        <>
+          <h2 className="section-title">Aktif alarmlar</h2>
+          <div className="card">{active.map((a) => <div className="list-item" key={a.id}><div className="grow"><div className="card-title">{a.query}</div><div className="tiny muted">{a.source} · {a.location}</div></div><span className="pill pill-apply">Aktif</span></div>)}</div>
+        </>
+      )}
+    </div>
+  );
+}
