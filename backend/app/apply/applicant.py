@@ -76,3 +76,30 @@ def full_name(a: dict) -> str:
 
 def schema() -> list[dict]:
     return [{"key": k, "label": label} for k, label in FIELDS]
+
+
+# --- İçe/dışa aktarma (sırsız; şifre/TC alanları hiç yok, içe aktarmada da reddedilir) ---
+
+def export_section() -> dict[str, bytes]:
+    return {"basvuran_bilgileri.json": json.dumps(get_applicant(), ensure_ascii=False, indent=2).encode()}
+
+
+def import_section(files: dict[str, bytes]) -> int:
+    data = files.get("basvuran_bilgileri.json")
+    if data is None:
+        return 0
+    try:
+        values = json.loads(data.decode("utf-8"))
+    except ValueError:
+        return 0
+    if not isinstance(values, dict):
+        return 0
+    clean = {k: v for k, v in values.items() if k in KEYS}  # bilinmeyen/yasak anahtarlar atılır
+    set_applicant(clean)
+    return 1
+
+
+def register_portability() -> None:
+    from app.platform.portability import register_section
+
+    register_section("basvuran_bilgileri", export_section, import_section)

@@ -221,7 +221,8 @@ async def _generate(packet_id: str, job) -> None:
         applicant = get_applicant()
         lang_hint = generate.detect_lang(f"{job.title}\n{job.description}")
         cv, lang, removed = await generate.generate_cv(job, lang_hint)
-        cover, r2 = await generate.generate_cover_letter(job, lang, full_name(applicant))
+        cover, r2 = await generate.generate_cover_letter(
+            job, lang, (applicant.get("cv_display_name") or "").strip() or full_name(applicant))
         answers, r3 = await generate.generate_answers(job, lang)
         out = packets_dir() / f"{packet_id}.pdf"
         info = await render_packet_pdf(cv, applicant, lang, out)

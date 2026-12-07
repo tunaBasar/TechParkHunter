@@ -26,6 +26,7 @@ def include(app) -> None:
 
 def init() -> None:
     pk.init()
+    applicant_mod.register_portability()
 
 
 async def shutdown() -> None:

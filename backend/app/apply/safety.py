@@ -107,9 +107,19 @@ _META_JS = """el => {
   // Tanınmış çok adımlı kapsayıcı: dialog/form içinde ilerleme çubuğu ya da "Adım 2/4", "Step 2 of 4".
   const dlg = el.closest('[role=dialog], dialog');
   const box = dlg || (form ? (form.parentElement || form) : null);
-  const stepRx = /(ad[ıi]m|step)\s*\d+\s*(\/|of|\/|-)\s*\d+/i;
-  const stepped = !!box && (!!box.querySelector('[role=progressbar], progress') || stepRx.test(box.innerText || ''));
-  return {tag: el.tagName.toLowerCase(), type: t, stepped, name: el.name || el.getAttribute('name') || '',
+  const stepRx = /(?:ad[ıi]m|step)\s*(\d+)\s*(?:\/|of|-)\s*(\d+)/i;
+  let stepped = false, step_current = null, step_total = null;
+  if (box) {
+    const sm = stepRx.exec(box.innerText || '');
+    const pb = box.querySelector('[role=progressbar]');
+    const pr = box.querySelector('progress');
+    if (sm) { stepped = true; step_current = +sm[1]; step_total = +sm[2]; }
+    else if (pb && pb.getAttribute('aria-valuenow') !== null && pb.getAttribute('aria-valuemax') !== null) {
+      stepped = true; step_current = +pb.getAttribute('aria-valuenow'); step_total = +pb.getAttribute('aria-valuemax'); }
+    else if (pr && pr.hasAttribute('value')) { stepped = true; step_current = +pr.value; step_total = +pr.max; }
+    else if (pb || pr) { stepped = true; }
+  }
+  return {tag: el.tagName.toLowerCase(), type: t, stepped, step_current, step_total, name: el.name || el.getAttribute('name') || '',
     id: el.id || '', label: lab.join(' '), placeholder: el.getAttribute('placeholder') || '',
     autocomplete: el.getAttribute('autocomplete') || '', aria: el.getAttribute('aria-label') || '',
     text: isBtn ? ((el.innerText || el.value || '') + ' ' + (el.getAttribute('aria-label') || '')).trim() : '',
@@ -128,9 +138,13 @@ def check_click(meta: dict, purpose: str, *, form_present: bool = False) -> str 
     if purpose == "next":
         if kind != "next":
             return f"İleri butonu değil ({kind}): {text[:40]}"
-        if meta.get("submitter") and not meta.get("stepped"):
-            # Tek sayfalık formda form gönderici "Devam/Next" son gönderim olabilir.
-            return f"Form gönderici ileri butonu ({text[:40]}) adım göstergesi olmayan formda tıklanmaz; kontrol sende."
+        if meta.get("submitter"):
+            # Tek sayfalık formda ya da son adımda form gönderici "Devam/Next" son gönderim olabilir.
+            if not meta.get("stepped"):
+                return f"Form gönderici ileri butonu ({text[:40]}) adım göstergesi olmayan formda tıklanmaz; kontrol sende."
+            cur, tot = meta.get("step_current"), meta.get("step_total")
+            if cur is not None and tot is not None and cur >= tot:
+                return f"Son adımdaki form gönderici ileri butonu ({text[:40]}) tıklanmaz; kontrol sende."
         return None
     if purpose == "open":
         if form_present:

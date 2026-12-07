@@ -216,6 +216,9 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(packets, "_hook_registered", False)
     monkeypatch.setattr(packets, "_store_override", None)
     monkeypatch.setattr(retention, "_sent_hooks", [])
+    from app.platform import portability
+
+    monkeypatch.setattr(portability, "_sections", dict(portability._sections))  # kayıt diğer testlere sızmasın
     store.add_document("hayat.md", LIFE_DOC.encode())
 
     calls = []
@@ -331,6 +334,7 @@ def test_packet_generation_grounded(client, env):
     assert "SahteElektroMakina" in removed and "Otomasyon yazılımı geliştirdim." in removed
     assert "rewrites" in p
     assert "NASA" not in p["cover_letter"] and "Hal Takip" in p["cover_letter"]
+    assert p["cover_letter"].endswith("Saygılarımla,\nDeniz Örnek")
     assert p["lang"] == "tr"
     pdf = client.get(f"/api/packets/{p['id']}/cv.pdf")
     assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
@@ -603,3 +607,72 @@ def test_cv_header_display_name_and_decoded_link():
     li = doc.person["links"][0]
     assert li["text"] == "www.linkedin.com/in/deniz-örnek" and "%C3%B6" in li["url"]
     assert build_document({}, APPLICANT, "tr").person["name"] == "Deniz Örnek"
+
+
+def test_check_click_last_step_submitter_refused():
+    m = {"text": "Devam", "submitter": True, "stepped": True}
+    assert check_click(dict(m, step_current=3, step_total=3), "next")
+    assert check_click(dict(m, step_current=100, step_total=100), "next")
+    assert check_click(dict(m, step_current=2, step_total=3), "next") is None
+    assert check_click({"text": "Devam", "submitter": False, "stepped": True, "step_current": 3,
+                        "step_total": 3}, "next") is None  # gönderici değilse son adım kuralı uygulanmaz
+
+
+def test_last_step_submitter_devam_not_clicked(tmp_path):
+    report, st = asyncio.run(_run_fill("last_step_submit_devam.html", tmp_path))
+    assert st["submitted"] == 0
+    assert report["state"] == "needs_user" and "Son adım" in report["reason"]
+
+
+def test_cover_signature_split_and_attach():
+    from app.apply.generate import attach_signature, split_signature
+
+    body, closing = split_signature("Merhaba,\nBir cümle.\n\nSaygılarımla,\nDeniz Örnek")
+    assert body == "Merhaba,\nBir cümle." and closing == "Saygılarımla,"
+    body, closing = split_signature("Hello,\nA sentence.\nDeniz Örnek")
+    assert body == "Hello,\nA sentence." and closing == ""
+    assert attach_signature("Hi.", "", "Deniz Ö.", "en") == "Hi.\n\nBest regards,\nDeniz Ö."
+    assert attach_signature("Selam.", "Saygılarımla", "D", "tr").endswith("Saygılarımla,\nD")
+
+
+def test_cover_signature_not_grounded(monkeypatch, env):
+    from app.ai import grounding
+    from app.apply import generate
+
+    seen = []
+
+    async def fin(text, kind, lang, context="", corpus_text=None):
+        seen.append(text)
+        return {"text": text, "grounding": {"removed": []}, "style": {"dropped": []}, "passed": True}
+
+    async def rt(task, system, prompt, schema=None, **kw):
+        return "Merhaba,\nPython ile çalıştım.\n\nSaygılarımla,\nYanlış İsim"
+
+    monkeypatch.setattr(grounding, "finalize_text", fin)
+    monkeypatch.setattr(generate, "run_task", rt)
+    job = type("J", (), {"title": "T", "company": "C", "location": "", "remote": None, "salary": "",
+                         "description": ""})()
+    out, _ = asyncio.run(generate.generate_cover_letter(job, "tr", "Deniz Örnek"))
+    assert out.endswith("Saygılarımla,\nDeniz Örnek") and "Yanlış İsim" not in out
+    assert all("Saygılarımla" not in s and "Yanlış" not in s for s in seen)
+
+
+def test_applicant_portability_roundtrip(env, monkeypatch):
+    from app.apply import applicant
+    from app.platform import portability
+
+    monkeypatch.setattr(portability, "_sections", dict(portability._sections))
+    applicant.register_portability()
+    assert "basvuran_bilgileri" in portability._sections
+    applicant.set_applicant({"first_name": "Deniz", "email": "deniz@ornek.example"})
+    files = applicant.export_section()
+    data = json.loads(files["basvuran_bilgileri.json"])
+    assert data["first_name"] == "Deniz"
+    assert not any(k in data for k in ("password", "sifre", "tc", "tckn"))
+    applicant.set_applicant({"first_name": "Başka"})
+    evil = dict(data, password="x", tckn="1", first_name="Deniz")
+    assert applicant.import_section({"basvuran_bilgileri.json": json.dumps(evil).encode()}) == 1
+    after = applicant.get_applicant()
+    assert after["first_name"] == "Deniz" and "password" not in after and "tckn" not in after
+    stored = json.loads(applicant.path().read_text(encoding="utf-8"))
+    assert "password" not in stored and "tckn" not in stored

@@ -227,6 +227,42 @@ async def generate_cv(job, lang_hint: str) -> tuple[dict, str, list]:
     return cv, lang, removed
 
 
+CLOSINGS = {"tr": "Saygılarımla,", "en": "Best regards,"}
+_CLOSING_RX = re.compile(r"^(saygılarımla|saygilarimla|sevgilerimle|iyi çalışmalar|teşekkürler|"
+                         r"best regards|kind regards|warm regards|regards|sincerely|yours sincerely|"
+                         r"best|thanks|thank you|cheers)[,.!]*$", re.I)
+
+
+def split_signature(text: str) -> tuple[str, str]:
+    """Metnin sonundaki kapanış/imza satırlarını ayırır: (gövde, kapanış kalıbı)."""
+    lines = (text or "").rstrip().splitlines()
+    closing = ""
+    while lines:
+        last = lines[-1].strip()
+        if not last:
+            lines.pop()
+            continue
+        if _CLOSING_RX.match(last):
+            closing = last
+            lines.pop()
+            break
+        words = last.split()
+        name_like = (len(words) <= 4 and not re.search(r"[.!?:;]$", last)
+                     and all(w[:1].isupper() for w in words))
+        if name_like and not closing:
+            lines.pop()
+            continue
+        break
+    return "\n".join(lines).rstrip(), closing
+
+
+def attach_signature(body: str, closing: str, name: str, lang: str) -> str:
+    closing = closing or CLOSINGS.get(lang, CLOSINGS["en"])
+    if not closing.endswith(","):
+        closing = closing.rstrip(".!") + ","
+    return body.rstrip() + "\n\n" + closing + (f"\n{name}" if name else "")
+
+
 async def generate_cover_letter(job, lang: str, applicant_name: str) -> tuple[str, list]:
     context = _job_context(job)
     raw = await run_task("cover_letter", COVER_SYSTEM,
@@ -234,8 +270,9 @@ async def generate_cover_letter(job, lang: str, applicant_name: str) -> tuple[st
                          None, lang=lang, knowledge_query=f"{job.title} {job.description[:1500]}")
     text = raw if isinstance(raw, str) else str(raw.get("text", "")) if isinstance(raw, dict) else ""
     removed: list = []
-    out = await _final(text, "cover_letter", lang, context, _corpus(), "cover_letter", removed)
-    return out, removed
+    body, closing = split_signature(text)  # imza doğrulayıcıya girmez
+    out = await _final(body, "cover_letter", lang, context, _corpus(), "cover_letter", removed)
+    return attach_signature(out, closing, applicant_name, lang), removed
 
 
 async def generate_answers(job, lang: str) -> tuple[list[dict], list]:
