@@ -56,6 +56,51 @@ Bu projede birden fazla ajan aynı çalışma dizininde paralel çalışır. Ön
   Arama Profili ve Hayat Belgesi bağlamını kendisi ekler. Sağlayıcı atanmadıysa
   `ProviderNotConfigured` fırlatır.
 
+## Faz 3: sahiplik ve hatlar arası arayüzler
+
+| Hat | Sahip olduğu yerler |
+|---|---|
+| `apply` | `backend/app/apply/` (paket, CV üretimi, form doldurucu, güvenli tıklama/doldurma, başvuran bilgileri), `backend/app/live/` (canlı görünüm, oturumlar), ilgili route'lar; arayüzde `JobDetail.jsx`, `Live.jsx`, `Sources.jsx` (giriş butonları), başvuran bilgileri ekranı |
+| `outreach` | `backend/app/outreach/` (İK bulma, taslaklar, onay kuyruğu, gönderici, gelen kutusu), ilgili route'lar; arayüzde `Queue.jsx` ve gelen kutusu/outreach ayarları |
+| `mcp` | `backend/app/mcp/`, README'nin MCP bölümü; arayüzde yeni `McpConnect.jsx` sayfası |
+
+Paylaşılan (küçük hedefli edit, önce yeniden oku): `main.py`, `config.py`,
+`frontend/src/lib/api.js`, `frontend/src/lib/mock.js`, `frontend/src/App.jsx`,
+`frontend/src/lib/nav.js`, `frontend/src/pages/More.jsx`, `Settings.jsx`,
+`docs/api_contract.md` (her hat kendi bölümünü günceller),
+`backend/app/platform/retention.py` (yalnızca `apply`, küçük edit).
+Arayüz değişikliklerinde mevcut tasarım sistemine (`index.css`, `components/ui.jsx`)
+uy; `VITE_USE_MOCKS=1` modu çalışmaya devam etsin (yeni uç noktalar için mock ekle).
+
+**Hazır olanlar (Faz 2):**
+- `app.ai.router.run_task(task, system, prompt, schema=None, *, lang=None, knowledge_query=None, max_tokens=2048)`;
+  görevler: evaluate, cv, cover_letter, answers, outreach, alerts, enrich, validate.
+- `app.ai.grounding.finalize_text(text, kind, lang, context="") -> {"text", "grounding", "style", "passed"}`:
+  üretilen her metin (CV maddeleri, cover letter, serbest cevaplar, mail, davet notu)
+  kullanıcıya gösterilmeden önce bundan geçer.
+- `app.automation.browser.browser_session(headless=None)` kalıcı profil, kilitli;
+  `BrowserBusy`, `human_pause`, `human_scroll`, `is_login_wall`, `session_state(site)`.
+- `app.cv.render.render_pdf(...)`, `app.cv.inventory.CvDocument` (tek sayfa PDF).
+- `app.platform.push.send_push(title, body, url="/")`,
+  `app.platform.scheduler.register_job(name, coro_fn, times=None, interval=None)`,
+  `app.platform.applications.insert_records([{company, position, channel, location, applied_at, status, notes, source_ref, cv_path}])`,
+  `app.platform.retention.register_sent_hook(fn(path) -> bool)`,
+  `app.platform.settings.get_setting(key, default)`, `get_secret_store()`.
+- `app.email.service.EmailService`, `app.email.history.blocked_reason(...)`,
+  `record_sent(...)`, `app.email.checks` (şüpheli adres kuralları),
+  `app.alerts.reader` (Gmail IMAP bağlantısı, `gmail_credentials()`).
+
+**Faz 3'te `apply`'ın diğer hatlara verdiği arayüz** (`backend/app/apply/packets.py`):
+- `get_packet_for_job(job_id) -> dict | None` (son paket; yoksa None)
+- `async ensure_packet(job_id) -> dict` (yoksa üretir, bitene kadar bekler)
+- Paket sözlüğü en az: `{id, job_id, status, lang, cv_path, cover_letter, answers, company, title, created_at, applied_at}`.
+`outreach` bu modül henüz yoksa testlerde aynı imzalı sahte nesne kullanır.
+
+**Canlı görünüm ve tarayıcı paylaşımı:** sunucuda tek tarayıcı profili var.
+Canlı oturum (form doldurma ya da giriş) açıkken `browser_session` kilidi
+oturumda kalır; toplayıcılar ve LinkedIn davet gönderimi `BrowserBusy` alıp
+sonra tekrar dener. Canlı oturum boşta kalınca (varsayılan 15 dk) kapanır.
+
 ## Kod ilkeleri
 
 - Kullanıcı tercihleri (şehir, maaş, başlangıç, hariç şirketler, yazım tarzı)
