@@ -42,3 +42,6 @@ backend/data/companies/*
 !backend/data/companies/.gitkeep
 backend/data/applications/*
 !backend/data/applications/.gitkeep
+
+# Kişisel belgeler (Hayat Belgesi kopyası)
+/summary.md
