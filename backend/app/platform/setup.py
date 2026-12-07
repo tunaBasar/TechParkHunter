@@ -21,6 +21,8 @@ async def startup() -> None:
     from app.platform.settings import get_setting
 
     auth.init()
+    if not auth.is_initialized():
+        auth.get_setup_code()
     applications.init()
     push.init()
     scheduler.register_job("cv_retention", retention_job, times=["03:30"])

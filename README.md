@@ -106,7 +106,7 @@ docker compose logs -f api
 İlk derleme ARM'da birkaç dakika sürer (Chromium indirilir). Sonra `https://benim.duckdns.org/health` adresi `{"status":"healthy"}` dönmelidir.
 
 ### 6. İlk giriş
-Arayüzü açınca ilk kez şifre belirlemeni ister (en az 8 karakter). Şifre argon2 ile saklanır, oturum 30 gün sürer. Şifreni unutursan: `docker compose exec api python -c "import sqlite3;c=sqlite3.connect('/db/techpark_hunter.db');c.execute('delete from auth_user');c.execute('delete from auth_tokens');c.commit()"` ile sıfırlayıp yeniden kurulum yapabilirsin.
+Arayüzü açınca ilk kez şifre belirlemeni ister (en az 8 karakter). Kurulumu başkası sahiplenmesin diye bir **kurulum kodu** da sorulur: `backend/.env` içine `TPH_SETUP_CODE=...` yazdıysan o, yazmadıysan `docker compose logs api | grep KURULUM` çıktısındaki ya da `docker compose exec api cat /app/data/setup_code.txt` ile okunan kod. Kurulum bitince dosya silinir. Şifre argon2 ile saklanır, oturum 30 gün sürer. Şifreni unutursan: `docker compose exec api python -c "import sqlite3;c=sqlite3.connect('/db/techpark_hunter.db');c.execute('delete from auth_user');c.execute('delete from auth_tokens');c.commit()"` ile sıfırlayıp yeniden kurulum yapabilirsin.
 
 ### 7. Arayüz (Netlify)
 1. Netlify'da *Add new site > Import from Git*, bu repoyu seç.

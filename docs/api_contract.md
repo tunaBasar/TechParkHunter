@@ -10,8 +10,8 @@ güncellenir. Tüm uç noktalar `/api` altında, JSON, `Authorization: Bearer
 
 | Yöntem | Yol | Açıklama |
 |---|---|---|
-| GET | `/api/auth/status` | `{"initialized": bool}`: ilk kurulum yapıldı mı |
-| POST | `/api/auth/setup` | `{"password"}` yalnızca ilk kez; `{"token"}` döner |
+| GET | `/api/auth/status` | `{"initialized": bool, "setup_code_required": bool}` |
+| POST | `/api/auth/setup` | `{"password", "setup_code"}` yalnızca ilk kez (kod: `TPH_SETUP_CODE` ya da sunucuda `data/setup_code.txt`); `{"token"}` döner |
 | POST | `/api/auth/login` | `{"password"}` → `{"token", "expires_at"}`; hız sınırlı |
 | POST | `/api/auth/logout` | token'ı iptal eder |
 | GET | `/api/settings` | sırsız ayarlar (aşağıdaki anahtarlar) |

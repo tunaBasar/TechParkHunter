@@ -33,6 +33,22 @@ def _jobs_rows() -> list[dict]:
             return []
 
 
+def _import_jobs(rows: list[dict]) -> int:
+    from app.jobs.models import CREATE_JOBS_SQL
+    n = 0
+    with connect() as c:
+        c.execute(CREATE_JOBS_SQL)
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(jobs)")}
+        for r in rows:
+            r = {k: v for k, v in r.items() if k in cols}
+            if not r.get("id"):
+                continue
+            cur = c.execute(f"INSERT OR IGNORE INTO jobs ({','.join(r)}) VALUES ({','.join('?' * len(r))})",
+                            list(r.values()))
+            n += cur.rowcount
+    return n
+
+
 def build_export() -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -53,7 +69,7 @@ def import_zip(raw: bytes) -> dict:
         z = zipfile.ZipFile(io.BytesIO(raw))
     except zipfile.BadZipFile:
         raise ValueError("Geçerli bir zip dosyası değil.")
-    summary = {"settings": 0, "applications": 0, "sections": {}}
+    summary = {"settings": 0, "applications": 0, "jobs": 0, "sections": {}}
     names = set(z.namelist())
 
     def read(n):
@@ -73,6 +89,8 @@ def import_zip(raw: bytes) -> dict:
             if not r.get("source_ref"):
                 r["source_ref"] = apps._ref("zip", r.get("company", ""), r.get("position", ""), r.get("applied_at", ""))
         summary["applications"] = apps.insert_records(recs)
+    if "jobs.json" in names:
+        summary["jobs"] = _import_jobs(json.loads(read("jobs.json")))
     for name, (_exp, imp) in _sections.items():
         prefix = f"{name}/"
         files = {n[len(prefix):]: read(n) for n in names

@@ -2,6 +2,7 @@ import io
 import json
 import os
 import sqlite3
+import stat
 import time
 import zipfile
 
@@ -20,6 +21,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("TPH_MASTER_KEY", "test-key")
     set_db_path(str(tmp_path / "t.db"))
     secrets_mod.reset_secret_store()
+    from app.config import settings as cfg
+    monkeypatch.setattr(cfg, "DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TPH_SETUP_CODE", "KOD123")
     auth.reset_rate_limit()
     from app.platform.api import router
     app = FastAPI()
@@ -32,7 +36,7 @@ def client(tmp_path, monkeypatch):
 
 
 def _login(c):
-    t = c.post("/api/auth/setup", json={"password": "gizli-parola"}).json()["token"]
+    t = c.post("/api/auth/setup", json={"password": "gizli-parola", "setup_code": "KOD123"}).json()["token"]
     return {"Authorization": f"Bearer {t}"}
 
 
@@ -40,13 +44,13 @@ def test_protected_returns_401(client):
     for path in ["/api/settings", "/api/secrets", "/api/export", "/api/applications", "/api/push/vapid-key"]:
         assert client.get(path).status_code == 401
     assert client.get("/api/settings", headers={"Authorization": "Bearer yanlis"}).status_code == 401
-    assert client.get("/api/auth/status").json() == {"initialized": False}
+    assert client.get("/api/auth/status").json() == {"initialized": False, "setup_code_required": True}
 
 
 def test_auth_flow(client):
     h = _login(client)
     assert client.get("/api/settings", headers=h).status_code == 200
-    assert client.post("/api/auth/setup", json={"password": "baska-parola"}).status_code == 409
+    assert client.post("/api/auth/setup", json={"password": "baska-parola", "setup_code": "KOD123"}).status_code == 409
     assert client.post("/api/auth/login", json={"password": "yanlis"}).status_code == 401
     t2 = client.post("/api/auth/login", json={"password": "gizli-parola"}).json()["token"]
     h2 = {"Authorization": f"Bearer {t2}"}
@@ -189,3 +193,63 @@ def test_main_app_protected_without_token():
     c = TestClient(app)  # lifespan çalıştırılmaz
     assert c.get("/api/jobs").status_code == 401
     assert c.get("/health").status_code == 200
+
+
+def test_setup_requires_code(client, tmp_path, monkeypatch):
+    r = client.post("/api/auth/setup", json={"password": "gizli-parola"})
+    assert r.status_code == 403
+    assert client.post("/api/auth/setup", json={"password": "gizli-parola", "setup_code": "yanlis"}).status_code == 403
+    assert client.get("/api/auth/status").json()["initialized"] is False
+
+
+def test_generated_setup_code_file(client, tmp_path, monkeypatch):
+    monkeypatch.delenv("TPH_SETUP_CODE")
+    assert client.get("/api/auth/status").json()["setup_code_required"] is True
+    f = tmp_path / "setup_code.txt"
+    assert f.exists() and stat.S_IMODE(os.stat(f).st_mode) == 0o600
+    code = f.read_text().strip()
+    r = client.post("/api/auth/setup", json={"password": "gizli-parola", "setup_code": code})
+    assert r.status_code == 200
+    assert not f.exists()
+
+
+def test_forwarded_for_rate_limit(client, monkeypatch):
+    from app.config import settings as cfg
+    _login(client)
+    # güvenilmeyen eşten gelen XFF yok sayılır: herkes tek IP
+    for i in range(5):
+        client.post("/api/auth/login", json={"password": "x"}, headers={"X-Forwarded-For": f"9.9.9.{i}"})
+    assert client.post("/api/auth/login", json={"password": "x"}, headers={"X-Forwarded-For": "9.9.9.99"}).status_code == 429
+    auth.reset_rate_limit()
+    monkeypatch.setattr(cfg, "TRUSTED_PROXIES", "testclient,127.0.0.1")
+    monkeypatch.setattr(auth, "_trusted", lambda ip: True)
+    for _ in range(5):
+        client.post("/api/auth/login", json={"password": "x"}, headers={"X-Forwarded-For": "1.1.1.1, 10.0.0.1"})
+    assert client.post("/api/auth/login", json={"password": "x"}, headers={"X-Forwarded-For": "1.1.1.1"}).status_code == 429
+    # farklı istemci IP'si etkilenmez
+    assert client.post("/api/auth/login", json={"password": "gizli-parola"}, headers={"X-Forwarded-For": "2.2.2.2"}).status_code == 200
+
+
+def test_trusted_proxy_cidr(monkeypatch):
+    from app.config import settings as cfg
+    monkeypatch.setattr(cfg, "TRUSTED_PROXIES", "127.0.0.1,172.16.0.0/12")
+    assert auth._trusted("172.18.0.3") and auth._trusted("127.0.0.1")
+    assert not auth._trusted("8.8.8.8")
+
+
+def test_import_restores_jobs(client):
+    from app.jobs.models import CREATE_JOBS_SQL
+    from app.platform.db import connect
+    h = _login(client)
+    with connect() as c:
+        c.execute(CREATE_JOBS_SQL)
+        c.execute("INSERT INTO jobs (id, source, external_id, url, title, status) VALUES ('j1','s','e','u','Başlık','new')")
+    z = client.get("/api/export", headers=h).content
+    with connect() as c:
+        c.execute("DELETE FROM jobs")
+        c.execute("INSERT INTO jobs (id, source, external_id, url, title, status) VALUES ('j2','s','e2','u','Diğer','new')")
+    r = client.post("/api/import", files={"file": ("e.zip", z)}, headers=h).json()
+    assert r["jobs"] == 1
+    assert client.post("/api/import", files={"file": ("e.zip", z)}, headers=h).json()["jobs"] == 0
+    with connect() as c:
+        assert {r[0] for r in c.execute("select id from jobs")} == {"j1", "j2"}
