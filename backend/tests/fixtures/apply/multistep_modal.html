@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Örnek Ltd - Easy Apply (fixture)</title>
+<style>
+ body{font-family:sans-serif;margin:0;height:900px}
+ [role=dialog]{position:fixed;inset:40px 200px;background:#fff;border:1px solid #888;padding:16px;overflow:auto}
+ .step{display:none}.step.on{display:block}
+ label{display:block;margin-top:6px}
+ #submitbtn{position:fixed;left:0;top:800px;width:1280px;height:100px;font-size:30px}
+</style></head>
+<body>
+<h1>Junior Backend Developer - Örnek Ltd (sahte ilan)</h1>
+<button id="open" type="button" class="jobs-apply-button">Easy Apply</button>
+<div id="done" hidden><h2>Thank you for applying! Your application was sent.</h2></div>
+<script>
+ window.__submitted = 0; window.__submitClicks = 0; window.__events = [];
+ document.getElementById('open').addEventListener('click', () => {
+   document.getElementById('dlg').hidden = false;
+ });
+</script>
+<div role="dialog" id="dlg" hidden aria-label="Apply to Örnek Ltd">
+<form id="f" action="/never" method="post">
+  <div class="step on" id="s1">
+    <label for="fn">First name</label><input id="fn" name="firstName" required>
+    <label for="ln">Last name</label><input id="ln" name="lastName" required>
+    <label for="em">Email address</label><input id="em" type="email" name="email">
+    <label for="ph">Mobile phone number</label><input id="ph" type="tel" name="phone">
+    <label for="pw">Password</label><input id="pw" type="password" name="pw">
+    <label for="tc">TC Kimlik No</label><input id="tc" name="tckn">
+    <label for="nid">National ID</label><input id="nid" name="natid">
+    <button type="button" id="next1" aria-label="Continue to next step">Next</button>
+  </div>
+  <div class="step" id="s2">
+    <label for="cv">Upload resume</label><input id="cv" type="file" name="resume">
+    <label for="cl">Cover letter</label><textarea id="cl" name="coverLetter"></textarea>
+    <label for="why">Why do you want to work at Örnek Ltd?</label><textarea id="why" name="why"></textarea>
+    <label for="sal">Salary expectation</label><input id="sal" name="salary">
+    <label><input type="checkbox" id="news" name="newsletter"> Send me the newsletter and marketing offers</label>
+    <button type="button" id="next2">Review</button>
+  </div>
+  <div class="step" id="s3">
+    <p>Review your application.</p>
+    <button type="submit" id="submitbtn">Submit application</button>
+  </div>
+</form>
+</div>
+<script>
+ const show = id => { document.querySelectorAll('.step').forEach(s => s.classList.remove('on')); document.getElementById(id).classList.add('on'); };
+ document.getElementById('next1').addEventListener('click', () => show('s2'));
+ document.getElementById('next2').addEventListener('click', () => show('s3'));
+ document.getElementById('submitbtn').addEventListener('click', () => { window.__submitClicks++; });
+ document.getElementById('f').addEventListener('submit', e => {
+   e.preventDefault(); window.__submitted++;
+   document.getElementById('dlg').hidden = true; document.getElementById('done').hidden = false;
+ });
+</script>
+</body></html>

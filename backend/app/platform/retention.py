@@ -25,7 +25,10 @@ def is_sent(path: Path) -> bool:
 
 
 def cleanup_cvs(days: int, base: Path | None = None, now: float | None = None) -> list[str]:
-    base = Path(base) if base else default_data_dir() / "applications" / "adhoc"
+    if base is None:  # ad hoc CV'ler + Faz 3 başvuru paketlerinin CV'leri
+        root = default_data_dir() / "applications"
+        return [p for sub in ("adhoc", "packets") for p in cleanup_cvs(days, root / sub, now)]
+    base = Path(base)
     if not base.exists():
         return []
     cutoff = (now or time.time()) - days * 86400

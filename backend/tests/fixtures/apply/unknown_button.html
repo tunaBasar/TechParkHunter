@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><title>Bilinmeyen buton (sahte)</title></head>
+<body>
+<form id="f" onsubmit="event.preventDefault(); window.__submitted=(window.__submitted||0)+1;">
+  <label for="n">Full name</label><input id="n" name="name">
+  <label for="e">Email</label><input id="e" name="email">
+  <button id="x">Kaydet ve ilerle</button>
+</form>
+<script>window.__clicks = 0; document.getElementById('x').addEventListener('click', () => window.__clicks++);</script>
+</body></html>

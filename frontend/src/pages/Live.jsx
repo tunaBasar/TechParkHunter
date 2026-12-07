@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, HandMetal, MoveVertical, Send } from 'lucide-react';
-import { USE_MOCKS, liveUrl } from '../lib/api.js';
+import { ArrowLeft, CornerDownLeft, Delete, HandMetal, MoveVertical, Send, X } from 'lucide-react';
+import { USE_MOCKS, api, liveUrl } from '../lib/api.js';
 
 // Sahte kare: form doldurulmuş, "Başvur" butonu görünür halde (otomasyon son adımda durmuş).
 const SAMPLE = `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="390" height="700" viewBox="0 0 390 700">
@@ -13,6 +13,11 @@ const SAMPLE = `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http:/
 <text x="16" y="308" font-family="sans-serif" font-size="13" fill="#555">Neden bu pozisyon?</text><rect x="16" y="318" width="358" height="120" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/><text x="28" y="346" font-family="sans-serif" font-size="14" fill="#111">API geliştirme deneyimim var...</text>
 <text x="16" y="476" font-family="sans-serif" font-size="13" fill="#555">Şifre alanı otomasyonla doldurulmaz</text><rect x="16" y="486" width="358" height="44" rx="6" fill="#fff" stroke="#f59e0b" stroke-dasharray="5"/>
 <rect x="16" y="580" width="358" height="52" rx="26" fill="#0a66c2"/><text x="195" y="613" text-anchor="middle" font-family="sans-serif" font-size="17" font-weight="700" fill="#fff">Başvur</text></svg>`)}`;
+
+const STATE_TEXT = {
+  starting: 'Tarayıcı açılıyor', filling: 'Form dolduruluyor', ready: 'Form hazır', needs_user: 'Kontrol sende',
+  waiting_user: 'Giriş bekleniyor', applied: 'Başvuru kaydedildi', closed: 'Oturum kapandı', error: 'Hata',
+};
 
 export default function Live() {
   const { id } = useParams();
@@ -32,10 +37,16 @@ export default function Live() {
     wsRef.current = ws;
     ws.binaryType = 'blob';
     ws.onopen = () => setStatus('Canlı');
-    ws.onclose = () => setStatus('Bağlantı kapandı');
-    ws.onerror = () => setStatus('Canlı görünüm henüz kullanılamıyor (Faz 3). Örnek görüntü gösteriliyor.');
+    ws.onclose = (ev) => setStatus(ev.code === 4404 ? 'Oturum bulunamadı ya da kapandı.' : ev.code === 4401 ? 'Giriş gerekli.' : 'Bağlantı kapandı');
+    ws.onerror = () => setStatus('Canlı görünüme bağlanılamadı.');
     ws.onmessage = (ev) => {
-      if (typeof ev.data === 'string') return;
+      if (typeof ev.data === 'string') {
+        try {
+          const m = JSON.parse(ev.data);
+          if (m.type === 'state') setStatus(STATE_TEXT[m.state] ? `${STATE_TEXT[m.state]}${m.reason ? ` · ${m.reason}` : ''}` : (m.reason || m.state));
+        } catch { /* yok say */ }
+        return;
+      }
       const u = URL.createObjectURL(ev.data);
       if (objUrl.current) URL.revokeObjectURL(objUrl.current);
       objUrl.current = u;
@@ -43,6 +54,12 @@ export default function Live() {
     };
     return () => { ws.close(); if (objUrl.current) URL.revokeObjectURL(objUrl.current); };
   }, [id]);
+
+  async function closeSession() {
+    if (!window.confirm('Canlı oturum kapatılsın mı? Tarayıcı kapanır.')) return;
+    try { if (!USE_MOCKS && id !== 'ornek') await api.live.close(id); } catch { /* zaten kapalı */ }
+    nav(-1);
+  }
 
   const send = (msg) => { const ws = wsRef.current; if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); };
 
@@ -68,12 +85,20 @@ export default function Live() {
         <img src={src} alt="Sunucudaki tarayıcının canlı görüntüsü" draggable="false" />
         {dots.map((d) => <span key={d.id} className="tap-dot" style={{ left: d.x, top: d.y }} />)}
       </div>
+      <div className="live-bar" role="group" aria-label="Tuşlar">
+        <button className="btn btn-sm" onClick={() => send({ type: 'key', key: 'Tab' })}>Tab</button>
+        <button className="btn btn-sm" onClick={() => send({ type: 'key', key: 'Enter' })} aria-label="Enter"><CornerDownLeft size={18} aria-hidden="true" />Enter</button>
+        <button className="btn btn-sm" onClick={() => send({ type: 'key', key: 'Backspace' })} aria-label="Sil"><Delete size={18} aria-hidden="true" />Sil</button>
+        <button className="btn btn-sm" onClick={() => send({ type: 'key', key: 'Escape' })}>Esc</button>
+        <button className="btn btn-sm" onClick={() => send({ type: 'scroll', dy: 400 })}>Aşağı</button>
+        <button className="btn icon-btn" onClick={closeSession} aria-label="Oturumu kapat"><X size={20} aria-hidden="true" /></button>
+      </div>
       <div className="live-bar">
         <button className="btn icon-btn" onClick={() => nav(-1)} aria-label="Geri dön"><ArrowLeft size={22} aria-hidden="true" /></button>
         <button className="btn icon-btn" onClick={() => send({ type: 'scroll', dy: -300 })} aria-label="Yukarı kaydır"><MoveVertical size={22} aria-hidden="true" /></button>
-        <form className="row grow" onSubmit={(e) => { e.preventDefault(); send({ type: 'text', value: text }); setText(''); }}>
+        <form className="row grow" onSubmit={(e) => { e.preventDefault(); if (text) send({ type: 'text', value: text }); setText(''); }}>
           <label className="sr-only" htmlFor="live-text">Tarayıcıya yazılacak metin</label>
-          <input id="live-text" className="input grow" value={text} onChange={(e) => setText(e.target.value)} placeholder="Yazmak için…" autoComplete="off" />
+          <input id="live-text" className="input grow" type="password" value={text} onChange={(e) => setText(e.target.value)} placeholder="Yazmak için (gizli)…" autoComplete="off" />
           <button className="btn icon-btn" aria-label="Metni gönder"><Send size={22} aria-hidden="true" /></button>
         </form>
       </div>

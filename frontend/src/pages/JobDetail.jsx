@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom';
 import { isNoProvider } from '../lib/errors.js';
 import { DecisionPill, ErrorBox, Loading, Notice, PageHead, Spinner } from '../components/ui.jsx';
 import { evalOf } from '../lib/format.js';
+import PacketPanel from '../components/PacketPanel.jsx';
 
 export default function JobDetail() {
   const { id } = useParams();
@@ -83,10 +84,10 @@ export default function JobDetail() {
           <p className="desc small">{j.description || 'Açıklama yok.'}</p>
         </section>
 
-        <p className="hint" id="pkt-note">“Paket hazırla” Faz 3’te açılacak: ilana özel CV, cover letter ve form cevapları hazırlanacak. Şimdilik devre dışı.</p>
+        <PacketPanel job={j} onChanged={reload} />
       </div>
       <div className="sticky-bar" role="group" aria-label="Eylemler">
-        <button className="btn btn-primary" disabled aria-describedby="pkt-note"><FileStack size={20} aria-hidden="true" />Paket hazırla</button>
+        <a className="btn btn-primary" href="#pkt-h"><FileStack size={20} aria-hidden="true" />Paket</a>
         <a className="btn" href={j.apply_url || j.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={20} aria-hidden="true" />İlana git<span className="sr-only"> (yeni sekmede açılır)</span></a>
         <button className="btn btn-danger" onClick={skip} disabled={busy === 'skip'}><Ban size={20} aria-hidden="true" />Geç</button>
       </div>

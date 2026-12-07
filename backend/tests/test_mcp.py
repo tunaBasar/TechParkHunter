@@ -312,6 +312,8 @@ def test_queue_tools_draft_only(env):
 
 def test_packet_tools_not_ready_or_delegated(env, monkeypatch):
     monkeypatch.setitem(sys.modules, "app.apply.packets", None)  # içe aktarma ImportError verir
+    import app.apply as _apply_pkg
+    monkeypatch.delattr(_apply_pkg, "packets", raising=False)  # gerçek modül yüklenmişse
     assert call(env, "get_application_packet", {"job_id": "j1"})["durum"] == "hazır_değil"
     assert call(env, "create_application_packet", {"job_id": "j1"})["durum"] == "hazır_değil"
     fake = types.ModuleType("app.apply.packets")

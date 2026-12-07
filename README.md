@@ -138,6 +138,31 @@ Sunucu IP'si veri merkezi IP'si olduğu için LinkedIn şüphelenebilir. Evdeki 
   (Volume adlarını `docker volume ls` ile kontrol et.) `TPH_MASTER_KEY` değerini ayrıca sakla.
 - **Güncelleme:** `git pull && cd deploy && docker compose up -d --build`.
 
+### 13. Claude bağlayıcısı (MCP)
+TechPark Hunter, claude.ai'ye (telefondaki Claude uygulaması dahil) **özel bağlayıcı** olarak eklenebilen uzak bir MCP sunucusu sunar. Böylece Claude'a "bugünkü en uygun ilanlar neler, ilk 3'ü için paket hazırla" diyebilirsin.
+
+**Önce HTTPS:** claude.ai yalnızca HTTPS adreslerine bağlanır. Bu repodaki Caddy ayarı (`deploy/Caddyfile`) zaten alan adını HTTPS ile API'ye yönlendirir, `/mcp` ve OAuth yolları (`/authorize`, `/token`, `/register`, `/.well-known/...`) aynı alan adından geçer, ek ayar gerekmez. `*.ts.net` ya da yalnızca yerel ağdan görünen adresler çalışmaz, adres internetten erişilebilir olmalı.
+
+**Kurulum:**
+1. `backend/.env` içine genel adresi yaz: `MCP_PUBLIC_URL=https://benim.duckdns.org` (sonunda `/` olmadan) ve API'yi yeniden başlat (`docker compose up -d`). Bu adres OAuth bulma bilgilerinde kullanılır, yanlışsa bağlantı kurulamaz.
+2. Uygulamada **Menü > Claude bağlayıcısı** sayfasını aç, adresi kopyala (`https://benim.duckdns.org/mcp`).
+3. claude.ai'de **Settings > Connectors > Add custom connector**: ad "TechPark Hunter", adres olarak kopyaladığın adres. OAuth istemci alanlarını boş bırak (otomatik kayıt kullanılır). Telefon uygulaması aynı hesaptaki bağlayıcıyı kullanır.
+4. Açılan izin sayfasında **uygulama şifreni** gir ve "İzin ver"e bas. Şifre yanlış girilirse mevcut giriş hız sınırı geçerlidir (5 hatadan sonra birkaç dakika bekletir).
+
+**Güvenlik sınırları (kodla garanti):**
+- Erişim token'ı 1 saat, yenileme token'ı 30 gün geçerlidir ve her yenilemede değişir. Token'lar veritabanında yalnızca özet (hash) olarak durur.
+- Bağlı istemcileri **Menü > Claude bağlayıcısı** sayfasından görür ve tek dokunuşla iptal edersin. İptal anında geçerli olur.
+- Claude şunları yapabilir: ilan arama ve ayrıntı, ilan değerlendirme, başvuru paketi üretme ve görme, Arama Profilini okuma ve güncelleme (önceki sürüm yedeklenir), Hayat Belgesinde arama ve ekleme **önerisi** (onayına düşer), onay kuyruğunu okuma ve kuyruğa **taslak** ekleme, başvuru geçmişi ve istatistikler, şirket arama.
+- Claude şunları **yapamaz** (bu yönde bir araç ya da kod yolu yoktur, testle doğrulanır): mail/davet/mesaj gönderme ya da onaylama, form doldurma ve başvurma, "başvuruldu" işaretleme, sırları ve sağlayıcı anahtarlarını okuma/yazma, Ayarlar'daki limitleri değiştirme.
+- Yalnızca Claude'un geri dönüş adresleri (`https://claude.ai/api/mcp/auth_callback`, `https://claude.com/api/mcp/auth_callback`) ve yerel adresler (araç denemeleri için) kabul edilir.
+
+**Sorun giderme:**
+- *"Couldn't discover OAuth settings" / bağlanamadı:* `https://benim.duckdns.org/.well-known/oauth-protected-resource/mcp` adresini tarayıcıda aç. JSON dönmeli ve `resource` alanı `MCP_PUBLIC_URL` + `/mcp` olmalı. Dönmüyorsa `MCP_PUBLIC_URL` yanlış ya da Caddy'ye ulaşılamıyordur.
+- *İzin sayfası "İstek süresi doldu" diyor:* izin sayfası 10 dakika geçerlidir, Claude'dan bağlantıyı yeniden başlat.
+- *Şifre doğru ama 429:* hız sınırına takıldın, birkaç dakika bekle.
+- *Bir süre sonra "yetkilendirme gerekli":* bağlantıyı Menü sayfasından iptal ettiysen ya da 30 gün kullanmadıysan Claude'da bağlayıcıyı yeniden yetkilendir.
+- *Araç "henüz hazır değil" diyor:* ilgili modül (başvuru paketi ya da onay kuyruğu) sunucuda yüklü değil, güncelle.
+
 ### Lokal geliştirme
 `cd backend && AUTH_REQUIRED=false uv run uvicorn app.main:app --reload` ve `cd frontend && npm run dev`.
 

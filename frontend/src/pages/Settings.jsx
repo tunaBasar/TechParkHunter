@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell, BellOff, Download, FileText, LogOut, Save, Trash2, Upload } from 'lucide-react';
+import { Bell, BellOff, Inbox, Download, FileText, LogOut, Save, Trash2, Upload } from 'lucide-react';
 import { api, setToken } from '../lib/api.js';
 import { useAsync, useToast } from '../lib/hooks.js';
 import { clearCvCache, listCachedCvs, setCacheLimit } from '../lib/cvCache.js';
@@ -24,6 +24,7 @@ export default function Settings() {
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState('');
   const [cached, setCached] = useState(listCachedCvs());
+  const inbox = useAsync(api.outreach.inbox, []);
   const [push, setPush] = useState({ on: false, support: pushSupport() });
 
   useEffect(() => { if (data) setForm({ ...data }); }, [data]);
@@ -62,6 +63,10 @@ export default function Settings() {
       else { await enablePush(); setPush((p) => ({ ...p, on: true })); toast('Bildirimler açıldı.'); }
     } catch (er) { toast(er.message, 'err'); } finally { setBusy(''); }
   }
+  async function checkInbox() {
+    setBusy('inbox');
+    try { await api.outreach.checkInbox(); toast('Gelen kutusu kontrol edildi.'); inbox.reload(); } catch (er) { toast(er.message, 'err'); } finally { setBusy(''); }
+  }
   async function logout() {
     try { await api.auth.logout(); } catch { /* token zaten geçersiz olabilir */ }
     setToken(null); nav('/giris', { replace: true });
@@ -90,6 +95,18 @@ export default function Settings() {
                 <button className="btn" onClick={togglePush} disabled={busy === 'push'}>{busy === 'push' ? <Spinner /> : push.on ? <BellOff size={20} aria-hidden="true" /> : <Bell size={20} aria-hidden="true" />}{push.on ? 'Bildirimleri kapat' : 'Bildirimleri aç'}</button>
               </>
             )}
+          </div>
+
+          <h2 className="section-title">Gelen kutusu takibi</h2>
+          <div className="card stack">
+            {inbox.data && !inbox.data.configured ? <Notice kind="warn">Gmail adresi ve uygulama şifresi tanımlı değil. Kaynaklar ya da Sırlar bölümünden ekleyin.</Notice> : inbox.data && (
+              <p className="small muted">
+                {inbox.data.checked_at ? `Son kontrol: ${new Date(inbox.data.checked_at).toLocaleString('tr-TR')}. ` : 'Henüz kontrol edilmedi. '}
+                {inbox.data.ok ? `Cevap ${inbox.data.replies ?? 0}, geri dönen ${inbox.data.bounces ?? 0}, otomatik yanıt ${inbox.data.auto_replies ?? 0}.` : inbox.data.error}
+              </p>
+            )}
+            <p className="small muted">Gönderdiğiniz adreslerden gelen cevaplar, geri dönen mailler ve otomatik yanıtlar 15 dakikada bir ayrıştırılır; cevapta bildirim gelir.</p>
+            <button className="btn" onClick={checkInbox} disabled={busy === 'inbox'}>{busy === 'inbox' ? <Spinner /> : <Inbox size={20} aria-hidden="true" />}Şimdi kontrol et</button>
           </div>
 
           <h2 className="section-title">Telefondaki CV önbelleği</h2>

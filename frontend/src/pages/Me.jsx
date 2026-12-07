@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Check, FileText, Link2, Search, Trash2, Upload, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Check, ChevronRight, FileText, IdCard, Link2, Search, Trash2, Upload, X } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAsync, useToast } from '../lib/hooks.js';
 import { Empty, ErrorBox, Loading, PageHead, Spinner } from '../components/ui.jsx';
@@ -53,6 +54,9 @@ export default function Me() {
   return (
     <div className="page">
       <PageHead title="Ben" />
+      <Link to="/basvuran" className="card row" style={{ minHeight: 56, marginBottom: 12 }}>
+        <IdCard size={22} aria-hidden="true" /><span className="grow card-title">Başvuran bilgileri</span><ChevronRight size={20} aria-hidden="true" />
+      </Link>
       <h2 className="section-title" style={{ marginTop: 4 }}>Hayat Belgesi dosyaları</h2>
       <div className="stack">
         <label className="btn btn-block" style={{ cursor: 'pointer' }}>

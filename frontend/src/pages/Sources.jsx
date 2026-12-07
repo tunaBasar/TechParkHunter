@@ -1,10 +1,15 @@
-import { BellPlus, Check, KeyRound, ShieldCheck, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { BellPlus, Check, KeyRound, LogIn, ShieldCheck, X } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAsync, useToast } from '../lib/hooks.js';
 import { Empty, ErrorBox, Loading, PageHead, Switch } from '../components/ui.jsx';
 
+// Kaynak kimliği -> canlı giriş sitesi (POST /api/live/login).
+const LOGIN_SITE = { linkedin: 'linkedin', indeed: 'indeed', kariyernet: 'kariyernet', kariyer: 'kariyernet', youthall: 'youthall' };
+
 export default function Sources() {
   const toast = useToast();
+  const nav = useNavigate();
   const src = useAsync(api.jobs.sources, []);
   const al = useAsync(api.alerts.list, []);
 
@@ -13,6 +18,9 @@ export default function Sources() {
   }
   async function decide(a, ok) {
     try { await api.alerts.decide(a.id, ok); toast(ok ? 'Alarm kurulacak.' : 'Alarm reddedildi.'); al.reload(); } catch (e) { toast(e.message, 'err'); }
+  }
+  async function login(s) {
+    try { const r = await api.live.login(LOGIN_SITE[s.id] || s.id); nav(`/canli/${r.session_id}`); } catch (e) { toast(e.message, 'err'); }
   }
   const suggested = (al.data || []).filter((a) => a.status === 'suggested');
   const active = (al.data || []).filter((a) => a.status === 'active');
@@ -30,6 +38,7 @@ export default function Sources() {
                   {s.needs_login ? (s.session ? <><ShieldCheck size={14} aria-hidden="true" />Oturum açık</> : <><KeyRound size={14} aria-hidden="true" />Oturum yok, sunucuda giriş gerekli</>) : 'Girişsiz kaynak'}
                 </div>
               </div>
+              {LOGIN_SITE[s.id] && <button className="btn btn-sm" onClick={() => login(s)} aria-label={`${s.name} için sunucu tarayıcısında giriş yap`}><LogIn size={18} aria-hidden="true" />Giriş yap</button>}
               <Switch checked={!!s.enabled} onChange={(v) => toggle(s, v)} label={`${s.name} kaynağı`} />
             </div>
           ))}

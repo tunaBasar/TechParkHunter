@@ -73,19 +73,45 @@ eklenmiştir. İlan özetinde `ats.signals` (bilgi amaçlı işaretler) vardır;
 
 | Yöntem | Yol | Açıklama |
 |---|---|---|
-| POST | `/api/jobs/{id}/packet` | CV + cover letter + form cevapları üretir |
-| GET/PATCH | `/api/packets/{id}` | görüntüle / cover letter ve cevapları düzenle |
-| GET | `/api/packets/{id}/cv.pdf` | ilana özel CV |
-| POST | `/api/packets/{id}/fill` | formu sunucu tarayıcısında doldurur, son adımda durur |
-| WS | `/api/live/{session_id}` | canlı görünüm: sunucu kare (JPEG) gönderir, istemci dokunma/yazma/kaydırma gönderir |
+| GET/PUT | `/api/applicant` | başvuran bilgileri `{"values": {first_name, middle_name, last_name, email, phone, city, district, postal_code, country, address, linkedin, github, portfolio, headline, current_company, university, degree, graduation_year, pronouns}, "fields": [{key,label}]}`; PUT `{"values": {...}}` (şifre/TC anahtarları 422) |
+| POST | `/api/jobs/{id}/packet` | `{force?}` arka planda üretimi başlatır, hemen paketi döner (`status: generating`). Başvurulmuş ilanda 409 |
+| GET | `/api/jobs/{id}/packet` | ilanın son paketi (yoksa 404); `status` `generating\|ready\|failed\|applied` olana kadar yokla |
+| GET/PATCH | `/api/packets/{id}` | görüntüle / `{cover_letter?, answers?}` düzenle (doğrulayıcıdan geçmez; `edit_warnings` döner) |
+| GET | `/api/packets/{id}/cv.pdf` | ilana özel tek sayfa CV |
+| POST | `/api/packets/{id}/fill` | `{confirm_company_duplicate?: bool}` → `{session_id, state}`. Paket hazır değilse / ilana başvurulmuşsa / şirket daha önce başvurulmuş ve onay yoksa 409; tarayıcı meşgulse 409 |
 | POST | `/api/packets/{id}/applied` | kullanıcı başvurduğunu bildirir (otomatik algılama da var) |
+| GET | `/api/live/sessions` | açık/yakın zamanda kapanan oturumlar |
+| GET/DELETE | `/api/live/{session_id}` | oturum bilgisi `{id, kind: fill\|login, state, reason, report, url, ...}` / kapat |
+| POST | `/api/live/login` | `{"site": "linkedin"\|"indeed"\|"kariyernet"\|"youthall"}` → `{session_id}`; giriş sayfasını açar, kullanıcı telefondan girer |
+| WS | `/api/live/{session_id}?token=...` | sunucu: binary JPEG kareler + metin `{"type":"state","state","reason"}`; istemci: `{"type":"tap","x","y"}` (0-1 oransal), `{"type":"scroll","dy"}`, `{"type":"text","value"}`, `{"type":"key","key":"Enter\|Tab\|Backspace\|Escape"}`. Geçersiz token: kapanış kodu 4401, oturum yok: 4404 |
 
-## Onay kuyruğu (`outreach`, Faz 3)
+Paket biçimi: `{id, job_id, status, lang, cv_path, cv_url, cv, cv_info, cover_letter, answers: [{key, question, answer, source: life_doc|profile|user}], removed: [{section, text, reasons}], warnings[], edit_warnings[], company_duplicate[], company, title, apply_url, error, user_edited, created_at, applied_at}`.
+Oturum durumları: `starting, filling, ready (son adımda durdu), needs_user, waiting_user (giriş), applied, closed, error`.
+Ayar: `live_idle_minutes` (15). Paket CV'leri `data/applications/packets/` altında; başvurulmamışlar `cv_retention_days` sonunda silinir.
+
+## Onay kuyruğu ve outreach (`outreach`, Faz 3)
+
+Kuyruk öğesi: `{id, type: email|linkedin_invite, status, job_id, job_title, company, to, to_addr,
+contact_name, contact_title, profile_url, subject, body, attachment_name, without_note, warnings[], error,
+created_at, approved_at, sent_at, reply_at}`. `status`: `draft` (onay bekler), `approved` (sırada),
+`sending`, `sent`, `failed`, `replied`, `bounced`. LinkedIn notu en çok 300 karakter.
 
 | Yöntem | Yol | Açıklama |
 |---|---|---|
-| GET | `/api/queue?type=email\|linkedin_invite\|linkedin_message` | taslaklar |
-| PATCH | `/api/queue/{id}` | düzenle |
-| DELETE | `/api/queue/{id}` | sil |
-| POST | `/api/queue/approve` | `{"ids": [...]}` onayla ve sırayla gönder (limitli, aralıklı) |
-| GET | `/api/queue/progress` | gönderim ilerlemesi |
+| GET | `/api/queue?type=email\|linkedin_invite&status=` | varsayılan: `draft,approved,sending,failed`; `status=all` hepsi |
+| PATCH | `/api/queue/{id}` | `{subject?, body?, to_addr?, without_note?}` yalnızca taslak/hatalıyı düzenler (409 aksi halde); `{"status":"draft"}` onaylı ve gönderilmemişi geri çeker |
+| DELETE | `/api/queue/{id}` | siler (gönderilmiş/gönderilmekte olan silinemez, 409) |
+| POST | `/api/queue/approve` | `{"ids": [...]}` → `{queued, ids, rejected: [{id, reason}], progress}`. Doğrulanan taslaklar `approved` olur ve arka planda sırayla gönderilir |
+| GET | `/api/queue/progress` | `{sent, total, queued, running, limits: {email: {limit, sent, remaining}, linkedin_invite: {...}}, linkedin_pause: {reason, message, until} \| null, note_quota_exhausted, login_wall}` |
+| POST | `/api/queue/linkedin/resume` | LinkedIn duraklatmasını kullanıcı kaldırır |
+| POST | `/api/jobs/{id}/outreach` | `{force?, ensure_packet?}` İK bulur, taslak üretir → `{created: [ids], skipped: [neden], notes, contacts}`. Eşiğin (`outreach_threshold`) altı atlanır (`force` ile geçilir); sağlayıcı yoksa 409 |
+| GET | `/api/jobs/{id}/outreach` | bulunan kişiler ve bu ilanın kuyruk öğeleri |
+| GET | `/api/outreach/inbox` | `{configured, ok, checked_at, replies, bounces, auto_replies, error}` |
+| POST | `/api/outreach/inbox/check` | gelen kutusunu hemen tarar |
+
+Zamanlanmış işler: `outreach_drafts` (3 saatte bir, eşik üstü ilanlar), `outreach_send`
+(10 dk, günlük limit ve LinkedIn duraklatması elverdikçe kalan onaylıları sürdürür),
+`outreach_inbox` (15 dk, IMAP). Kodla garanti: yalnızca `approved` öğe gönderilir; günlük
+`daily_email_limit`/`daily_invite_limit` gönderme fonksiyonlarında zorunlu; gönderimler 2-5 dk
+aralıklı; LinkedIn haftalık limit/uyarı/captcha/giriş duvarında hemen durur, push gider; aynı
+adres/şirkete ikinci mail yazılmaz (outbox geçmişi + kuyruk).

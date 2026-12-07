@@ -18,6 +18,7 @@ const db = {
     { id: 's2', source_url: 'https://ornek-blog.dev/yazilar/fastapi-ile-kuyruk', text: 'Blog yazısı: "FastAPI ile görev kuyruğu" (2025), arka plan işleri anlatımı.', status: 'pending' },
   ],
   providers: [],
+  mcpClients: [{ client_id: 'c1', name: 'Claude', redirect: 'https://claude.ai/api/mcp/auth_callback', connected_at: Math.floor(Date.now() / 1000) - 86400 * 2, last_used_at: Math.floor(Date.now() / 1000) - 3600, expires_at: Math.floor(Date.now() / 1000) + 86400 * 28 }],
   routing: { evaluate: null, cv: null, cover_letter: null, answers: null, outreach: null, alerts: null, enrich: null, validate: null },
   sources: [
     { id: 'linkedin', name: 'LinkedIn', enabled: true, session: true, needs_login: true },
@@ -62,10 +63,10 @@ db.applications = [
   { id: 'p4', job_id: null, packet_id: null, company: 'Mavi Kapı Yazılım', title: 'Frontend Geliştirici', source: 'e-posta', status: 'rejected', applied_at: ago(20) },
 ];
 db.queue = [
-  { id: 'q1', type: 'email', to: 'ik@ornekyazilim.example', company: 'Örnek Yazılım A.Ş.', subject: 'Junior Backend Geliştirici başvurusu', body: 'Merhaba,\n\nJunior Backend Geliştirici ilanınız için başvurdum. Python ve REST API konusunda çalıştığım projeleri özgeçmişimde bulabilirsiniz.\n\nİyi çalışmalar.' },
-  { id: 'q2', type: 'email', to: 'insankaynaklari@ormandijital.example', company: 'Orman Dijital', subject: 'Python Developer pozisyonu hakkında', body: 'Merhaba,\n\nPython Developer pozisyonuyla ilgileniyorum. Cover letter ve CV ekte.\n\nSaygılarımla.' },
-  { id: 'q3', type: 'linkedin_invite', to: 'Ayşe Örnek (İşe Alım Uzmanı)', company: 'Örnek Yazılım A.Ş.', subject: '', body: 'Merhaba Ayşe Hanım, Junior Backend ilanınız için başvurdum. Bağlanmak isterim.' },
-  { id: 'q4', type: 'linkedin_invite', to: 'Mert Deneme (Teknik İK)', company: 'Deneme Veri Çözümleri', subject: '', body: 'Merhaba Mert Bey, veri mühendisliği stajı için başvurdum, tanışmak isterim.' },
+  { id: 'q1', type: 'email', to: 'ik@ornekyazilim.example', company: 'Örnek Yazılım A.Ş.', subject: 'Junior Backend Geliştirici başvurusu', body: 'Merhaba,\n\nJunior Backend Geliştirici ilanınız için başvurdum. Python ve REST API konusunda çalıştığım projeleri özgeçmişimde bulabilirsiniz.\n\nİyi çalışmalar.', to_addr: 'ik@ornekyazilim.example', job_title: 'Junior Backend Geliştirici', attachment_name: 'CV.pdf', warnings: [] },
+  { id: 'q2', type: 'email', to: 'insankaynaklari@ormandijital.example', company: 'Orman Dijital', subject: 'Python Developer pozisyonu hakkında', body: 'Merhaba,\n\nPython Developer pozisyonuyla ilgileniyorum. Cover letter ve CV ekte.\n\nSaygılarımla.', to_addr: 'insankaynaklari@ormandijital.example', attachment_name: 'CV.pdf', warnings: ['e-posta alan adı firmayla eşleşmiyor'] },
+  { id: 'q3', type: 'linkedin_invite', to: 'Ayşe Örnek (İşe Alım Uzmanı)', company: 'Örnek Yazılım A.Ş.', subject: '', body: 'Merhaba Ayşe Hanım, Junior Backend ilanınız için başvurdum. Bağlanmak isterim.', profile_url: 'https://www.linkedin.com/in/ornek/', without_note: false, warnings: [] },
+  { id: 'q4', type: 'linkedin_invite', to: 'Mert Deneme (Teknik İK)', company: 'Deneme Veri Çözümleri', subject: '', body: 'Merhaba Mert Bey, veri mühendisliği stajı için başvurdum, tanışmak isterim.', profile_url: 'https://www.linkedin.com/in/deneme/', without_note: false, warnings: [] },
 ];
 db.companies = [
   { id: 'c1', name: 'Örnek Yazılım A.Ş.', sector: 'Yazılım', website: 'https://ornek.example', source_name: 'ODTÜ Teknokent', application_status: 'not_applied', description: 'Kurumsal yazılım ve API çözümleri.' },
@@ -75,6 +76,25 @@ db.companies = [
 ];
 
 const find = (list, id) => list.find((x) => x.id === id);
+db.packets = {};
+db.applicant = { first_name: 'Deneme', middle_name: '', last_name: 'Kişi', email: 'deneme@ornek.example', phone: '+90 555 000 00 00', city: 'Ankara', postal_code: '', country: 'Türkiye', linkedin: '', github: '', portfolio: '' };
+const APPLICANT_FIELDS = [['first_name', 'Ad'], ['middle_name', 'İkinci ad'], ['last_name', 'Soyad'], ['email', 'E-posta'], ['phone', 'Telefon'], ['city', 'Şehir'], ['district', 'İlçe'], ['postal_code', 'Posta kodu'], ['country', 'Ülke'], ['address', 'Adres'], ['linkedin', 'LinkedIn'], ['github', 'GitHub'], ['portfolio', 'Portfolyo / web sitesi']].map(([key, label]) => ({ key, label }));
+function mockPacket(jobId, j) {
+  const id = 'pk' + Date.now();
+  return {
+    id, job_id: jobId, status: 'generating', lang: 'tr', company: j?.company || '', title: j?.title || '',
+    cv_path: 'x', cv_url: `/api/packets/${id}/cv.pdf`, created_at: new Date().toISOString(), applied_at: null,
+    cover_letter: 'Merhaba,\n\nPython ile REST servisleri geliştirdiğim projelerim bu ilanla örtüşüyor.\n\nDeneme Kişi',
+    answers: [
+      { key: 'why_company', question: 'Neden bu şirket?', answer: 'Ekibin API odaklı işleri ilgimi çekiyor.', source: 'life_doc' },
+      { key: 'salary', question: 'Maaş beklentisi', answer: 'Görüşmede konuşabiliriz.', source: 'profile' },
+    ],
+    removed: [{ section: 'summary', text: '5 yıl Kubernetes deneyimim var.', reasons: ['Teknoloji Hayat Belgesinde yok: Kubernetes'] }],
+    warnings: j?.company === 'Örnek Yazılım A.Ş.' ? ['Örnek Yazılım A.Ş. şirketine daha önce başvurulmuş (1 kayıt). Doldurma için açık onay gerekir.'] : [],
+    company_duplicate: j?.company === 'Örnek Yazılım A.Ş.' ? [{ source: 'applications', company: j.company }] : [],
+    edit_warnings: [], cv: {}, cv_info: { fits_one_page: true }, error: '',
+  };
+}
 const PDF = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF';
 
 export async function mockRequest(method, fullPath, body, blob) {
@@ -120,6 +140,9 @@ export async function mockRequest(method, fullPath, body, blob) {
     if (s) s.status = m[2] === 'accept' ? 'accepted' : 'rejected';
     return s;
   }
+  if (path === '/mcp/info') return { url: 'https://api.ornek.dev/mcp', configured: true, https: true, tools: ['search_jobs', 'get_job', 'evaluate_job', 'get_search_profile', 'update_search_profile', 'search_life_document', 'suggest_life_document_addition', 'list_approval_queue', 'add_queue_draft', 'list_applications', 'application_stats', 'search_companies'] };
+  if (path === '/mcp/clients') return db.mcpClients;
+  if ((m = path.match(/^\/mcp\/clients\/(.+)$/))) { db.mcpClients = db.mcpClients.filter((c) => c.client_id !== decodeURIComponent(m[1])); return { ok: true }; }
   if (path === '/ai/providers') {
     if (method === 'POST') {
       const p = { id: 'p' + Date.now(), type: body.type, mode: body.mode, label: body.label || body.type, status: 'untested' };
@@ -182,10 +205,49 @@ export async function mockRequest(method, fullPath, body, blob) {
   }
   if (path === '/queue') {
     const t = q.get('type');
-    return db.queue.filter((x) => !t || x.type === t);
+    return db.queue.filter((x) => (!t || x.type === t) && (x.status || 'draft') !== 'sent').map((x) => ({ status: 'draft', ...x }));
   }
-  if (path === '/queue/approve') { db.queue = db.queue.filter((x) => !body.ids.includes(x.id)); return { queued: body.ids.length }; }
-  if (path === '/queue/progress') return { sent: 0, total: 0 };
+  if (path === '/queue/approve') { db.queue = db.queue.filter((x) => !body.ids.includes(x.id)); return { queued: body.ids.length, rejected: [] }; }
+  if (path === '/queue/progress') return { sent: 0, total: 0, queued: 0, running: false, limits: { email: { limit: 10, sent: 0, remaining: 10 }, linkedin_invite: { limit: 10, sent: 0, remaining: 10 } }, linkedin_pause: null, note_quota_exhausted: false, login_wall: false };
+  if (path === '/queue/linkedin/resume') return { ok: true };
+  if (path === '/outreach/inbox') return { configured: true, ok: true, checked_at: new Date().toISOString(), replies: 0, bounces: 0, auto_replies: 0 };
+  if (path === '/outreach/inbox/check') return { configured: true, ok: true, checked_at: new Date().toISOString(), replies: 0, bounces: 0, auto_replies: 0 };
+  if ((m = path.match(/^\/jobs\/(.+)\/outreach$/))) return { created: [], skipped: ['Örnek veri: taslak üretilmedi.'], notes: [] };
+  if (path === '/applicant') {
+    if (method === 'PUT') Object.assign(db.applicant, body.values || {});
+    return { values: { ...db.applicant }, fields: APPLICANT_FIELDS };
+  }
+  if ((m = path.match(/^\/jobs\/([^/]+)\/packet$/))) {
+    if (method === 'POST') {
+      const j = find(db.jobs, m[1]);
+      const p = mockPacket(m[1], j);
+      db.packets[p.id] = p;
+      setTimeout(() => { p.status = 'ready'; }, 1500);
+      return p;
+    }
+    const p = Object.values(db.packets).filter((x) => x.job_id === m[1]).pop();
+    if (!p) throw err(404, 'Bu ilan için paket yok.');
+    return p;
+  }
+  if ((m = path.match(/^\/packets\/([^/]+)\/fill$/))) {
+    const p = db.packets[m[1]];
+    if (p.company_duplicate.length && !body.confirm_company_duplicate) throw err(409, `${p.company} şirketine daha önce başvurulmuş. Devam etmek için açıkça onayla.`);
+    return { session_id: 'ornek', state: 'starting' };
+  }
+  if ((m = path.match(/^\/packets\/([^/]+)\/applied$/))) {
+    const p = db.packets[m[1]];
+    Object.assign(p, { status: 'applied', applied_at: new Date().toISOString() });
+    return p;
+  }
+  if ((m = path.match(/^\/packets\/([^/]+)$/))) {
+    const p = db.packets[m[1]];
+    if (!p) throw err(404, 'Paket bulunamadı.');
+    if (method === 'PATCH') Object.assign(p, body, { user_edited: true, edit_warnings: [] });
+    return p;
+  }
+  if (path === '/live/sessions') return [];
+  if (path === '/live/login') return { session_id: 'ornek', state: 'starting' };
+  if ((m = path.match(/^\/live\/([^/]+)$/))) return method === 'DELETE' ? { ok: true } : { id: m[1], kind: 'fill', state: 'ready', reason: 'Son adımdasın: kontrol edip Başvur\'a sen bas.', report: {} };
   if ((m = path.match(/^\/queue\/(.+)$/))) {
     if (method === 'DELETE') { db.queue = db.queue.filter((x) => x.id !== m[1]); return { ok: true }; }
     Object.assign(find(db.queue, m[1]) || {}, body);

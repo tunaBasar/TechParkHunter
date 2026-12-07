@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     # X-Forwarded-For'a yalnızca bu proxy adreslerinden/ağlardan gelen isteklerde güvenilir.
     TRUSTED_PROXIES: str = "127.0.0.1,::1"
     TPH_SETUP_CODE: str = ""
+    # MCP bağlayıcısının genel (HTTPS) adresi, sonunda / olmadan; örn. https://api.alanadin.com
+    MCP_PUBLIC_URL: str = ""
 
     class Config:
         env_file = ".env"

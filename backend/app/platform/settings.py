@@ -15,6 +15,7 @@ DEFAULTS: dict[str, Any] = {
     "cv_retention_days": 30,
     "collect_times": ["08:30", "13:30", "19:30"],
     "phone_cv_cache": 10,
+    "live_idle_minutes": 15,
 }
 
 CREATE_SQL = """

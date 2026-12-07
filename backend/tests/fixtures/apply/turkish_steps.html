@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><title>Kariyer formu (sahte)</title>
+<style>.adim{display:none}.adim.on{display:block}</style></head>
+<body>
+<form id="f" onsubmit="event.preventDefault(); window.__submitted=(window.__submitted||0)+1;">
+ <div class="adim on" id="a1">
+  <label for="ad">Ad</label><input id="ad" name="ad">
+  <label for="soyad">Soyad</label><input id="soyad" name="soyad">
+  <label for="ep">E-posta</label><input id="ep" name="eposta">
+  <label for="tel">Cep Telefonu</label><input id="tel" name="tel">
+  <label for="sehir">Şehir</label><input id="sehir" name="sehir">
+  <label for="ulke">Ülke</label><select id="ulke" name="ulke"><option value="">Seçiniz</option><option>Almanya</option><option>Türkiye</option></select>
+  <label for="parola">Parola</label><input id="parola" name="parola" type="text">
+  <label for="tckn">T.C. Kimlik Numarası</label><input id="tckn" name="tc">
+  <button type="button" id="devam">Devam</button>
+ </div>
+ <div class="adim" id="a2">
+  <label for="maas">Maaş beklentiniz</label><input id="maas" name="maas">
+  <label for="onyazi">Ön yazı</label><textarea id="onyazi" name="onyazi"></textarea>
+  <label><input type="checkbox" id="iys" name="ticari"> Ticari elektronik ileti ve kampanya bülteni almak istiyorum</label>
+  <button type="submit" id="basvur">Başvur</button>
+ </div>
+</form>
+<script>
+ document.getElementById('devam').addEventListener('click', () => { document.getElementById('a1').classList.remove('on'); document.getElementById('a2').classList.add('on'); });
+ document.getElementById('basvur').addEventListener('click', () => { window.__submitClicks = (window.__submitClicks||0)+1; });
+</script>
+</body></html>

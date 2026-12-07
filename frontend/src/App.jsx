@@ -11,12 +11,14 @@ import Applications from './pages/Applications.jsx';
 import Queue from './pages/Queue.jsx';
 import Live from './pages/Live.jsx';
 import Me from './pages/Me.jsx';
+import Applicant from './pages/Applicant.jsx';
 import ProfilePrompt from './pages/ProfilePrompt.jsx';
 import Providers from './pages/Providers.jsx';
 import Sources from './pages/Sources.jsx';
 import Settings from './pages/Settings.jsx';
 import Companies from './pages/Companies.jsx';
 import More from './pages/More.jsx';
+import McpConnect from './pages/McpConnect.jsx';
 
 function Guard({ children }) {
   const nav = useNavigate();
@@ -42,12 +44,14 @@ export default function App() {
             <Route path="basvurularim" element={<Applications />} />
             <Route path="onay" element={<Queue />} />
             <Route path="ben" element={<Me />} />
+            <Route path="basvuran" element={<Applicant />} />
             <Route path="menu" element={<More />} />
             <Route path="profil" element={<ProfilePrompt />} />
             <Route path="saglayicilar" element={<Providers />} />
             <Route path="kaynaklar" element={<Sources />} />
             <Route path="ayarlar" element={<Settings />} />
             <Route path="firmalar" element={<Companies />} />
+            <Route path="claude" element={<McpConnect />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

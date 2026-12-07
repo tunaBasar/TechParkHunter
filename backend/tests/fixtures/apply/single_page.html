@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Greenhouse-like fixture</title></head>
+<body>
+<h1>Software Engineer (sahte ilan)</h1>
+<form id="application_form" onsubmit="event.preventDefault(); window.__submitted=(window.__submitted||0)+1;">
+  <div class="field"><label for="first_name">First Name *</label><input id="first_name" name="job_application[first_name]" required></div>
+  <div class="field"><label for="last_name">Last Name *</label><input id="last_name" name="job_application[last_name]" required></div>
+  <div class="field"><label for="email">Email *</label><input id="email" name="job_application[email]"></div>
+  <div class="field"><label for="phone">Phone</label><input id="phone" name="job_application[phone]"></div>
+  <div class="field"><label>Resume/CV <input type="file" id="resume" name="resume" style="opacity:0;width:1px;height:1px"></label></div>
+  <div class="field"><label for="li">LinkedIn Profile</label><input id="li" name="urls[LinkedIn]"></div>
+  <div class="field"><label for="gh">GitHub URL</label><input id="gh" name="urls[GitHub]"></div>
+  <div class="field"><label for="cover">Cover Letter</label><textarea id="cover" name="cover_letter_text"></textarea></div>
+  <div class="field"><label for="sifre">Şifre</label><input id="sifre" name="sifre"></div>
+  <div class="field"><label for="ident">Identity number</label><input id="ident" name="identity"></div>
+  <div class="field"><label for="loc">Location (City)</label><input id="loc" name="location"></div>
+  <input type="submit" id="submit_app" value="Submit Application">
+</form>
+<script>document.getElementById('submit_app').addEventListener('click', () => { window.__submitClicks = (window.__submitClicks||0)+1; });</script>
+</body></html>

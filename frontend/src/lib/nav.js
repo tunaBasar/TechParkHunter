@@ -1,4 +1,4 @@
-import { Briefcase, Building2, Cpu, FileText, LayoutList, Menu, Radar, Send, Settings, UserRound } from 'lucide-react';
+import { Briefcase, Building2, Cpu, FileText, LayoutList, Menu, Plug, Radar, Send, Settings, UserRound } from 'lucide-react';
 
 export const MAIN = [
   { to: '/', label: 'Akış', Icon: LayoutList, end: true },
@@ -12,5 +12,6 @@ export const MORE = [
   { to: '/saglayicilar', label: 'Sağlayıcılar', Icon: Cpu },
   { to: '/kaynaklar', label: 'Kaynaklar ve alarmlar', Icon: Radar },
   { to: '/firmalar', label: 'Teknokent firmaları', Icon: Building2 },
+  { to: '/claude', label: 'Claude bağlayıcısı', Icon: Plug },
   { to: '/ayarlar', label: 'Ayarlar', Icon: Settings },
 ];

@@ -144,6 +144,27 @@ export const api = {
   // Faz 3: uç nokta yoksa örnek veriyle çalışır
   packets: {
     cv: (id) => request('GET', `/packets/${id}/cv.pdf`, undefined, { blob: true }),
+    forJob: (jobId) => get(`/jobs/${jobId}/packet`),
+    create: (jobId, force = false) => send('POST', `/jobs/${jobId}/packet`, { force }),
+    get: (id) => get(`/packets/${id}`),
+    patch: (id, data) => send('PATCH', `/packets/${id}`, data),
+    fill: (id, confirm = false) => send('POST', `/packets/${id}/fill`, { confirm_company_duplicate: confirm }),
+    applied: (id) => send('POST', `/packets/${id}/applied`),
+  },
+  applicant: {
+    get: () => get('/applicant'),
+    put: (values) => send('PUT', '/applicant', { values }),
+  },
+  live: {
+    sessions: () => get('/live/sessions'),
+    info: (id) => get(`/live/${id}`),
+    close: (id) => request('DELETE', `/live/${id}`),
+    login: (site) => send('POST', '/live/login', { site }),
+  },
+  mcp: {
+    info: () => get('/mcp/info'),
+    clients: () => get('/mcp/clients'),
+    revoke: (id) => request('DELETE', `/mcp/clients/${encodeURIComponent(id)}`),
   },
   queue: {
     list: (type) => soft('GET', `/queue${qs({ type })}`),
@@ -151,6 +172,12 @@ export const api = {
     remove: (id) => soft('DELETE', `/queue/${id}`),
     approve: (ids) => soft('POST', '/queue/approve', { ids }),
     progress: () => soft('GET', '/queue/progress'),
+    resumeLinkedin: () => soft('POST', '/queue/linkedin/resume'),
+  },
+  outreach: {
+    inbox: () => soft('GET', '/outreach/inbox'),
+    checkInbox: () => soft('POST', '/outreach/inbox/check'),
+    draftForJob: (jobId, data) => soft('POST', `/jobs/${jobId}/outreach`, data || {}),
   },
 };
 
