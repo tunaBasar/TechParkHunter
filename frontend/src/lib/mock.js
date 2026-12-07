@@ -78,7 +78,7 @@ db.companies = [
 const find = (list, id) => list.find((x) => x.id === id);
 db.packets = {};
 db.applicant = { first_name: 'Deneme', middle_name: '', last_name: 'Kişi', email: 'deneme@ornek.example', phone: '+90 555 000 00 00', city: 'Ankara', postal_code: '', country: 'Türkiye', linkedin: '', github: '', portfolio: '' };
-const APPLICANT_FIELDS = [['first_name', 'Ad'], ['middle_name', 'İkinci ad'], ['last_name', 'Soyad'], ['email', 'E-posta'], ['phone', 'Telefon'], ['city', 'Şehir'], ['district', 'İlçe'], ['postal_code', 'Posta kodu'], ['country', 'Ülke'], ['address', 'Adres'], ['linkedin', 'LinkedIn'], ['github', 'GitHub'], ['portfolio', 'Portfolyo / web sitesi']].map(([key, label]) => ({ key, label }));
+const APPLICANT_FIELDS = [['first_name', 'Ad'], ['middle_name', 'İkinci ad'], ['last_name', 'Soyad'], ['cv_display_name', "CV'de görünen ad (isteğe bağlı)"], ['email', 'E-posta'], ['phone', 'Telefon'], ['city', 'Şehir'], ['district', 'İlçe'], ['postal_code', 'Posta kodu'], ['country', 'Ülke'], ['address', 'Adres'], ['linkedin', 'LinkedIn'], ['github', 'GitHub'], ['portfolio', 'Portfolyo / web sitesi']].map(([key, label]) => ({ key, label }));
 function mockPacket(jobId, j) {
   const id = 'pk' + Date.now();
   return {
@@ -90,6 +90,7 @@ function mockPacket(jobId, j) {
       { key: 'salary', question: 'Maaş beklentisi', answer: 'Görüşmede konuşabiliriz.', source: 'profile' },
     ],
     removed: [{ section: 'summary', text: '5 yıl Kubernetes deneyimim var.', reasons: ['Teknoloji Hayat Belgesinde yok: Kubernetes'] }],
+    rewrites: [{ section: 'summary', from: 'API projelerinde lider oldum.', to: 'API projelerinde geliştirici olarak çalıştım.', reasons: ['abartı'] }],
     warnings: j?.company === 'Örnek Yazılım A.Ş.' ? ['Örnek Yazılım A.Ş. şirketine daha önce başvurulmuş (1 kayıt). Doldurma için açık onay gerekir.'] : [],
     company_duplicate: j?.company === 'Örnek Yazılım A.Ş.' ? [{ source: 'applications', company: j.company }] : [],
     edit_warnings: [], cv: {}, cv_info: { fits_one_page: true }, error: '',

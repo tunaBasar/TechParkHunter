@@ -119,6 +119,15 @@ export default function PacketPanel({ job, onChanged }) {
             </details>
           )}
 
+          {(p.rewrites || []).length > 0 && (
+            <details>
+              <summary className="small">Doğrulayıcının yeniden yazdığı {p.rewrites.length} cümle</summary>
+              <ul className="small" style={{ paddingLeft: 20 }}>
+                {p.rewrites.map((r, i) => <li key={i}><s>{r.from}</s> → {r.to} <span className="tiny muted">({(r.reasons || []).join('; ')})</span></li>)}
+              </ul>
+            </details>
+          )}
+
           <label className="small" htmlFor="pkt-cover"><strong>Cover letter</strong></label>
           <textarea id="pkt-cover" className="textarea" value={cover} onChange={(e) => setCover(e.target.value)} disabled={p.status === 'applied'} />
           <h3 className="small" style={{ margin: 0 }}>Form cevapları</h3>

@@ -230,7 +230,9 @@ def env(tmp_path, monkeypatch):
                                         "Python ve Django ile Hal Takip uygulamasını geliştirdim.",
                                         "UYDURMA: Kubernetes kümesi yönettim."]},
                                    {"title": "CTO", "org": "Uydurma Holding", "dates": "2019",
-                                    "bullets": ["Her şeyi yönettim."]}],
+                                    "bullets": ["Her şeyi yönettim."]},
+                                   {"title": "Stajyer", "org": "SahteElektroMakina", "dates": "2022",
+                                    "bullets": ["Otomasyon yazılımı geliştirdim."]}],
                     "projects": [], "skills": [{"group": "Diller", "items": ["Python", "Django", "Rust"]}],
                     "education": [{"school": "Örnekşehir Üniversitesi", "degree": "Bilgisayar Mühendisliği",
                                    "dates": "2024"}]}
@@ -326,6 +328,8 @@ def test_packet_generation_grounded(client, env):
     assert cv["skills"][0]["items"] == ["Python", "Django"]
     removed = " ".join(x["text"] for x in p["removed"])
     assert "Uydurma Holding" in removed and "Rust" in removed and "NASA" in removed
+    assert "SahteElektroMakina" in removed and "Otomasyon yazılımı geliştirdim." in removed
+    assert "rewrites" in p
     assert "NASA" not in p["cover_letter"] and "Hal Takip" in p["cover_letter"]
     assert p["lang"] == "tr"
     pdf = client.get(f"/api/packets/{p['id']}/cv.pdf")
@@ -505,3 +509,97 @@ def test_live_login_session_and_idle_close(client, env, monkeypatch):
     assert client.post("/api/live/login", json={"site": "bilinmeyen"}).status_code == 422
     monkeypatch.setattr(sessions, "idle_seconds", lambda: 0.5)
     _wait_state(client, sid, ("closed",), timeout=15)
+
+
+# --- Koordinatör bulguları (e2e) ----------------------------------------------------------
+
+def test_check_click_submitter_next_needs_step_indicator():
+    assert check_click({"text": "Devam", "submitter": True, "stepped": False}, "next")
+    assert check_click({"text": "Next", "submitter": True}, "next")
+    assert check_click({"text": "İleri", "submitter": True, "stepped": True}, "next") is None
+    assert check_click({"text": "Başvur", "submitter": True, "stepped": True}, "next")
+
+
+def test_single_page_submitter_devam_not_clicked(tmp_path):
+    report, st = asyncio.run(_run_fill("single_submit_devam.html", tmp_path))
+    assert st["submitted"] == 0
+    assert report["state"] == "needs_user" and "gönderici" in report["reason"]
+    assert st["v"]["ad"] == "Deniz"
+
+
+def test_stepped_submitter_next_clicked_but_final_never(tmp_path):
+    async def run():
+        from playwright.async_api import async_playwright
+
+        from app.apply.filler import fill_form
+
+        async with async_playwright() as pw:
+            b = await pw.chromium.launch(headless=True)
+            try:
+                page = await b.new_page()
+                await page.goto((FIX / "stepped_submit_next.html").as_uri())
+                rep = await fill_form(page, APPLICANT, PACKET, {}, pause=0.1)
+                st = await page.evaluate("() => ({steps: window.__steps, final: window.__final, "
+                                         "ep: document.getElementById('ep').value})")
+                return rep, st
+            finally:
+                await b.close()
+
+    rep, st = asyncio.run(run())
+    assert st["steps"] == 1 and st["final"] == 0
+    assert rep["state"] == "ready" and st["ep"] == "deniz@ornek.example"
+
+
+def test_proper_nouns_first_word_candidates():
+    from app.ai.grounding import proper_nouns
+
+    assert proper_nouns("SahteElektroMakina otomasyon yaptı.") == ["SahteElektroMakina"]
+    assert proper_nouns("KuzeyBulutPartner'da stajyerim.") == ["KuzeyBulutPartner"]
+    assert proper_nouns("Kuzey Yazılım ile çalıştım.") == ["Kuzey Yazılım"]
+    assert proper_nouns("Python ile yazdım.") == []
+    assert proper_nouns("Merhaba, Ali.") == ["Ali"]
+
+
+def test_entity_ok_exact_or_stem():
+    from app.ai import grounding
+    from app.apply.generate import _entity_ok
+
+    c = grounding.Corpus("Kuzey Yazılım'da staj. KuzeyBulutPartner şirketinde çalıştım.")
+    assert _entity_ok("KuzeyBulutPartner'da", c) and _entity_ok("Kuzey Yazılım", c)
+    assert not _entity_ok("SahteElektroMakina", c)
+
+
+def test_enforce_grounding_reports_round_removed_and_rewrites(monkeypatch):
+    from app.ai import grounding, router
+
+    async def fake_check(text, corpus_text=None, context=""):
+        out = []
+        for i, s in enumerate(grounding.split_sentences(text)):
+            c = grounding.SentenceCheck(index=i, text=s.text)
+            c.verdict = "unsupported" if "UYDURMA" in s.text else "supported"
+            if "UYDURMA" in s.text:
+                c.reasons = ["desteksiz"]
+            out.append(c)
+        return out
+
+    async def fake_run(task, system, prompt, schema=None, **kw):
+        return {"rewrites": [{"i": 1, "text": "Python ile çalıştım."}]}  # 2. cümle için yeniden yazım yok
+
+    monkeypatch.setattr(grounding, "check_grounding", fake_check)
+    monkeypatch.setattr(router, "run_task", fake_run)
+    rep = asyncio.run(grounding.enforce_grounding(
+        "İyi bir cümle. UYDURMA bir. UYDURMA iki.", "cv", corpus_text="x"))
+    assert rep.rewrites == [{"from": "UYDURMA bir.", "to": "Python ile çalıştım.", "reasons": ["desteksiz"]}]
+    assert [r["text"] for r in rep.removed] == ["UYDURMA iki."]
+    assert "UYDURMA" not in rep.text and "Python ile çalıştım." in rep.text
+
+
+def test_cv_header_display_name_and_decoded_link():
+    from app.apply.cvpdf import build_document
+
+    a = dict(APPLICANT, linkedin="https://www.linkedin.com/in/deniz-%C3%B6rnek/", cv_display_name="Deniz Ö.")
+    doc = build_document({}, a, "tr")
+    assert doc.person["name"] == "Deniz Ö."
+    li = doc.person["links"][0]
+    assert li["text"] == "www.linkedin.com/in/deniz-örnek" and "%C3%B6" in li["url"]
+    assert build_document({}, APPLICANT, "tr").person["name"] == "Deniz Örnek"

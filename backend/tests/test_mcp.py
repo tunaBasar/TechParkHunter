@@ -318,17 +318,26 @@ def test_packet_tools_not_ready_or_delegated(env, monkeypatch):
     assert call(env, "create_application_packet", {"job_id": "j1"})["durum"] == "hazır_değil"
     fake = types.ModuleType("app.apply.packets")
 
-    async def ensure_packet(job_id):
-        return {"id": 1, "job_id": job_id, "status": "ready", "cv_path": "/srv/x.pdf",
-                "cover_letter": "Merhaba", "api_key": "SIR"}
+    async def start_packet(job_id):
+        return {"id": "p1", "job_id": job_id, "status": "generating", "cv_path": "",
+                "cover_letter": "", "api_key": "SIR"}
+
+    async def ensure_packet(job_id):  # beklemeli sürüm MCP'de kullanılmamalı
+        raise AssertionError("MCP üretimi beklememeli")
+    fake.start_packet = start_packet
     fake.ensure_packet = ensure_packet
     fake.get_packet_for_job = lambda job_id: None
     monkeypatch.setitem(sys.modules, "app.apply.packets", fake)
     import app.apply
     monkeypatch.setattr(app.apply, "packets", fake, raising=False)
     r = call(env, "create_application_packet", {"job_id": "j1"})
-    assert r["paket"]["cv_hazir"] is True and "cv_path" not in r["paket"] and "api_key" not in r["paket"]
+    assert r["packet_id"] == "p1" and r["status"] == "generating"
+    assert r["paket"]["cv_hazir"] is False and "cv_path" not in r["paket"] and "api_key" not in r["paket"]
     assert call(env, "get_application_packet", {"job_id": "j1"})["paket"] is None
+    fake.get_packet_for_job = lambda job_id: {"id": "p1", "job_id": job_id, "status": "ready",
+                                              "cv_path": "/srv/x.pdf", "cover_letter": "Merhaba"}
+    g = call(env, "get_application_packet", {"job_id": "j1"})
+    assert g["paket"]["status"] == "ready" and g["paket"]["cv_hazir"] is True
 
 
 def test_evaluate_without_provider_is_graceful(env):

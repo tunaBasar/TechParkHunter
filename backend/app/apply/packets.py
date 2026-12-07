@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS packets (
     cover_letter TEXT DEFAULT '',
     answers TEXT DEFAULT '[]',
     removed TEXT DEFAULT '[]',
+    rewrites TEXT DEFAULT '[]',
     warnings TEXT DEFAULT '[]',
     edit_warnings TEXT DEFAULT '[]',
     company TEXT DEFAULT '',
@@ -50,6 +51,7 @@ CREATE TABLE IF NOT EXISTS packets (
 """
 
 JSON_COLS = {"cv_json": "cv", "cv_info": "cv_info", "answers": "answers", "removed": "removed",
+             "rewrites": "rewrites",
              "warnings": "warnings", "edit_warnings": "edit_warnings",
              "company_duplicate": "company_duplicate"}
 
@@ -70,6 +72,9 @@ def init() -> None:
     with connect() as c:
         c.execute(CREATE_SQL)
         c.execute("CREATE INDEX IF NOT EXISTS idx_packets_job ON packets(job_id)")
+        cols = {r[1] for r in c.execute("PRAGMA table_info(packets)")}
+        if "rewrites" not in cols:  # eski tablo
+            c.execute("ALTER TABLE packets ADD COLUMN rewrites TEXT DEFAULT '[]'")
     if not _hook_registered:
         from app.platform.retention import register_sent_hook
 
@@ -226,7 +231,9 @@ async def _generate(packet_id: str, job) -> None:
         if not info.get("fits_one_page"):
             warnings.append("CV tek sayfaya sığmadı.")
         _update(packet_id, status="ready", lang=lang, cv=cv, cv_info=info, cv_path=str(out),
-                cover_letter=cover, answers=answers, removed=removed + r2 + r3,
+                cover_letter=cover, answers=answers,
+                removed=[x for x in removed + r2 + r3 if x.get("kind") != "rewrite"],
+                rewrites=[x for x in removed + r2 + r3 if x.get("kind") == "rewrite"],
                 warnings=warnings + get_packet(packet_id)["warnings"], error="")
         if getattr(job.status, "value", job.status) in ("new", "shortlisted"):
             await job_store().update(job.id, {"status": "packet_ready"})

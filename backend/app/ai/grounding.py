@@ -85,6 +85,7 @@ class GroundingReport:
     passed: bool
     sentences: list[dict] = field(default_factory=list)
     removed: list[dict] = field(default_factory=list)
+    rewrites: list[dict] = field(default_factory=list)  # [{"from", "to", "reasons"}]
     rewritten: int = 0
     rounds: int = 0
 
@@ -152,15 +153,47 @@ def proper_nouns(sentence: str) -> list[str]:
     first_word = re.match(r"\W*([\w'’]+)", sentence)
     first_start = first_word.start(1) if first_word else -1
     last_end = -10
+
+    def _plain(w: str) -> tuple[bool, bool]:
+        fw = fold(w)
+        common = fw in COMMON_CAPS or fw.rstrip("'’s") in COMMON_CAPS
+        skill = bool(extract_skills(w, implied=False)) or fw in skills
+        return common, skill
+
+    # Cümle başındaki kelime de şu durumlarda özel ad adayıdır: CamelCase
+    # ("SmartElektroMekanik"), kesme işaretli ek ("ErgoSafe'te"), ya da ≥2
+    # kelimelik büyük harf dizisinin başı ("Kuzey Yazılım ...").
+    first_candidate = False
+    if tokens and tokens[0].start() == first_start:
+        w0 = tokens[0].group(1).strip(".")
+        stem0 = re.split(r"['’]", w0)[0]
+        c0, s0 = _plain(stem0)
+        nxt = tokens[1] if len(tokens) > 1 else None
+        nxt_ok = bool(nxt) and sentence[tokens[0].end():nxt.start()].strip() in ("", "&", "-") \
+            and not _plain(nxt.group(1).strip("."))[1] and len(nxt.group(1)) >= 2
+        first_candidate = (not c0 and not s0 and len(stem0) >= 2 and (
+            bool(re.search(r"[a-zçğıöşü][A-ZÇĞİÖŞÜ]", stem0)) or stem0 != w0 or nxt_ok))
     for m in tokens:
         word = m.group(1).strip(".")
+        suffixed = bool(re.search(r"['’]", word))
+        if suffixed:  # "ErgoSafe'te" -> kök "ErgoSafe"; ekli kelimeden sonra dizi biter
+            word = re.split(r"['’]", word)[0]
+        if m.start() == first_start and first_candidate:
+            if suffixed:
+                out.append(word)
+            else:
+                cur, last_end = [word], m.end()
+            continue
         f = fold(word)
         is_common = f in COMMON_CAPS or f.rstrip("'’s") in COMMON_CAPS
         is_skill = bool(extract_skills(word, implied=False)) or f in skills
         adjacent = bool(cur) and sentence[last_end:m.start()].strip() in ("", "&", "-")
         if adjacent and not is_skill and len(word) >= 2:
             cur.append(word)  # "Kuzey Yazılım", "Örnekşehir Üniversitesi"
-            last_end = m.end()
+            last_end = m.end() if not suffixed else -10
+            if suffixed:
+                out.append(" ".join(cur))
+                cur = []
             continue
         if m.start() == first_start or is_common or is_skill or len(word) < 2:
             if cur:
@@ -173,6 +206,9 @@ def proper_nouns(sentence: str) -> list[str]:
             cur = []
         cur.append(word)
         last_end = m.end()
+        if suffixed:
+            out.append(" ".join(cur))
+            cur, last_end = [], -10
     if cur:
         out.append(" ".join(cur))
     return out
@@ -426,6 +462,8 @@ async def enforce_grounding(text: str, kind: str, context: str = "",
 
         corpus_text = load_corpus()
     rewritten, rounds = 0, 0
+    rewrites: list[dict] = []
+    round_removed: list[dict] = []  # turda silinen (boş bırakılan) cümleler
     checks = await check_grounding(text, corpus_text, context)
     while any(not c.ok for c in checks) and rounds < max_rounds:
         rounds += 1
@@ -445,16 +483,22 @@ async def enforce_grounding(text: str, kind: str, context: str = "",
                    if r.get("i") in bad_idx and isinstance(r.get("text"), str)}
         for i in bad_idx - set(replace):
             replace[i] = ""
+        for c in bad:
+            new = replace.get(c.index, "").strip()
+            if new:
+                rewrites.append({"from": c.text, "to": new, "reasons": list(c.reasons) or [c.verdict]})
+            else:
+                round_removed.append(asdict(c))
         rewritten += sum(1 for v in replace.values() if v.strip())
         text = _rebuild(text, sentences, replace)
         checks = await check_grounding(text, corpus_text, context)
 
     sentences = split_sentences(text)
-    removed = [asdict(c) for c in checks if not c.ok]
+    removed = round_removed + [asdict(c) for c in checks if not c.ok]
     final = _rebuild(text, sentences, {c.index: "" for c in checks if not c.ok})
     kept = [asdict(c) for c in checks if c.ok]
     return GroundingReport(text=final, passed=not removed, sentences=kept, removed=removed,
-                           rewritten=rewritten, rounds=rounds)
+                           rewrites=rewrites, rewritten=rewritten, rounds=rounds)
 
 
 async def finalize_text(text: str, kind: str, lang: str, context: str = "",

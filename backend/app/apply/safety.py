@@ -104,7 +104,12 @@ _META_JS = """el => {
   const form = el.form || el.closest('form');
   const t = (el.type || el.getAttribute('type') || '').toLowerCase();
   const submitter = !!form && ((el.tagName === 'BUTTON' && (t === '' || t === 'submit')) || (el.tagName === 'INPUT' && (t === 'submit' || t === 'image')));
-  return {tag: el.tagName.toLowerCase(), type: t, name: el.name || el.getAttribute('name') || '',
+  // Tanınmış çok adımlı kapsayıcı: dialog/form içinde ilerleme çubuğu ya da "Adım 2/4", "Step 2 of 4".
+  const dlg = el.closest('[role=dialog], dialog');
+  const box = dlg || (form ? (form.parentElement || form) : null);
+  const stepRx = /(ad[ıi]m|step)\s*\d+\s*(\/|of|\/|-)\s*\d+/i;
+  const stepped = !!box && (!!box.querySelector('[role=progressbar], progress') || stepRx.test(box.innerText || ''));
+  return {tag: el.tagName.toLowerCase(), type: t, stepped, name: el.name || el.getAttribute('name') || '',
     id: el.id || '', label: lab.join(' '), placeholder: el.getAttribute('placeholder') || '',
     autocomplete: el.getAttribute('autocomplete') || '', aria: el.getAttribute('aria-label') || '',
     text: isBtn ? ((el.innerText || el.value || '') + ' ' + (el.getAttribute('aria-label') || '')).trim() : '',
@@ -123,6 +128,9 @@ def check_click(meta: dict, purpose: str, *, form_present: bool = False) -> str 
     if purpose == "next":
         if kind != "next":
             return f"İleri butonu değil ({kind}): {text[:40]}"
+        if meta.get("submitter") and not meta.get("stepped"):
+            # Tek sayfalık formda form gönderici "Devam/Next" son gönderim olabilir.
+            return f"Form gönderici ileri butonu ({text[:40]}) adım göstergesi olmayan formda tıklanmaz; kontrol sende."
         return None
     if purpose == "open":
         if form_present:

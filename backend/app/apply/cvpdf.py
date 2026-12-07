@@ -7,6 +7,7 @@ sonra en uzun girdilerin son maddeleri sırayla çıkarılır.
 from __future__ import annotations
 
 import copy
+from urllib.parse import unquote
 from pathlib import Path
 
 from app.apply.applicant import full_name
@@ -28,8 +29,9 @@ def build_document(cv: dict, applicant: dict, lang: str) -> CvDocument:
     for label, key in (("LinkedIn", "linkedin"), ("GitHub", "github")):
         if a.get(key):
             t = _strip_scheme(a[key])
-            links.append({"label": label, "text": t, "url": "https://" + t})
-    person = {"name": full_name(a) or "", "email": a.get("email", ""), "phone": a.get("phone", ""),
+            # görünen metin okunur (ör. ba%C5%9Far -> başar), bağlantı hedefi aynen kalır
+            links.append({"label": label, "text": unquote(t), "url": "https://" + t})
+    person = {"name": (a.get("cv_display_name") or "").strip() or full_name(a) or "", "email": a.get("email", ""), "phone": a.get("phone", ""),
               "location": ", ".join(x for x in (a.get("city"), a.get("country")) if x),
               "website": _strip_scheme(a.get("portfolio", "")), "links": links, "availability": None}
     exp = [Entry(title=" | ".join(x for x in (e.get("title"), e.get("org")) if x), dates=e.get("dates", ""),

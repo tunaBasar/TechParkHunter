@@ -122,9 +122,23 @@ async def _final(text: str, kind: str, lang: str, context: str, corpus_text: str
     for r in res["grounding"].get("removed", []):
         removed.append({"section": section, "text": r.get("text", ""),
                         "reasons": r.get("reasons") or [r.get("verdict", "")]})
+    for r in res["grounding"].get("rewrites", []):
+        removed.append({"kind": "rewrite", "section": section, "from": r.get("from", ""),
+                        "to": r.get("to", ""), "reasons": r.get("reasons") or []})
     for s in res["style"].get("dropped", []):
         removed.append({"section": section, "text": s, "reasons": ["üslup"]})
     return res["text"].strip()
+
+
+def _entity_ok(name: str, corpus: grounding.Corpus) -> bool:
+    """Kurum/okul/proje adı Hayat Belgesinde birebir geçmeli (ek varsa kök: "X'da" -> X)."""
+    n = (name or "").strip()
+    if not n:
+        return False
+    if corpus.has_phrase(n):
+        return True
+    stem = re.split(r"['’]", n)[0].strip()
+    return bool(stem) and stem != n and corpus.has_phrase(stem)
 
 
 def _bullets_from(text: str) -> list[str]:
@@ -147,6 +161,12 @@ async def generate_cv(job, lang_hint: str) -> tuple[dict, str, list]:
     lang = raw.get("lang") if raw.get("lang") in ("tr", "en") else lang_hint
     removed: list = []
 
+    def entity(text: str, section: str) -> str:
+        if not _entity_ok(text, corpus):
+            removed.append({"section": section, "text": text, "reasons": ["Ad Hayat Belgesinde birebir geçmiyor"]})
+            return ""
+        return text.strip()
+
     def fact(text: str, section: str) -> str:
         ok, why = _fact_ok(text, corpus, context)
         if not ok:
@@ -156,7 +176,9 @@ async def generate_cv(job, lang_hint: str) -> tuple[dict, str, list]:
 
     async def entry(e: dict, kind: str) -> dict | None:
         head = e.get("org") if kind == "experience" else e.get("name")
-        if not fact(head or "", kind):
+        if not entity(head or "", kind):
+            removed.extend({"section": kind, "text": b, "reasons": [f"Girdi düştü: {head}"]}
+                           for b in e.get("bullets") or [] if b.strip())
             return None
         title = fact(e.get("title", ""), kind) if kind == "experience" else ""
         dates = fact(e.get("dates", ""), kind)
@@ -183,12 +205,22 @@ async def generate_cv(job, lang_hint: str) -> tuple[dict, str, list]:
             skills.append({"group": g.get("group", ""), "items": items})
     education = []
     for ed in raw.get("education") or []:
-        if not fact(ed.get("school", ""), "education"):
+        if not entity(ed.get("school", ""), "education"):
             continue
         education.append({"school": ed["school"], "degree": fact(ed.get("degree", ""), "education"),
                           "dates": fact(ed.get("dates", ""), "education"),
                           "note": fact(ed.get("note", ""), "education")})
-    extras = [x for x in raw.get("extras") or [] if fact(x.get("text", ""), "extras")]
+    def extra_ok(x: dict) -> bool:
+        # Ek bilgi (dil, sertifika): metin birebir ya da tüm kelimeleri belgede geçmeli.
+        t = x.get("text", "")
+        words = re.findall(r"[\wçğıöşüÇĞİÖŞÜ+#]+", t)
+        if _entity_ok(t, corpus) or (words and all(corpus.has_phrase(w) for w in words)
+                                      and _fact_ok(t, corpus, context)[0]):
+            return True
+        removed.append({"section": "extras", "text": t, "reasons": ["Hayat Belgesinde birebir geçmiyor"]})
+        return False
+
+    extras = [x for x in raw.get("extras") or [] if extra_ok(x)]
     cv = {"headline": fact(raw.get("headline", ""), "headline"), "summary": summary,
           "experience": [e for e in exp if e], "projects": [p for p in proj if p],
           "skills": skills, "education": education, "extras": extras}

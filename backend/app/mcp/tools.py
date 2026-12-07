@@ -72,7 +72,7 @@ def _packet_view(p: dict | None) -> dict:
         return {"ok": True, "paket": None, "mesaj": "Bu ilan için paket yok."}
     d = dict(p)
     path = d.pop("cv_path", None)
-    d["cv_hazir"] = bool(path)
+    d["cv_hazir"] = bool(path) and d.get("status") in ("ready", "applied", None)
     for k in ("cover_letter",):
         if isinstance(d.get(k), str):
             d[k] = d[k][:_MAX_TEXT]
@@ -122,20 +122,26 @@ def build_server(**kwargs) -> MCPServer:
 
     @mcp.tool()
     async def create_application_packet(job_id: str) -> dict:
-        """İlan için başvuru paketi (CV, cover letter, cevaplar) üretir. Göndermez/başvurmaz."""
+        """İlan için başvuru paketi (CV, cover letter, cevaplar) üretimini arka planda başlatır.
+        Hemen {packet_id, status} döner; durum için get_application_packet. Göndermez/başvurmaz."""
         try:
             from app.apply import packets
         except ImportError:
             return not_ready("Başvuru paketi üretimi")
-        fn = getattr(packets, "ensure_packet", None)
+        fn = getattr(packets, "start_packet", None)
         if fn is None:
             return not_ready("Başvuru paketi üretimi")
         if not await get_job_store().get(job_id):
             return {"ok": False, "mesaj": "İlan bulunamadı."}
         try:
-            return _packet_view(await fn(job_id))
-        except Exception as exc:  # üretim hatası kullanıcıya düz metin döner
-            return {"ok": False, "mesaj": f"Paket üretilemedi: {type(exc).__name__}: {str(exc)[:300]}"}
+            p = await fn(job_id)
+        except Exception as exc:  # zaten başvuruldu vb. kullanıcıya düz metin döner
+            return {"ok": False, "mesaj": f"Paket başlatılamadı: {str(exc)[:300]}"}
+        out = _packet_view(p)
+        out.update({"packet_id": p.get("id"), "status": p.get("status"),
+                    "mesaj": "Paket hazırlanıyor; birkaç dakika sonra get_application_packet ile bak."
+                    if p.get("status") == "generating" else "Paket hazır."})
+        return out
 
     @mcp.tool()
     async def get_application_packet(job_id: str) -> dict:

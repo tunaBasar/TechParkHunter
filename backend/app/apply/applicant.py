@@ -15,6 +15,7 @@ FIELDS: list[tuple[str, str]] = [
     ("first_name", "Ad"),
     ("middle_name", "İkinci ad"),
     ("last_name", "Soyad"),
+    ("cv_display_name", "CV'de görünen ad (isteğe bağlı; boşsa ad + ikinci ad + soyad)"),
     ("email", "E-posta"),
     ("phone", "Telefon"),
     ("city", "Şehir"),

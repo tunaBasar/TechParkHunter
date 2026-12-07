@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><title>Adım göstergeli çok adımlı form (sahte)</title>
+<style>.adim{display:none}.adim.on{display:block}</style></head>
+<body>
+<div id="wrap">
+<p id="ind">Adım 1/2</p>
+<form id="f">
+ <div class="adim on" id="a1">
+  <label for="ad">Ad</label><input id="ad" name="ad">
+  <label for="soyad">Soyad</label><input id="soyad" name="soyad">
+  <button type="submit" id="ileri">İleri</button>
+ </div>
+ <div class="adim" id="a2">
+  <label for="ep">E-posta</label><input id="ep" name="eposta">
+  <button type="submit" id="basvur">Başvur</button>
+ </div>
+</form>
+</div>
+<script>
+ window.__steps = 0; window.__final = 0;
+ document.getElementById('f').addEventListener('submit', e => {
+   e.preventDefault();
+   if (document.getElementById('a1').classList.contains('on')) {
+     window.__steps++;
+     document.getElementById('a1').classList.remove('on'); document.getElementById('a2').classList.add('on');
+     document.getElementById('ind').textContent = 'Adım 2/2';
+   } else { window.__final++; }
+ });
+</script>
+</body></html>
