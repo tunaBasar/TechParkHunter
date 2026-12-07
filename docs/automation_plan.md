@@ -87,7 +87,9 @@ Kod içinde konum/kıdem kuralı kalmaz; kural tabanlı ATS yalnızca bir sinyal
 
 ## Barındırma
 
-- **Sunucu:** Oracle Cloud Always Free (ARM, 4 çekirdek, 24 GB RAM, 200 GB disk).
+- **Sunucu:** Oracle Cloud Always Free (ARM Ampere A1, 2 OCPU, 12 GB RAM, 200 GB disk;
+  sınır Haziran 2026'da 4/24'ten düşürüldü). Ana bölge kayıtta seçilir ve sonradan
+  değişmez; Türkiye bölgesi yok, Avrupa'dan (Frankfurt, Milano, Marsilya) seçilir.
   Docker Compose: API, zamanlayıcı/işçi, Chromium+Xvfb otomasyon servisi,
   Caddy (HTTPS). Veritabanı SQLite (tek kullanıcı) + günlük yedek. Not: Google
   Chrome'un Linux ARM64 sürümü yok; sunucuda Playwright'ın Chromium'u kullanılır.

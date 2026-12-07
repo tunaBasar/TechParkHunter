@@ -68,7 +68,7 @@ Uygulama tek kullanıcılıktır: herkes kendi sunucusuna kurar. Aşağıdaki yo
 
 ### 1. Oracle Cloud hesabı ve VM
 1. <https://www.oracle.com/cloud/free/> adresinden Always Free hesabı aç (kredi kartı doğrulama için istenir, ücret çekilmez).
-2. *Compute > Instances > Create instance*: imaj **Ubuntu 22.04/24.04 (aarch64)**, shape **VM.Standard.A1.Flex** (4 OCPU, 24 GB RAM), 100 GB boot volume. SSH anahtarını yükle.
+2. *Compute > Instances > Create instance*: imaj **Ubuntu 22.04/24.04 (aarch64)**, shape **VM.Standard.A1.Flex** (2 OCPU, 12 GB RAM; 2026 itibarıyla Always Free sınırı bu), 100 GB boot volume. SSH anahtarını yükle.
 3. Kapasite yok hatası alırsan başka availability domain dene ya da birkaç saat sonra tekrar dene.
 4. *Networking > VCN > Security List > Ingress Rules*: kaynak `0.0.0.0/0`, TCP **80** ve **443** ekle.
 5. VM içinde güvenlik duvarını aç: `sudo iptables -I INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT && sudo netfilter-persistent save` (Ubuntu imajında iptables kuralları varsayılan olarak kapalı portlar içerir).
