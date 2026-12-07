@@ -32,3 +32,13 @@ backend/data/outbox/
 # Kişisel bilgi (ev adresi, ikinci e-posta vb.) içeren notlar/promptlar
 yeni_sohbet_promptu.md
 ime_cv_optimizasyon_promptu.md
+
+# Şirket verisi, başvuru notları ve brief'ler kişisel; repoya girmez.
+# Klasör yapısı .gitkeep ile korunur.
+backend/data/*
+!backend/data/companies/
+!backend/data/applications/
+backend/data/companies/*
+!backend/data/companies/.gitkeep
+backend/data/applications/*
+!backend/data/applications/.gitkeep
