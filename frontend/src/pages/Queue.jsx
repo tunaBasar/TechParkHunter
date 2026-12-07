@@ -37,7 +37,7 @@ export default function Queue() {
   }
 
   return (
-    <div className="page" style={{ paddingBottom: chosen.length ? 80 : 0 }}>
+    <div className="page" style={{ paddingBottom: chosen.length ? 96 : 0 }}>
       <PageHead title="Onay kuyruğu">
         <Link to="/canli/ornek" className="btn btn-sm"><Eye size={18} aria-hidden="true" />Canlı görünüm</Link>
       </PageHead>

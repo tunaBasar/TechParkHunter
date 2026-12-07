@@ -18,7 +18,7 @@ const db = {
     { id: 's2', source_url: 'https://ornek-blog.dev/yazilar/fastapi-ile-kuyruk', text: 'Blog yazısı: "FastAPI ile görev kuyruğu" (2025), arka plan işleri anlatımı.', status: 'pending' },
   ],
   providers: [],
-  routing: { evaluate: null, cv: null, cover_letter: null, answers: null, outreach: null, alerts: null, enrich: null },
+  routing: { evaluate: null, cv: null, cover_letter: null, answers: null, outreach: null, alerts: null, enrich: null, validate: null },
   sources: [
     { id: 'linkedin', name: 'LinkedIn', enabled: true, session: true, needs_login: true },
     { id: 'indeed', name: 'Indeed', enabled: true, session: false, needs_login: false },
@@ -49,7 +49,7 @@ db.jobs = [
   J('j2', 'Yazılım Mühendisi (Uzaktan)', 'Kuzey Bulut Teknoloji', 'Uzaktan', 'remoteok', 'apply', 81, 'Uzaktan çalışma ve Python yığını örtüşüyor. Maaş bilgisi yok.', { ai_eval: { decision: 'apply', score: 81, reason: 'Uzaktan çalışma ve Python yığını örtüşüyor. Maaş bilgisi yok.', risks: ['Maaş aralığı belirtilmemiş'] } }),
   J('j3', 'Veri Mühendisi Stajyeri', 'Deneme Veri Çözümleri', 'Ankara, Bilkent Cyberpark', 'kariyer', 'maybe', 62, 'Veri hattı işi ilgi alanına yakın ama stajyer pozisyonu, ücret belirsiz.'),
   J('j4', 'Mobil Uygulama Geliştirici', 'Mavi Kapı Yazılım', 'İstanbul', 'indeed', 'maybe', 55, 'React Native istiyor, belgede sınırlı deneyim var. İstanbul ofiste.', { ats: { base_score: 48, score: 53, knockouts: [], flags: ['Ofiste çalışma'], matched: ['JavaScript'], missing: ['React Native', 'Swift'], lang: 'tr' } }),
-  J('j5', 'Kıdemli Java Mimarı', 'Büyük Banka Teknoloji', 'İstanbul', 'linkedin', 'skip', 18, '8+ yıl kıdem istiyor, kıdem uyumsuz.', { ats: { base_score: 15, score: 18, knockouts: ['En az 8 yıl deneyim'], flags: [], matched: [], missing: ['Java', 'Spring'], lang: 'tr' } }),
+  J('j5', 'Kıdemli Java Mimarı', 'Büyük Banka Teknoloji', 'İstanbul', 'linkedin', 'skip', 18, '8+ yıl kıdem istiyor, kıdem uyumsuz.', { ats: { base_score: 15, score: 18, knockouts: [], signals: ['En az 8 yıl deneyim isteniyor'], flags: [], matched: [], missing: ['Java', 'Spring'], lang: 'tr' } }),
   J('j6', 'Full Stack Developer', 'Nimbus Labs', 'Remote (EU)', 'wwr', 'maybe', 49, 'İngilizce ilan, saat dilimi şartı var. Teknik uyum orta.', { ats: { base_score: 44, score: 47, knockouts: [], flags: ['Saat dilimi: CET'], matched: ['Python', 'SQL'], missing: ['TypeScript'], lang: 'en' } }),
   J('j7', 'QA Otomasyon Mühendisi', 'Yıldız Savunma Sistemleri', 'Ankara', 'youthall', 'skip', 30, 'Savunma sanayi filtresi: profilde hariç tutulmuş.'),
   J('j8', 'Python Developer', 'Orman Dijital', 'Eskişehir', 'indeed', 'apply', 74, 'Python odaklı, junior dostu, Eskişehir Teknokent.'),
@@ -113,7 +113,7 @@ export async function mockRequest(method, fullPath, body, blob) {
     return db.docs;
   }
   if ((m = path.match(/^\/knowledge\/docs\/(.+)$/))) { db.docs = db.docs.filter((d) => d.id !== m[1]); return { ok: true }; }
-  if (path === '/knowledge/enrich') return { started: true };
+  if (path === '/knowledge/enrich') return method === 'POST' ? { started: true } : { running: false, last: { urls: 3, read: 2, suggestions: 2, errors: [{ url: 'https://ornek-blog.dev/kapali', error: 'Sayfa okunamadı (403)' }] } };
   if (path === '/knowledge/suggestions') return db.suggestions;
   if ((m = path.match(/^\/knowledge\/suggestions\/(.+)\/(accept|reject)$/))) {
     const s = find(db.suggestions, m[1]);
@@ -123,6 +123,7 @@ export async function mockRequest(method, fullPath, body, blob) {
   if (path === '/ai/providers') {
     if (method === 'POST') {
       const p = { id: 'p' + Date.now(), type: body.type, mode: body.mode, label: body.label || body.type, status: 'untested' };
+      p.model = body.model || '';
       db.providers.push(p);
       return p;
     }
@@ -144,6 +145,14 @@ export async function mockRequest(method, fullPath, body, blob) {
     if (q.get('decision')) l = l.filter((j) => j.ai_eval?.decision === q.get('decision'));
     if (q.get('status')) l = l.filter((j) => j.status === q.get('status'));
     return { jobs: l, total: l.length };
+  }
+  if (path === '/jobs/evaluate') return { evaluated: 4 };
+  if (path === '/jobs/manual') {
+    const t = body.text || body.url || '';
+    const id = 'jm' + Date.now();
+    db.jobs.unshift(J(id, body.title || 'Elle eklenen ilan', body.company || 'Şirket belirtilmedi', body.location || '-', 'manuel', null, 0, '', { url: body.url || '', description: body.text || '', ai_eval: {} }));
+    if (!t) throw err(422, 'Link ya da ilan metni gerekli.');
+    return { id };
   }
   if (path === '/jobs/collect') return { collected: 3, new: 1 };
   if (path === '/jobs/sources') return db.sources;

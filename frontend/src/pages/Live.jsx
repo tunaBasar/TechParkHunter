@@ -63,9 +63,9 @@ export default function Live() {
         <HandMetal size={22} aria-hidden="true" />
         <div><strong>“Başvur”a sen bas.</strong> Otomasyon son adımda durdu, göndermeyi yalnızca sen yaparsın.</div>
       </div>
+      <p className="tiny" style={{ background: '#111a19', padding: '4px 16px', margin: 0 }} role="status">{status}</p>
       <div className="live-stage" ref={stageRef} onClick={onTap} onWheel={onWheel}>
         <img src={src} alt="Sunucudaki tarayıcının canlı görüntüsü" draggable="false" />
-        <p className="tiny" style={{ position: 'absolute', top: 8, right: 8, background: '#000b', padding: '2px 8px', borderRadius: 6 }} role="status">{status}</p>
         {dots.map((d) => <span key={d.id} className="tap-dot" style={{ left: d.x, top: d.y }} />)}
       </div>
       <div className="live-bar">

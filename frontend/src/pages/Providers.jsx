@@ -43,7 +43,7 @@ export default function Providers() {
               return (
                 <li key={p.id} className="card stack" style={{ gap: 8 }}>
                   <div className="row">
-                    <div className="grow"><div className="card-title">{p.label}</div><div className="tiny muted">{PROVIDER_TYPES[p.type]?.label || p.type} · {p.mode === 'cli' ? 'CLI / abonelik' : 'API anahtarı'}</div></div>
+                    <div className="grow"><div className="card-title">{p.label}</div><div className="tiny muted">{PROVIDER_TYPES[p.type]?.label || p.type} · {p.mode === 'cli' ? 'CLI / abonelik' : 'API anahtarı'}{p.model ? ` · ${p.model}` : ''}</div></div>
                     <span className={`pill ${c}`}>{l}</span>
                   </div>
                   <div className="row">

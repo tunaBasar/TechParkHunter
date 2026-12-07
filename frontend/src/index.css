@@ -74,7 +74,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* Kabuk */
 .app { min-height: 100dvh; }
-.main { padding: calc(var(--safe-t) + 0px) 0 calc(var(--nav-h) + var(--safe-b) + 24px); }
+.main { padding: calc(var(--safe-t) + 0px) 0 calc(var(--nav-h) + var(--safe-b) + 32px); }
+.has-bar { padding-bottom: calc(96px) !important; }
 .page { width: 100%; max-width: 760px; margin: 0 auto; padding: 0 16px; }
 .page-wide { max-width: 1040px; }
 .page-head {
@@ -235,3 +236,6 @@ a.card:active, button.card:active { transform: scale(0.99); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+.sticky-bar .btn { padding: 0 10px; min-width: 0; font-size: 0.9375rem; }
+.sticky-bar .btn { white-space: nowrap; }
+.sticky-bar .btn:first-child { flex: 1.6; }

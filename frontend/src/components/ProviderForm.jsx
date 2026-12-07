@@ -9,6 +9,7 @@ export default function ProviderForm({ onAdded }) {
   const [mode, setMode] = useState('api_key');
   const [label, setLabel] = useState('');
   const [secret, setSecret] = useState('');
+  const [model, setModel] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
@@ -17,8 +18,8 @@ export default function ProviderForm({ onAdded }) {
     if (!type) return setErr('Önce bir sağlayıcı seç.');
     setBusy(true); setErr('');
     try {
-      const p = await api.ai.addProvider({ type, mode, label: label || PROVIDER_TYPES[type].label, secret: secret || undefined });
-      setSecret(''); setLabel('');
+      const p = await api.ai.addProvider({ type, mode, label: label || PROVIDER_TYPES[type].label, secret: secret || undefined, model: model.trim() || undefined });
+      setSecret(''); setLabel(''); setModel('');
       onAdded?.(p);
     } catch (e2) { setErr(e2.message); } finally { setBusy(false); }
   }
@@ -41,6 +42,10 @@ export default function ProviderForm({ onAdded }) {
           </div>
           <Field label={mode === 'api_key' ? t.key : 'Abonelik token’ı (gerekliyse)'} id="secret" hint={mode === 'cli' ? t.cli : 'Anahtar şifreli saklanır, bir daha gösterilmez.'}>
             <input id="secret" className="input" type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} required={mode === 'api_key'} />
+          </Field>
+          <Field label="Model (isteğe bağlı)" id="model" hint="Boş bırakırsan sağlayıcının varsayılanı kullanılır. Öneri seçebilir ya da kendin yazabilirsin.">
+            <input id="model" className="input" list="model-list" value={model} onChange={(e) => setModel(e.target.value)} autoCapitalize="off" spellCheck="false" placeholder={t.models[0]} />
+            <datalist id="model-list">{t.models.map((m) => <option key={m} value={m} />)}</datalist>
           </Field>
           <Field label="Etiket (isteğe bağlı)" id="label">
             <input id="label" className="input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t.label} />

@@ -5,10 +5,30 @@ import { useAsync, useToast } from '../lib/hooks.js';
 import { Empty, ErrorBox, Loading, PageHead, Spinner } from '../components/ui.jsx';
 import { fmtDate, fmtSize } from '../lib/format.js';
 
+function EnrichStatus({ s }) {
+  const errs = s.last?.errors || [];
+  let text = 'Henüz taranmadı';
+  if (s.running) text = 'Taranıyor…';
+  else if (s.last?.error) text = `Hata: ${s.last.error}`;
+  else if (s.last) text = `${s.last.read ?? 0} link okundu, ${s.last.suggestions ?? 0} öneri`;
+  return (
+    <div className="small muted" role="status" style={{ marginBottom: 8 }}>
+      <p>Durum: {text}</p>
+      {errs.length > 0 && (
+        <ul style={{ margin: '4px 0 0', paddingLeft: 20, overflowWrap: 'anywhere' }}>
+          {errs.slice(0, 3).map((e) => <li key={e.url}>{e.url}: {e.error}</li>)}
+          {errs.length > 3 && <li>ve {errs.length - 3} hata daha</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function Me() {
   const toast = useToast();
   const docs = useAsync(api.knowledge.docs, []);
   const sug = useAsync(api.knowledge.suggestions, []);
+  const st = useAsync(api.knowledge.enrichStatus, []);
   const [busy, setBusy] = useState('');
 
   async function upload(e) {
@@ -23,7 +43,7 @@ export default function Me() {
   }
   async function enrich() {
     setBusy('en');
-    try { await api.knowledge.enrich(); toast('Linkler taranıyor, öneriler birazdan burada olacak.'); setTimeout(sug.reload, 1500); } catch (er) { toast(er.message, 'err'); } finally { setBusy(''); }
+    try { await api.knowledge.enrich(); toast('Linkler taranıyor, öneriler birazdan burada olacak.'); setTimeout(() => { sug.reload(); st.reload(); }, 1500); } catch (er) { toast(er.message, 'err'); } finally { setBusy(''); }
   }
   async function decide(s, ok) {
     try { await api.knowledge.decide(s.id, ok); toast(ok ? 'Belgene eklendi.' : 'Reddedildi.'); sug.reload(); } catch (er) { toast(er.message, 'err'); }
@@ -59,6 +79,7 @@ export default function Me() {
         <button className="btn btn-sm" onClick={enrich} disabled={busy === 'en'}>{busy === 'en' ? <Spinner /> : <Search size={18} aria-hidden="true" />}Linkleri tara</button>
       </div>
       <p className="hint" style={{ marginBottom: 8 }}>Belgendeki linkler (GitHub, portfolyo, Medium) okunup öneri çıkarılır. Her ekleme senin onayınla girer.</p>
+      {st.data && <EnrichStatus s={st.data} />}
       {sug.loading && !sug.data ? <Loading rows={2} /> : sug.error ? <ErrorBox error={sug.error} onRetry={sug.reload} /> : pending.length === 0 ? (
         <p className="muted small">Bekleyen öneri yok.</p>
       ) : (

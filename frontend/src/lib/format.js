@@ -7,6 +7,7 @@ export function evalOf(job) {
     score: e.score ?? e.puan ?? null,
     reason: e.reason || e.rationale || e.gerekce || '',
     risks: e.risks || e.riskler || [],
+    reasons: e.reasons || [],
   };
 }
 

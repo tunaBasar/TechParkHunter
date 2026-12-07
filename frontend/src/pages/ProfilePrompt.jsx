@@ -19,7 +19,7 @@ export default function ProfilePrompt() {
     try { await api.profile.put(text); setSaved(text); toast('Arama Profili kaydedildi.'); } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); }
   }
   return (
-    <div className="page" style={{ paddingBottom: 80 }}>
+    <div className="page" style={{ paddingBottom: 96 }}>
       <PageHead title="Arama Profili" />
       {loading && !data ? <Loading rows={2} /> : error ? <ErrorBox error={error} onRetry={reload} /> : (
         <div className="stack">

@@ -7,7 +7,7 @@ mkdirSync(OUT, { recursive: true });
 const BASE = 'http://localhost:5199';
 const sizes = [['390x844', 390, 844], ['768x1024', 768, 1024], ['1280x800', 1280, 800]];
 const routes = [
-  ['02-akis', '/'], ['03-ilan-detay', '/ilan/j1'], ['04-basvurularim', '/basvurularim'], ['05-onay-kuyrugu', '/onay'],
+  ['02-akis', '/'], ['03-ilan-detay', '/ilan/j1'], ['03b-ilan-sinyal', '/ilan/j5'], ['04-basvurularim', '/basvurularim'], ['05-onay-kuyrugu', '/onay'],
   ['05b-canli-gorunum', '/canli/ornek'], ['06-ben', '/ben'], ['07-arama-profili', '/profil'], ['08-saglayicilar', '/saglayicilar'],
   ['09-kaynaklar', '/kaynaklar'], ['10-ayarlar', '/ayarlar'], ['11-firmalar', '/firmalar'], ['12-menu', '/menu'],
 ];
@@ -35,6 +35,10 @@ for (const [tag, w, h] of sizes) {
     await p.goto(BASE + path); await p.waitForTimeout(700);
     await p.screenshot({ path: `${OUT}/${name}-${tag}.png`, fullPage: name === '03-ilan-detay' || name === '10-ayarlar' });
   }
+  await p.goto(BASE + '/'); await p.waitForTimeout(500); await p.click('text=İlan ekle'); await p.waitForTimeout(300);
+  await p.screenshot({ path: `${OUT}/02b-ilan-ekle-${tag}.png` });
+  await p.goto(BASE + '/firmalar'); await p.waitForTimeout(500); await p.click('text=Örnek Yazılım A.Ş.'); await p.waitForTimeout(300);
+  await p.screenshot({ path: `${OUT}/11b-firma-detay-${tag}.png` });
   // yatay taşma denetimi
   for (const [, path] of routes) {
     await p.goto(BASE + path); await p.waitForTimeout(300);

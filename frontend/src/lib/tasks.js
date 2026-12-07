@@ -5,5 +5,6 @@ export const TASKS = [
   ['answers', 'Form cevapları', 'Başvuru formu soruları'],
   ['outreach', 'Outreach', 'İK mail ve davet taslakları'],
   ['alerts', 'Alarm kurulumu', 'İş alarmı önerileri'],
+  ['validate', 'Doğrulama', 'Üretilen metni Hayat Belgesiyle karşılaştırır'],
   ['enrich', 'Zenginleştirme', 'Hayat Belgesi link önerileri'],
 ];

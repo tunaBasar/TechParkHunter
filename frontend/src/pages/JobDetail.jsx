@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Ban, ExternalLink, FileStack, ShieldAlert, Sparkles } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useAsync, useToast } from '../lib/hooks.js';
+import { Link } from 'react-router-dom';
+import { isNoProvider } from '../lib/errors.js';
 import { DecisionPill, ErrorBox, Loading, Notice, PageHead, Spinner } from '../components/ui.jsx';
 import { evalOf } from '../lib/format.js';
 
@@ -12,6 +14,7 @@ export default function JobDetail() {
   const toast = useToast();
   const { data: j, error, loading, reload } = useAsync(() => api.jobs.get(id), [id]);
   const [busy, setBusy] = useState('');
+  const [noProv, setNoProv] = useState(false);
 
   if (loading && !j) return <div className="page"><PageHead title="İlan" back="/" /><Loading rows={3} /></div>;
   if (error || !j) return <div className="page"><PageHead title="İlan" back="/" /><ErrorBox error={error} onRetry={reload} /></div>;
@@ -20,7 +23,7 @@ export default function JobDetail() {
   const ats = j.ats || {};
   async function run(kind, fn, ok) {
     setBusy(kind);
-    try { await fn(); toast(ok); await reload(); } catch (er) { toast(er.message, 'err'); } finally { setBusy(''); }
+    try { await fn(); toast(ok); await reload(); } catch (er) { if (isNoProvider(er)) setNoProv(true); else toast(er.message, 'err'); } finally { setBusy(''); }
   }
   async function skip() {
     setBusy('skip');
@@ -28,7 +31,7 @@ export default function JobDetail() {
   }
 
   return (
-    <div className="page">
+    <div className="page" style={{ paddingBottom: 96 }}>
       <PageHead title={j.title} back="/" />
       <div className="stack">
         <div>
@@ -46,6 +49,7 @@ export default function JobDetail() {
               <div className="row"><div className="score" style={{ textAlign: 'left' }}>{e.score}</div><span className="muted small">/ 100</span>
                 <div className="score-bar grow" role="img" aria-label={`Puan ${e.score} / 100`}><i style={{ width: `${e.score}%` }} /></div></div>
               <p>{e.reason}</p>
+              {e.reasons.length > 0 && <ul className="small" style={{ margin: 0, paddingLeft: 20 }}>{e.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
               {e.risks.length > 0 && (
                 <ul className="small" style={{ margin: 0, paddingLeft: 20 }}>{e.risks.map((r) => <li key={r}>{r}</li>)}</ul>
               )}
@@ -53,6 +57,7 @@ export default function JobDetail() {
           ) : (
             <>
               <p className="muted small">Bu ilan henüz değerlendirilmedi.</p>
+              {noProv && <Notice kind="warn">Bu iş için sağlayıcı atanmamış. <Link to="/saglayicilar">Sağlayıcılar ekranından ata</Link>.</Notice>}
               <button className="btn" disabled={busy === 'eval'} onClick={() => run('eval', () => api.jobs.evaluate(j.id), 'Değerlendirme tamamlandı.')}>
                 {busy === 'eval' ? <Spinner /> : <Sparkles size={20} aria-hidden="true" />} Şimdi değerlendir
               </button>
@@ -63,8 +68,8 @@ export default function JobDetail() {
         <section className="card stack" aria-labelledby="ats-h">
           <div className="row"><h2 id="ats-h" className="grow">ATS sinyali</h2>{ats.score != null && <span className="score">{ats.score}</span>}</div>
           <p className="tiny muted">Kural tabanlı eşleşme, yalnızca bir sinyaldir. Karar yapay zeka ve senin elinde.</p>
-          {(ats.knockouts || []).length > 0 && (
-            <Notice kind="err" icon={ShieldAlert}><strong>Eleyici şart:</strong> {ats.knockouts.join(', ')}</Notice>
+          {[...(ats.signals || []), ...(ats.knockouts || [])].length > 0 && (
+            <Notice kind="warn" icon={ShieldAlert}><strong>Dikkat (bilgi amaçlı):</strong> {[...(ats.signals || []), ...(ats.knockouts || [])].join(', ')}</Notice>
           )}
           {(ats.flags || []).length > 0 && <Notice kind="warn" icon={ShieldAlert}>{ats.flags.join(', ')}</Notice>}
           <div className="stack" style={{ gap: 8 }}>
@@ -78,12 +83,12 @@ export default function JobDetail() {
           <p className="desc small">{j.description || 'Açıklama yok.'}</p>
         </section>
 
-        <section className="stack" aria-label="Eylemler">
-          <button className="btn btn-primary btn-block" disabled aria-describedby="pkt-note"><FileStack size={20} aria-hidden="true" /> Paket hazırla</button>
-          <p className="hint" id="pkt-note">Faz 3’te açılacak: ilana özel CV, cover letter ve form cevapları hazırlanacak. Şimdilik devre dışı.</p>
-          <a className="btn btn-block" href={j.apply_url || j.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={20} aria-hidden="true" /> İlana git<span className="sr-only"> (yeni sekmede açılır)</span></a>
-          <button className="btn btn-danger btn-block" onClick={skip} disabled={busy === 'skip'}><Ban size={20} aria-hidden="true" /> Geç</button>
-        </section>
+        <p className="hint" id="pkt-note">“Paket hazırla” Faz 3’te açılacak: ilana özel CV, cover letter ve form cevapları hazırlanacak. Şimdilik devre dışı.</p>
+      </div>
+      <div className="sticky-bar" role="group" aria-label="Eylemler">
+        <button className="btn btn-primary" disabled aria-describedby="pkt-note"><FileStack size={20} aria-hidden="true" />Paket hazırla</button>
+        <a className="btn" href={j.apply_url || j.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={20} aria-hidden="true" />İlana git<span className="sr-only"> (yeni sekmede açılır)</span></a>
+        <button className="btn btn-danger" onClick={skip} disabled={busy === 'skip'}><Ban size={20} aria-hidden="true" />Geç</button>
       </div>
     </div>
   );
