@@ -22,7 +22,7 @@ const STATE_TEXT = {
 export default function Live() {
   const { id } = useParams();
   const nav = useNavigate();
-  const [src, setSrc] = useState(SAMPLE);
+  const [src, setSrc] = useState(USE_MOCKS || id === 'ornek' ? SAMPLE : '');
   const [dots, setDots] = useState([]);
   const [text, setText] = useState('');
   const [status, setStatus] = useState(USE_MOCKS ? 'Örnek görüntü (Faz 3 önizlemesi)' : 'Bağlanıyor…');
@@ -33,7 +33,9 @@ export default function Live() {
   useEffect(() => {
     if (USE_MOCKS || id === 'ornek') { return undefined; }
     let ws;
-    try { ws = new WebSocket(liveUrl(id)); } catch { return undefined; }
+    let gone = false;
+    function open() {
+    try { ws = new WebSocket(liveUrl(id)); } catch { return; }
     wsRef.current = ws;
     ws.binaryType = 'blob';
     ws.onopen = () => setStatus('Canlı');
@@ -52,7 +54,11 @@ export default function Live() {
       objUrl.current = u;
       setSrc(u);
     };
-    return () => { ws.close(); if (objUrl.current) URL.revokeObjectURL(objUrl.current); };
+    }
+    // Önce oturumu doğrula: yoksa WebSocket'i hiç açma (403/konsol hatası olmasın).
+    api.live.info(id).then(() => { if (!gone) open(); })
+      .catch((e) => { if (!gone) setStatus(e?.status === 404 ? 'Oturum bulunamadı ya da kapandı.' : (e?.message || 'Canlı görünüme bağlanılamadı.')); });
+    return () => { gone = true; ws?.close(); if (objUrl.current) URL.revokeObjectURL(objUrl.current); };
   }, [id]);
 
   async function closeSession() {
@@ -69,7 +75,8 @@ export default function Live() {
     const d = { id: Math.random(), x, y };
     setDots((l) => [...l, d]);
     setTimeout(() => setDots((l) => l.filter((q) => q.id !== d.id)), 500);
-    const img = e.currentTarget.querySelector('img').getBoundingClientRect();
+    const el = e.currentTarget.querySelector('img'); if (!el) return;
+    const img = el.getBoundingClientRect();
     send({ type: 'tap', x: (e.clientX - img.left) / img.width, y: (e.clientY - img.top) / img.height });
   }
   function onWheel(e) { send({ type: 'scroll', dy: e.deltaY }); }
@@ -82,7 +89,7 @@ export default function Live() {
       </div>
       <p className="tiny" style={{ background: '#111a19', padding: '4px 16px', margin: 0 }} role="status">{status}</p>
       <div className="live-stage" ref={stageRef} onClick={onTap} onWheel={onWheel}>
-        <img src={src} alt="Sunucudaki tarayıcının canlı görüntüsü" draggable="false" />
+        {src ? <img src={src} alt="Sunucudaki tarayıcının canlı görüntüsü" draggable="false" /> : <p className="muted small" style={{ padding: 24 }}>{status}</p>}
         {dots.map((d) => <span key={d.id} className="tap-dot" style={{ left: d.x, top: d.y }} />)}
       </div>
       <div className="live-bar" role="group" aria-label="Tuşlar">

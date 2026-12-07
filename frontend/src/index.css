@@ -109,9 +109,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .badge-dot { position: absolute; top: 8px; margin-left: 18px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 0.6875rem; display: grid; place-items: center; padding: 0 4px; }
 
 @media (min-width: 900px) {
-  .app { display: grid; grid-template-columns: 248px 1fr; }
+  .app { display: grid; grid-template-columns: 248px minmax(0, 1fr); }
   .bottom-nav { display: none; }
-  .main { padding-bottom: 48px; }
+  .main { padding-bottom: 48px; min-width: 0; }
   .side-nav {
     display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100dvh; padding: 20px 12px;
     border-right: 1px solid var(--border); background: var(--surface); overflow-y: auto;
@@ -124,11 +124,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .side-nav a:hover { background: var(--surface-2); }
   .side-nav a[aria-current='page'] { background: var(--primary-soft); color: var(--on-primary-soft); }
   .page-head { margin: 0 -16px 16px; padding-top: 20px; }
-  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+  .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+  .two-col > * { min-width: 0; }
 }
 
 /* Bileşenler */
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); }
+.card { overflow-wrap: anywhere; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); }
 a.card, button.card { display: block; width: 100%; text-align: left; text-decoration: none; color: inherit; cursor: pointer; }
 a.card:active, button.card:active { transform: scale(0.99); }
 .card-title { font-weight: 650; line-height: 1.3; }

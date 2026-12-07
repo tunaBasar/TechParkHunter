@@ -19,7 +19,7 @@ export default function Applications() {
   async function openCv(a) {
     setBusy(a.id);
     try {
-      const { blob, cached } = await getCv(a.packet_id, `${a.company} - ${a.title}`);
+      const { blob, cached } = await getCv(a.packet_id, `${a.company} - ${a.title || a.position}`);
       if (cached) toast('CV telefondaki önbellekten açıldı.');
       openBlob(blob);
     } catch (e) { toast(e.message, 'err'); } finally { setBusy(''); }
@@ -38,10 +38,10 @@ export default function Applications() {
             return (
               <li key={a.id} className="card stack" style={{ gap: 8 }}>
                 <div className="row" style={{ alignItems: 'flex-start' }}>
-                  <div className="grow"><div className="card-title">{a.title}</div><div className="small muted">{a.company}</div></div>
+                  <div className="grow"><div className="card-title">{a.title || a.position}</div><div className="small muted">{a.company}</div></div>
                   <span className={`pill ${cls}`}>{label}</span>
                 </div>
-                <div className="row tiny muted"><span className="grow">{a.source}{a.applied_at ? ` · ${fmtDate(a.applied_at)}` : ''}</span>
+                <div className="row tiny muted"><span className="grow">{a.source || a.channel}{a.applied_at ? ` · ${fmtDate(a.applied_at)}` : ''}</span>
                   {a.packet_id && (
                     <button className="btn btn-sm" onClick={() => openCv(a)} disabled={busy === a.id}>
                       {busy === a.id ? <Spinner /> : <FileDown size={18} aria-hidden="true" />} CV

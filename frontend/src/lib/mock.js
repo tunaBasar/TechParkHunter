@@ -30,9 +30,9 @@ const db = {
     { id: 'wwr_backend', type: 'rss', name: 'We Work Remotely — Back-End', enabled: true, needs_browser: false, session: 'not_required', last_run: null },
   ],
   alerts: [
-    { id: 'a1', source: 'linkedin', query: 'junior yazılım geliştirici', location: 'Ankara', status: 'suggested' },
-    { id: 'a2', source: 'kariyer', query: 'yazılım mühendisi stajyer', location: 'Uzaktan', status: 'suggested' },
-    { id: 'a3', source: 'indeed', query: 'python backend', location: 'Türkiye', status: 'active' },
+    { id: 1, site: 'linkedin', query: 'junior yazılım geliştirici', location: 'Ankara', status: 'proposed', reason: '', last_error: '' },
+    { id: 2, site: 'kariyernet', query: 'yazılım mühendisi stajyer', location: 'Uzaktan', status: 'proposed', reason: '', last_error: '' },
+    { id: 3, site: 'indeed', query: 'python backend', location: 'Türkiye', status: 'active', reason: '', last_error: '' },
   ],
 };
 
@@ -57,10 +57,10 @@ db.jobs = [
   J('j9', 'Yeni ilan, henüz değerlendirilmedi', 'Taze Teknoloji', 'Ankara', 'linkedin', null, 0, '', { ai_eval: {}, ats: { base_score: 40, score: 44, knockouts: [], flags: [], matched: ['Python'], missing: [], lang: 'tr' } }),
 ];
 db.applications = [
-  { id: 'p1', job_id: 'j1', packet_id: 'pk1', company: 'Örnek Yazılım A.Ş.', title: 'Junior Backend Geliştirici', source: 'linkedin', status: 'applied', applied_at: ago(1) },
-  { id: 'p2', job_id: null, packet_id: null, company: 'Deneme Veri Çözümleri', title: 'Veri Analisti', source: 'kariyer', status: 'interview', applied_at: ago(6) },
-  { id: 'p3', job_id: null, packet_id: 'pk3', company: 'Orman Dijital', title: 'Python Developer', source: 'indeed', status: 'packet_ready', applied_at: null },
-  { id: 'p4', job_id: null, packet_id: null, company: 'Mavi Kapı Yazılım', title: 'Frontend Geliştirici', source: 'e-posta', status: 'rejected', applied_at: ago(20) },
+  { id: 1, company: 'Örnek Yazılım A.Ş.', position: 'Junior Backend Geliştirici', channel: 'linkedin', location: '', applied_at: ago(1) || '', status: 'applied', notes: '', source_ref: '', cv_path: '' },
+  { id: 2, company: 'Deneme Veri Çözümleri', position: 'Veri Analisti', channel: 'kariyer', location: '', applied_at: ago(6) || '', status: 'interview', notes: '', source_ref: '', cv_path: '' },
+  { id: 3, company: 'Orman Dijital', position: 'Python Developer', channel: 'indeed', location: '', applied_at: '', status: 'packet_ready', notes: '', source_ref: '', cv_path: '' },
+  { id: 4, company: 'Mavi Kapı Yazılım', position: 'Frontend Geliştirici', channel: 'e-posta', location: '', applied_at: ago(20) || '', status: 'rejected', notes: '', source_ref: '', cv_path: '' },
 ];
 db.queue = [
   { id: 'q1', type: 'email', to: 'ik@ornekyazilim.example', company: 'Örnek Yazılım A.Ş.', subject: 'Junior Backend Geliştirici başvurusu', body: 'Merhaba,\n\nJunior Backend Geliştirici ilanınız için başvurdum. Python ve REST API konusunda çalıştığım projeleri özgeçmişimde bulabilirsiniz.\n\nİyi çalışmalar.', to_addr: 'ik@ornekyazilim.example', job_title: 'Junior Backend Geliştirici', attachment_name: 'CV.pdf', warnings: [] },
@@ -75,7 +75,7 @@ db.companies = [
   { id: 'c4', name: 'Yıldız Savunma Sistemleri', sector: 'Savunma', website: 'https://yildiz.example', source_name: 'ODTÜ Teknokent', application_status: 'not_applied', description: 'Gömülü yazılım.' },
 ];
 
-const find = (list, id) => list.find((x) => x.id === id);
+const find = (list, id) => list.find((x) => String(x.id) === String(id));
 db.packets = {};
 db.applicant = { first_name: 'Deneme', middle_name: '', last_name: 'Kişi', email: 'deneme@ornek.example', phone: '+90 555 000 00 00', city: 'Ankara', postal_code: '', country: 'Türkiye', linkedin: '', github: '', portfolio: '' };
 const APPLICANT_FIELDS = [['first_name', 'Ad'], ['middle_name', 'İkinci ad'], ['last_name', 'Soyad'], ['cv_display_name', "CV'de görünen ad (isteğe bağlı)"], ['email', 'E-posta'], ['phone', 'Telefon'], ['city', 'Şehir'], ['district', 'İlçe'], ['postal_code', 'Posta kodu'], ['country', 'Ülke'], ['address', 'Adres'], ['linkedin', 'LinkedIn'], ['github', 'GitHub'], ['portfolio', 'Portfolyo / web sitesi']].map(([key, label]) => ({ key, label }));
@@ -192,7 +192,7 @@ export async function mockRequest(method, fullPath, body, blob) {
     if (method === 'PATCH') Object.assign(j, body);
     return j;
   }
-  if (path === '/alerts') return db.alerts;
+  if (path === '/alerts') return { alerts: db.alerts };
   if ((m = path.match(/^\/alerts\/(.+)\/(approve|reject)$/))) {
     const a = find(db.alerts, m[1]);
     if (a) a.status = m[2] === 'approve' ? 'active' : 'rejected';
@@ -211,7 +211,7 @@ export async function mockRequest(method, fullPath, body, blob) {
   if (path === '/queue/approve') { db.queue = db.queue.filter((x) => !body.ids.includes(x.id)); return { queued: body.ids.length, rejected: [] }; }
   if (path === '/queue/progress') return { sent: 0, total: 0, queued: 0, running: false, limits: { email: { limit: 10, sent: 0, remaining: 10 }, linkedin_invite: { limit: 10, sent: 0, remaining: 10 } }, linkedin_pause: null, note_quota_exhausted: false, login_wall: false };
   if (path === '/queue/linkedin/resume') return { ok: true };
-  if (path === '/outreach/inbox') return { configured: true, ok: true, checked_at: new Date().toISOString(), replies: 0, bounces: 0, auto_replies: 0 };
+  if (path === '/outreach/inbox') return { configured: true, ok: null, checked_at: '' };
   if (path === '/outreach/inbox/check') return { configured: true, ok: true, checked_at: new Date().toISOString(), replies: 0, bounces: 0, auto_replies: 0 };
   if ((m = path.match(/^\/jobs\/(.+)\/outreach$/))) return { created: [], skipped: ['Örnek veri: taslak üretilmedi.'], notes: [] };
   if (path === '/applicant') {

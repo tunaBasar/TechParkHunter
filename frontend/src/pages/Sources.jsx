@@ -22,8 +22,10 @@ export default function Sources() {
   async function login(s) {
     try { const r = await api.live.login(LOGIN_SITE[s.type] || LOGIN_SITE[s.id] || s.id); nav(`/canli/${r.session_id}`); } catch (e) { toast(e.message, 'err'); }
   }
-  const suggested = (al.data || []).filter((a) => a.status === 'suggested');
-  const active = (al.data || []).filter((a) => a.status === 'active');
+  // GET /alerts gerçek backend'de {alerts: [{id, site, query, location, status: proposed|approved|active|rejected}]} döner.
+  const alerts = Array.isArray(al.data) ? al.data : (al.data?.alerts || []);
+  const suggested = alerts.filter((a) => a.status === 'proposed');
+  const active = alerts.filter((a) => a.status === 'active' || a.status === 'approved');
 
   return (
     <div className="page">
@@ -53,7 +55,7 @@ export default function Sources() {
         <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
           {suggested.map((a) => (
             <li key={a.id} className="card stack" style={{ gap: 10 }}>
-              <div><div className="card-title">{a.query}</div><div className="small muted">{a.source} · {a.location}</div></div>
+              <div><div className="card-title">{a.query}</div><div className="small muted">{a.site}{a.location ? ` · ${a.location}` : ''}</div></div>
               <div className="row">
                 <button className="btn btn-primary grow" onClick={() => decide(a, true)}><Check size={20} aria-hidden="true" />Onayla</button>
                 <button className="btn grow" onClick={() => decide(a, false)}><X size={20} aria-hidden="true" />Reddet</button>
@@ -65,7 +67,7 @@ export default function Sources() {
       {active.length > 0 && (
         <>
           <h2 className="section-title">Aktif alarmlar</h2>
-          <div className="card">{active.map((a) => <div className="list-item" key={a.id}><div className="grow"><div className="card-title">{a.query}</div><div className="tiny muted">{a.source} · {a.location}</div></div><span className="pill pill-apply">Aktif</span></div>)}</div>
+          <div className="card">{active.map((a) => <div className="list-item" key={a.id}><div className="grow"><div className="card-title">{a.query}</div><div className="tiny muted">{a.site}{a.location ? ` · ${a.location}` : ''}</div></div><span className="pill pill-apply">{a.status === 'active' ? 'Aktif' : 'Kurulacak'}</span></div>)}</div>
         </>
       )}
     </div>
