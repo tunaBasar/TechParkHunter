@@ -1,0 +1,43 @@
+"""Yapay zeka kokusu denetimi ve yeniden yazma döngüsü."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from app.ai.style.checker import (StyleIssue, banned_patterns, check_style,  # noqa: F401
+                                  find_overlap, style_rules)
+from app.ai.style.examples import load_examples
+
+
+@dataclass
+class StyleReport:
+    text: str
+    passed: bool
+    rounds: int = 0
+    issues: list[dict] = field(default_factory=list)
+
+
+def check(text: str, lang: str) -> list[StyleIssue]:
+    """Örnek havuzuyla örtüşme dahil tam denetim."""
+    return check_style(text, lang, examples=load_examples())
+
+
+async def enforce_style(text: str, lang: str, task: str, max_rounds: int = 2) -> StyleReport:
+    """Sorun varsa metni göreve atanmış sağlayıcıya yeniden yazdırır.
+    `max_rounds` sonunda hâlâ sorun varsa passed=False döner."""
+    from app.ai.router import run_task
+
+    issues = check(text, lang)
+    rounds = 0
+    while issues and rounds < max_rounds:
+        rounds += 1
+        listing = "\n".join(f"- {i.message}" for i in issues)
+        out = await run_task(
+            task,
+            "Aşağıdaki metni listelenen üslup sorunlarını gidererek yeniden yaz. Olguları, "
+            "anlamı ve dili koru; yeni bilgi ekleme. Yalnızca yeni metni döndür.",
+            f"SORUNLAR:\n{listing}\n\nMETİN:\n{text}", lang=lang)
+        text = str(out).strip()
+        issues = check(text, lang)
+    return StyleReport(text=text, passed=not issues, rounds=rounds,
+                       issues=[i.to_dict() for i in issues])

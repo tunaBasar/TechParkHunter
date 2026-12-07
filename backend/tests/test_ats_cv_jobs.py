@@ -68,10 +68,10 @@ def test_score_job_separates_addable_and_missing():
     assert {"go", "redis"} <= set(r.missing_in_cv_but_in_inventory)
     assert "kubernetes" in r.missing_entirely
     assert "kafka" in r.job_skills_preferred
-    assert not r.knockouts
+    assert not any("deneyim" in s or "Kıdemli" in s for s in r.signals)
 
 
-@pytest.mark.parametrize("title,location,text,knockout", [
+@pytest.mark.parametrize("title,location,text,signal", [
     ("Senior Backend Engineer", "Remote", "Java", "Kıdemli"),
     ("Backend Developer", "İstanbul, Hibrit", "Java Spring", "İstanbul"),
     ("Backend Developer", "Remote", "Java. 6+ years of experience required.", "6+ yıl"),
@@ -79,16 +79,29 @@ def test_score_job_separates_addable_and_missing():
     ("Backend Developer", "Remote", "Java. Fluent German is required.", "german"),
     ("Backend Developer", "USA", "Java Spring", "USA"),
 ])
-def test_knockouts(title, location, text, knockout):
+def test_signals_are_informational(title, location, text, signal):
+    """Eski eleyici kurallar artık yalnızca sinyal: puanı düşürmez, ilanı elemez."""
     r = score_job(f"{title}\n{text}", "Java Spring Boot", None, title=title, location=location)
-    assert any(knockout.lower() in k.lower() for k in r.knockouts), r.knockouts
+    assert any(signal.lower() in s.lower() for s in r.signals), r.signals
+    neutral = score_job(f"Backend Developer\n{text.split('.')[0]}", "Java Spring Boot", None,
+                        title="Backend Developer", location="Remote")
+    assert r.score == neutral.score
+    assert not hasattr(r, "knockouts")
 
 
-def test_remote_istanbul_and_worldwide_are_not_knocked_out():
+def test_no_preference_rules_in_engine():
+    """Kişiye özel kurallar (eski işveren, aday deneyim yılı) kodda yok."""
+    import app.ats.engine as engine
+
+    src = Path(engine.__file__).read_text(encoding="utf-8")
+    assert "i2i" not in src and "CANDIDATE_EXPERIENCE_YEARS" not in src
+
+
+def test_remote_istanbul_and_worldwide_have_no_location_signal():
     for loc in ("Remote (İstanbul)", "Anywhere in the World", "Türkiye"):
         r = score_job("Backend Developer\nJava Spring Boot", "Java Spring Boot", None,
                       title="Backend Developer", location=loc)
-        assert not r.knockouts, (loc, r.knockouts)
+        assert not r.signals, (loc, r.signals)
 
 
 def test_few_skills_do_not_produce_perfect_score():

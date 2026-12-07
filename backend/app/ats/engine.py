@@ -10,8 +10,9 @@ uygular:
 2. CV metninin bu becerileri ne kadar kapsadığını hesaplar (ATS'nin gördüğü).
 3. Adayın envanterinde olup CV metninde geçmeyen becerileri "ilana özel CV'ye
    eklenebilir" olarak, hiç olmayanları "gerçek eksik" olarak ayırır.
-4. Eleyici kurallar: İstanbul, yüksek deneyim yılı, kıdemli unvan, başka dil
-   şartı, belirli ülkede ikamet şartı.
+4. Bilgi sinyalleri: deneyim yılı, unvan kıdemi, başka dil şartı, ikamet şartı,
+   konum. Sinyaller puanı değiştirmez ve ilanı elemez; kişiye özel karar
+   Arama Profiline göre yapay zeka değerlendirmesinde verilir.
 """
 
 from __future__ import annotations
@@ -25,9 +26,6 @@ from pathlib import Path
 import yaml
 
 SKILLS_PATH = Path(__file__).parent / "skills.yaml"
-
-# Adayın sahip olduğu toplam deneyim (stajlar). Yıl şartı buna göre yorumlanır.
-CANDIDATE_EXPERIENCE_YEARS = 1
 
 _TR_FOLD = str.maketrans({"İ": "i", "I": "ı"})
 _ASCII_FOLD = str.maketrans({"ç": "c", "ğ": "g", "ı": "i", "ö": "o", "ş": "s", "ü": "u", "â": "a",
@@ -222,7 +220,7 @@ def split_sections(text: str) -> tuple[str, str]:
     return "".join(required), "".join(preferred)
 
 
-# --- Eleyici kurallar ---------------------------------------------------
+# --- Bilgi sinyalleri (eleme yok) ---------------------------------------------------
 
 _YEARS_PATTERNS = [
     # "3+ years of experience", "at least 2 years experience", "2-4 years of professional"
@@ -274,7 +272,7 @@ class AtsResult:
     missing_in_cv_but_in_inventory: list[str]
     missing_entirely: list[str]
     required_years: int | None
-    knockouts: list[str] = field(default_factory=list)
+    signals: list[str] = field(default_factory=list)
     flags: list[str] = field(default_factory=list)
     low_confidence: bool = False
 
@@ -362,56 +360,46 @@ def score_job(
     addable = sorted((job_all - cv_skills) & inv)
     missing = sorted(job_all - cv_skills - inv)
 
-    knockouts: list[str] = []
+    # Sinyaller yalnızca bilgi amaçlıdır: puanı değiştirmez, ilanı elemez.
+    # Kişiye özel karar (konum, kıdem, şirket tercihleri) Arama Profilinden
+    # yapay zeka değerlendirmesinde verilir.
+    signals: list[str] = []
     flags: list[str] = []
-    adjust = 0
 
     years = required_years(req_text) or required_years(job_text)
-    if years is not None:
-        if years >= 5:
-            knockouts.append(f"{years}+ yıl deneyim isteniyor")
-            adjust -= 40
-        elif years >= 3:
-            flags.append(f"{years}+ yıl deneyim isteniyor (sende ~{CANDIDATE_EXPERIENCE_YEARS})")
-            adjust -= 25
-        elif years == 2:
-            flags.append("2 yıl deneyim isteniyor")
-            adjust -= 10
+    if years is not None and years >= 2:
+        signals.append(f"{years}+ yıl deneyim isteniyor")
 
     folded_title = fold(title)
     if _SENIOR_TITLE.search(folded_title) and not _JUNIOR_TITLE.search(folded_title):
-        knockouts.append("Kıdemli pozisyon")
-        adjust -= 30
+        signals.append("Kıdemli unvan")
     elif _JUNIOR_TITLE.search(folded_title):
-        flags.append("Junior / staj pozisyonu")
-        adjust += 5
+        signals.append("Junior / staj unvanı")
 
     lang = _OTHER_LANGUAGES.search(folded_job)
     if lang:
-        knockouts.append(f"Başka dil şartı: {next(g for g in lang.groups() if g)}")
+        signals.append(f"Başka dil şartı: {next(g for g in lang.groups() if g)}")
     res = _RESIDENCY.search(folded_job)
     if res:
-        knockouts.append(f"İkamet/çalışma izni şartı: {res.group(0).strip()}")
+        signals.append(f"İkamet/çalışma izni şartı: {res.group(0).strip()}")
 
     loc = fold(location)
     if _ISTANBUL.search(loc) and not _REMOTE.search(loc):
-        knockouts.append("İstanbul (tercih dışı)")
+        signals.append("Konum: İstanbul (uzaktan belirtilmemiş)")
     elif not loc and _ISTANBUL.search(folded_job) and not _REMOTE.search(folded_job):
-        flags.append("İlan metninde İstanbul geçiyor; konumu kontrol et")
+        signals.append("İlan metninde İstanbul geçiyor; konum belirsiz")
     if loc and not _ANYWHERE.search(loc):
         if _REGION_ONLY.search(loc) and not res:
-            knockouts.append(f"Sadece belirli bölgeden: {location}")
+            signals.append(f"Sadece belirli bölgeden: {location}")
         elif _EUROPE.search(loc):
-            flags.append(f"Bölge: {location}; Türkiye dahil mi kontrol et")
-    if "i2i" in folded_job and "systems" in folded_job:
-        knockouts.append("i2i Systems (eski işveren)")
+            signals.append(f"Bölge: {location}; Türkiye dahil mi belirsiz")
 
     base = skill_score if skill_score is not None else 40
     # Az sayıda beceri tespit edilen ilanlarda %100 kapsama yanıltıcı: puanı
     # bilinmeyen uyuma (40) doğru çek. 5+ beceride tam güven.
     confidence = min(1.0, len(job_all) / 5)
     base = round(confidence * base + (1 - confidence) * 40)
-    score = max(0, min(100, base + adjust))
+    score = max(0, min(100, base))
     low_conf = len(job_all) < 3
     if low_conf:
         flags.append("İlanda çok az teknik beceri tespit edildi; puan güvenilir değil")
@@ -426,7 +414,7 @@ def score_job(
         missing_in_cv_but_in_inventory=addable,
         missing_entirely=missing,
         required_years=years,
-        knockouts=knockouts,
+        signals=signals,
         flags=flags,
         low_confidence=low_conf,
     )
