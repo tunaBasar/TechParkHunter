@@ -27,6 +27,8 @@ def list_available_sites() -> list[dict]:
                 "slug": config.site.slug,
                 "name": config.site.name,
                 "base_url": config.site.base_url,
+                "city": config.site.city,
+                "remote_only": config.site.remote_only,
             }
         )
     return sites

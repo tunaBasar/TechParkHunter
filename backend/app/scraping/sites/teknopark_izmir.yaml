@@ -1,0 +1,38 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://www.teknoparkizmir.com.tr/tr/firmalar
+# Sunucu tarafında render, tek sayfa (~150 firma); web adresi data-company-web özniteliğinde.
+
+site:
+  name: "İzmir Teknoloji Geliştirme Bölgesi (Teknopark İzmir)"
+  slug: "teknopark_izmir"
+  base_url: "https://www.teknoparkizmir.com.tr"
+  company_list_url: "https://www.teknoparkizmir.com.tr/tr/firmalar"
+  city: "İzmir"
+
+navigation:
+  type: "pagination"
+  next_button: null
+  max_pages: 1
+
+selectors:
+  company_container: "div.tp-company-card"
+  fields:
+    name:
+      selector: "h3"
+      type: "text"
+    sector:
+      selector: "span.tp-tag-soft"
+      type: "text"
+    website:
+      selector: ":scope"
+      type: "attribute"
+      attribute: "data-company-web"
+    description:
+      selector: "p"
+      type: "text"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]

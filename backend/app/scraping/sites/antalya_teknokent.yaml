@@ -14,6 +14,7 @@ site:
   slug: "antalya_teknokent"
   base_url: "https://www.antalyateknokent.com.tr"
   company_list_url: "https://www.antalyateknokent.com.tr/tr/ar-ge-1-binasi"
+  city: "Antalya"
 
 navigation:
   type: "pagination"

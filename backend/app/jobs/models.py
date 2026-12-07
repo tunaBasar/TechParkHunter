@@ -165,9 +165,10 @@ class JobStore:
         source: Optional[str] = None,
         min_score: Optional[int] = None,
         search: Optional[str] = None,
-        hide_knocked_out: bool = False,
+        hide_knocked_out: bool = False,  # eski parametre; eleme kaldırıldı, yok sayılır
         limit: int = 200,
         offset: int = 0,
+        decision: Optional[str] = None,
     ) -> tuple[list[JobPosting], int]:
         where, params = [], []
         if status:
@@ -182,8 +183,10 @@ class JobStore:
         if search:
             where.append("(title LIKE ? OR company LIKE ? OR description LIKE ?)")
             params += [f"%{search}%"] * 3
-        if hide_knocked_out:
-            where.append("(ats IS NULL OR json_array_length(json_extract(ats, '$.tailored.knockouts')) = 0)")
+        if decision:
+            # Yapay zeka kararı (apply/maybe/skip); Arama Profiline göre verilir.
+            where.append("json_extract(ai_eval, '$.decision') = ?")
+            params.append(decision)
         clause = f"WHERE {' AND '.join(where)}" if where else ""
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row

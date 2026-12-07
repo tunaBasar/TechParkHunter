@@ -11,6 +11,7 @@ site:
   slug: "gosb_teknopark"
   base_url: "https://gosbteknopark.com"
   company_list_url: "https://gosbteknopark.com/firmalar"
+  city: "Kocaeli"
 
 navigation:
   type: "pagination"

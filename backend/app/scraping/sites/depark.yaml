@@ -12,6 +12,7 @@ site:
   slug: "depark"
   base_url: "https://www.depark.com"
   company_list_url: "https://www.depark.com/firmalar/"
+  city: "İzmir"
 
 navigation:
   type: "pagination"

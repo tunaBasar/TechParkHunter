@@ -11,6 +11,7 @@ site:
   slug: "izmir_bilimpark"
   base_url: "https://izmirbilimpark.com.tr"
   company_list_url: "https://izmirbilimpark.com.tr/aktif-firmalar/"
+  city: "İzmir"
 
 navigation:
   type: "pagination"

@@ -1,0 +1,37 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://khasteknopark.com.tr/firmalar/
+# Elementor, tek sayfada ~138 firma. 'Detaylı Bilgi' bağlantısı (website alanı) firma web sitesidir.
+# İstanbul: yalnızca uzaktan ilanlar için.
+
+site:
+  name: "Kadir Has Üniversitesi Silivri Teknopark"
+  slug: "kadir_has_teknopark"
+  base_url: "https://khasteknopark.com.tr"
+  company_list_url: "https://khasteknopark.com.tr/firmalar/"
+  city: "İstanbul"
+  remote_only: true
+
+navigation:
+  type: "pagination"
+  next_button: null
+  max_pages: 1
+
+selectors:
+  company_container: "div.elementor-inner-column:has(h6.elementor-heading-title):has(a.elementor-button-link)"
+  fields:
+    name:
+      selector: "h6.elementor-heading-title"
+      type: "text"
+    website:
+      selector: "a.elementor-button-link"
+      type: "attribute"
+      attribute: "href"
+    description:
+      selector: "div.elementor-widget-text-editor"
+      type: "text"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]

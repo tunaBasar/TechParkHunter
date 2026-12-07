@@ -47,12 +47,20 @@ Ayar anahtarları (varsayılanlar): `ai_eval_threshold` (40),
 | DELETE | `/api/ai/providers/{id}` | siler |
 | GET/PUT | `/api/ai/routing` | `{"evaluate": id, "cv": id, "cover_letter": id, "answers": id, "outreach": id, "alerts": id, "enrich": id}` |
 | POST | `/api/jobs/{id}/evaluate` | yapay zeka değerlendirmesi (puan, gerekçe, riskler, karar) |
+| POST | `/api/jobs/evaluate` | toplu değerlendirme `{force, limit}`: `ai_eval_threshold` üstündeki ilanlar |
+| GET | `/api/knowledge/enrich` | zenginleştirme işinin durumu |
+
+`ai_eval` biçimi: `{score, decision: apply|maybe|skip, reasons[], reason, risks[], evaluated_at}`.
+Sağlayıcı atanmamışsa 409, sağlayıcı hatasında 502. Routing anahtarlarına `validate`
+eklenmiştir. İlan özetinde `ats.signals` (bilgi amaçlı işaretler) vardır;
+`ats.knockouts` artık boş döner.
 
 ## İlanlar ve kaynaklar (`sources` + mevcut)
 
 | Yöntem | Yol | Açıklama |
 |---|---|---|
 | GET | `/api/jobs` | mevcut; ek filtre `decision` (apply/maybe/skip) |
+| POST | `/api/jobs/manual` | `{"url"?, "text"?, "title"?, "company"?, "location"?}`: kullanıcının bulduğu ilanı ekler; URL verilirse sayfayı okur, metin verilirse onu kullanır; puanlayıp `{"id"}` döner |
 | GET/PATCH | `/api/jobs/{id}` | mevcut |
 | POST | `/api/jobs/collect` | mevcut, girişli kaynaklar dahil |
 | GET | `/api/jobs/sources` | kaynak listesi ve durumu (oturum var mı) |

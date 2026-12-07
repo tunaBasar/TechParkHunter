@@ -1,0 +1,28 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://www.muglateknopark.com.tr/firmalar
+# Svelte, sunucu tarafında render edilmiş kartlar. Bazı kartlar kişi adı taşıyor (girişimci).
+
+site:
+  name: "Muğla Teknopark"
+  slug: "mugla_teknopark"
+  base_url: "https://www.muglateknopark.com.tr"
+  company_list_url: "https://www.muglateknopark.com.tr/firmalar"
+  city: "Muğla"
+
+navigation:
+  type: "pagination"
+  next_button: null
+  max_pages: 1
+
+selectors:
+  company_container: "div.col.mb-4 div.company-card"
+  fields:
+    name:
+      selector: "h5"
+      type: "text"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]

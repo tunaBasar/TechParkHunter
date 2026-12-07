@@ -1,0 +1,40 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://teknopolistanbul.com/firmalarimiz/
+# WooCommerce benzeri liste, tek sayfa (~130 firma). E-posta Cloudflare ile gizli ([email protected]);
+# contact_email alanı çoğunlukla boş kalır. İstanbul: yalnızca uzaktan ilanlar için.
+
+site:
+  name: "Sağlık Bilimleri Üniversitesi Teknokent (Teknopol İstanbul)"
+  slug: "sbu_teknopol_istanbul"
+  base_url: "https://teknopolistanbul.com"
+  company_list_url: "https://teknopolistanbul.com/firmalarimiz/"
+  city: "İstanbul"
+  remote_only: true
+
+navigation:
+  type: "pagination"
+  next_button: null
+  max_pages: 1
+
+selectors:
+  company_container: "div.g5shop__product-info"
+  fields:
+    name:
+      selector: "h2.g5shop__loop-product-title a"
+      type: "text"
+    website:
+      selector: "li:has(i.fa-globe) a"
+      type: "attribute"
+      attribute: "href"
+    sector:
+      selector: "li:has(i.fa-folder-open)"
+      type: "text"
+    contact_email:
+      selector: "li:has(i.fa-envelope)"
+      type: "text"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]

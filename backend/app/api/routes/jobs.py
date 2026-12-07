@@ -1,6 +1,6 @@
 import hashlib
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
@@ -11,8 +11,9 @@ from app.config import Settings
 from app.cv.inventory import InventoryError
 from app.cv.render import render_pdf
 from app.jobs.models import JobStatus, JobStore
-from app.jobs.service import collect_and_score, cv_context, job_text, score_text
-from app.jobs.sources import load_sources
+from app.jobs.manual import ManualJobError, build_manual_job, manual_job_id
+from app.jobs.service import collect_and_score, cv_context, job_text, score_posting, score_text
+from app.jobs.sources import describe_sources, update_source
 
 router = APIRouter()
 ats_router = APIRouter()
@@ -32,7 +33,8 @@ def _summary(job) -> dict:
     d["ats"] = {
         "base_score": (job.ats or {}).get("base", {}).get("score"),
         "score": tailored.get("score"),
-        "knockouts": tailored.get("knockouts", []),
+        "signals": tailored.get("signals", tailored.get("knockouts", [])),
+        "knockouts": [],  # eleme kaldırıldı; geriye dönük uyumluluk için boş
         "flags": tailored.get("flags", []),
         "matched": tailored.get("matched_labels", []),
         "missing": tailored.get("missing_entirely_labels", []),
@@ -57,17 +59,42 @@ async def list_jobs(
     min_score: Optional[int] = None,
     q: Optional[str] = None,
     hide_knocked_out: bool = False,
+    decision: Optional[Literal["apply", "maybe", "skip"]] = None,
     limit: int = 100,
     offset: int = 0,
     store: JobStore = Depends(get_job_store),
 ):
-    jobs, total = await store.list(status, source, min_score, q, hide_knocked_out, limit, offset)
+    jobs, total = await store.list(status, source, min_score, q, hide_knocked_out, limit, offset,
+                                   decision=decision)
     return {"jobs": [_summary(j) for j in jobs], "total": total}
 
 
 @router.get("/sources")
 async def list_sources(settings: Settings = Depends(get_settings)):
-    return load_sources(settings.DATA_DIR)
+    return describe_sources(settings.DATA_DIR)
+
+
+class SourceUpdate(BaseModel):
+    enabled: Optional[bool] = None
+    queries: Optional[list[str]] = None
+    locations: Optional[list[str]] = None
+    location: Optional[str] = None
+    max_pages: Optional[int] = None
+    max_details: Optional[int] = None
+    max_queries: Optional[int] = None
+    require_login: Optional[bool] = None
+    remote_only: Optional[bool] = None
+
+
+@router.put("/sources/{source_id}")
+async def put_source(source_id: str, update: SourceUpdate, settings: Settings = Depends(get_settings)):
+    changes = update.model_dump(exclude_none=True)
+    try:
+        return update_source(settings.DATA_DIR, source_id, changes)
+    except KeyError:
+        raise HTTPException(404, "Kaynak bulunamadı")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
 
 
 @router.post("/collect")
@@ -79,6 +106,37 @@ async def collect(
     _ctx(settings)
     return await collect_and_score(settings.DATA_DIR, settings.CV_INVENTORY_PATH, store,
                                    request.sources)
+
+
+class ManualJob(BaseModel):
+    url: Optional[str] = None
+    text: Optional[str] = None
+    title: Optional[str] = None
+    company: Optional[str] = None
+    location: Optional[str] = None
+
+
+@router.post("/manual")
+async def add_manual_job(
+    body: ManualJob,
+    store: JobStore = Depends(get_job_store),
+    settings: Settings = Depends(get_settings),
+):
+    """URL ya da yapıştırılan metinden ilan oluşturur, puanlar, kaydeder. Aynı URL → mevcut id."""
+    if body.url and not body.text:
+        existing = manual_job_id(body.url)
+        if await store.get(existing):
+            return {"id": existing, "existing": True}
+    try:
+        job = await build_manual_job(body.url or "", body.text or "", body.title or "",
+                                     body.company or "", body.location or "")
+    except ManualJobError as exc:
+        raise HTTPException(422, str(exc))
+    if await store.get(job.id):
+        return {"id": job.id, "existing": True}
+    scored = score_posting(_ctx(settings), job)
+    await store.upsert([scored])
+    return {"id": scored.id, "existing": False}
 
 
 @router.get("/{job_id}")

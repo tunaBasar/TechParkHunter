@@ -1,0 +1,35 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://karabukteknokent.com.tr/firmalarimiz/arge-firmalari
+# Sunucu tarafında render, Ar-Ge firmaları tek sayfa (kuluçka firmaları ayrı sayfada).
+
+site:
+  name: "Karabük Teknokent"
+  slug: "karabuk_teknokent"
+  base_url: "https://karabukteknokent.com.tr"
+  company_list_url: "https://karabukteknokent.com.tr/firmalarimiz/arge-firmalari"
+  city: "Karabük"
+
+navigation:
+  type: "pagination"
+  next_button: null
+  max_pages: 1
+
+selectors:
+  company_container: "article.company-card"
+  fields:
+    name:
+      selector: "h3.company-card__title a"
+      type: "text"
+    sector:
+      selector: "span.company-card__category"
+      type: "text"
+    logo:
+      selector: "img.company-card__logo"
+      type: "attribute"
+      attribute: "src"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]

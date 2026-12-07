@@ -9,6 +9,8 @@ site:
   slug: "itu_ari"
   base_url: "https://firmalar.ariteknokent.com.tr"
   company_list_url: "https://firmalar.ariteknokent.com.tr"
+  city: "İstanbul"
+  remote_only: true
 
 navigation:
   type: "pagination"

@@ -14,6 +14,12 @@ class Settings(BaseSettings):
     GMAIL_ADDRESS: str = ""
     GMAIL_APP_PASSWORD: str = ""
 
+    # Otomasyon tarayıcısının kalıcı profili (girişli oturumlar burada kalır).
+    BROWSER_PROFILE_DIR: str = "data/browser_profile"
+
+    # Onaylanan iş alarmlarını sitede gerçekten kurar (varsayılan kapalı).
+    ALERTS_LIVE_SETUP: bool = False
+
     # Başvuru maillerine eklenen CV (arayüz ve scripts/send_batch aynı dosyayı
     # kullanır). Dosya yoksa arayüzden mail gönderilmez; çünkü v2 şablonu
     # "CV'm ekte" diyor.
@@ -22,6 +28,13 @@ class Settings(BaseSettings):
 
     # İlana özel CV'lerin kaynağı (onaylı maddeler). Repoya girmez.
     CV_INVENTORY_PATH: str = "data/profile/cv_inventory.yaml"
+
+    # Platform: giriş zorunluluğu ve CORS (virgülle ayrılmış kaynaklar).
+    AUTH_REQUIRED: bool = True
+    ALLOWED_ORIGINS: str = "http://localhost:5173"
+    # X-Forwarded-For'a yalnızca bu proxy adreslerinden/ağlardan gelen isteklerde güvenilir.
+    TRUSTED_PROXIES: str = "127.0.0.1,::1"
+    TPH_SETUP_CODE: str = ""
 
     class Config:
         env_file = ".env"

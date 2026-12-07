@@ -1,0 +1,36 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://www.marmaratek.com.tr/firmalar
+# Sunucu tarafında render, tek sayfa (~120 kart). İstanbul: yalnızca uzaktan ilanlar için.
+
+site:
+  name: "Marmara Üniversitesi Teknopark"
+  slug: "marmara_universitesi_teknopark"
+  base_url: "https://www.marmaratek.com.tr"
+  company_list_url: "https://www.marmaratek.com.tr/firmalar"
+  city: "İstanbul"
+  remote_only: true
+
+navigation:
+  type: "pagination"
+  next_button: null
+  max_pages: 1
+
+selectors:
+  company_container: "div.symptom"
+  fields:
+    name:
+      selector: "div.text h3"
+      type: "text"
+    description:
+      selector: "div.text p"
+      type: "text"
+    logo:
+      selector: "div.img img"
+      type: "attribute"
+      attribute: "src"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]

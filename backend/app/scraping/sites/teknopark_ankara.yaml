@@ -16,6 +16,7 @@ site:
   slug: "teknopark_ankara"
   base_url: "https://www.teknoparkankara.com.tr"
   company_list_url: "https://www.teknoparkankara.com.tr/companies/"
+  city: "Ankara"
 
 navigation:
   type: "pagination"

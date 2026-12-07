@@ -1,0 +1,36 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://www.trakyateknopark.com.tr/firmalarimiz
+# Next.js/React (istemci tarafı render); tarayıcıyla ilk sayfada ~50 kart. Kartın href'i detay sayfasıdır (website alanında).
+# Sayfalama doğrulanmadı, yalnızca ilk sayfa alınır.
+
+site:
+  name: "Trakya Üniversitesi Teknopark (Edirne)"
+  slug: "trakya_teknopark"
+  base_url: "https://www.trakyateknopark.com.tr"
+  company_list_url: "https://www.trakyateknopark.com.tr/firmalarimiz"
+  city: "Edirne"
+
+navigation:
+  type: "pagination"
+  next_button: null
+  max_pages: 1
+
+selectors:
+  company_container: "a.group.flex:has(h2)"
+  fields:
+    name:
+      selector: "h2"
+      type: "text"
+    description:
+      selector: "p.mt-1.5"
+      type: "text"
+    website:
+      selector: ":scope"
+      type: "attribute"
+      attribute: "href"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]

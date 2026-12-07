@@ -14,6 +14,7 @@ import json
 import re
 import urllib.request
 import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
@@ -21,6 +22,7 @@ from pathlib import Path
 import yaml
 
 from app.ats.engine import fold
+from app.jobs.collectors import BROWSER_COLLECTORS, NeedsLogin, SourceBlocked
 from app.jobs.models import ApplyType, JobPosting
 from app.utils.logger import get_logger
 
@@ -48,6 +50,8 @@ DEFAULT_SOURCES = {
          "queries": ["yazılım", "backend"]},
         {"id": "jobgether", "type": "jobgether", "name": "Jobgether", "enabled": False,
          "queries": ["backend developer"]},
+        {"id": "gmail_alerts", "type": "gmail_alerts", "name": "Gmail iş alarmları", "enabled": False,
+         "days": 7},
     ],
     # Başlıkta bunlardan biri geçmeyen ilanlar hiç kaydedilmez (pazarlama vb. elenir).
     # Kelime sınırıyla aranır ("intern" "International"ı yakalamaz).
@@ -74,7 +78,14 @@ def load_sources(data_dir: str) -> dict:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(yaml.safe_dump(DEFAULT_SOURCES, allow_unicode=True, sort_keys=False),
                         encoding="utf-8")
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
+    # Sonradan eklenen varsayılan kaynakları (kapalı) mevcut dosyaya ekle.
+    have = {x["id"] for x in cfg.get("sources", [])}
+    missing = [x for x in DEFAULT_SOURCES["sources"] if x["id"] not in have]
+    if missing:
+        cfg.setdefault("sources", []).extend(missing)
+        path.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return cfg
 
 
 class _TextExtractor(HTMLParser):
@@ -175,7 +186,80 @@ async def collect_rss(src: dict, cfg: dict) -> list[JobPosting]:
     return out
 
 
-COLLECTORS = {"remoteok": collect_remoteok, "rss": collect_rss}
+async def collect_gmail(src: dict, cfg: dict) -> list[JobPosting]:
+    from app.alerts.service import collect_gmail_alerts
+    return await collect_gmail_alerts(src, cfg)
+
+
+COLLECTORS = {"remoteok": collect_remoteok, "rss": collect_rss, "gmail_alerts": collect_gmail,
+              **BROWSER_COLLECTORS}
+
+LOGIN_SOURCES = set(BROWSER_COLLECTORS)  # tarayıcı profili gerektiren kaynak türleri
+
+
+def state_path(data_dir: str) -> Path:
+    return Path(data_dir) / "settings" / "job_sources_state.json"
+
+
+def load_state(data_dir: str) -> dict:
+    try:
+        return json.loads(state_path(data_dir).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(data_dir: str, state: dict) -> None:
+    path = state_path(data_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def save_sources(data_dir: str, cfg: dict) -> None:
+    sources_path(data_dir).write_text(
+        yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+
+SOURCE_EDITABLE = {"enabled": bool, "queries": list, "locations": list, "location": str,
+                   "max_pages": int, "max_details": int, "max_queries": int,
+                   "require_login": bool, "remote_only": bool}
+
+
+def update_source(data_dir: str, source_id: str, changes: dict) -> dict:
+    """Kaynak ayarını günceller. Bilinmeyen alan ya da yanlış tür ValueError verir."""
+    cfg = load_sources(data_dir)
+    src = next((x for x in cfg["sources"] if x["id"] == source_id), None)
+    if src is None:
+        raise KeyError(source_id)
+    for key, value in changes.items():
+        kind = SOURCE_EDITABLE.get(key)
+        if kind is None:
+            raise ValueError(f"Değiştirilemeyen alan: {key}")
+        if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
+            raise ValueError(f"{key} alanı {kind.__name__} olmalı")
+        if kind is list:
+            value = [str(v).strip() for v in value if str(v).strip()]
+        if kind is int and not 1 <= value <= 50:
+            raise ValueError(f"{key} 1-50 arasında olmalı")
+        src[key] = value
+    save_sources(data_dir, cfg)
+    return src
+
+
+def describe_sources(data_dir: str) -> dict:
+    """Arayüz için kaynak listesi: ayarlar + oturum durumu + son çalışma."""
+    from app.automation.browser import session_state
+
+    cfg = load_sources(data_dir)
+    state = load_state(data_dir)
+    out = []
+    for src in cfg["sources"]:
+        item = dict(src)
+        needs_browser = src["type"] in LOGIN_SOURCES
+        item["needs_browser"] = needs_browser
+        item["session"] = session_state(src["type"]) if needs_browser else "not_required"
+        item["last_run"] = state.get(src["id"])
+        out.append(item)
+    return {**cfg, "sources": out}
 
 
 @dataclass
@@ -185,6 +269,7 @@ class CollectReport:
 
 async def collect_all(data_dir: str, only: list[str] | None = None) -> tuple[list[JobPosting], CollectReport]:
     cfg = load_sources(data_dir)
+    state = load_state(data_dir)
     report = CollectReport()
     jobs: list[JobPosting] = []
     for src in cfg.get("sources", []):
@@ -201,7 +286,14 @@ async def collect_all(data_dir: str, only: list[str] | None = None) -> tuple[lis
             found = await collector(src, cfg)
             jobs.extend(found)
             report.per_source[src["id"]] = {"status": "ok", "found": len(found)}
+        except NeedsLogin as exc:
+            report.per_source[src["id"]] = {"status": "needs_login", "error": str(exc)[:300]}
+        except SourceBlocked as exc:
+            report.per_source[src["id"]] = {"status": "blocked", "error": str(exc)[:300]}
         except Exception as exc:  # ağ hatası, format değişikliği
             logger.warning(f"{src['id']} toplanamadı: {exc}")
             report.per_source[src["id"]] = {"status": "error", "error": str(exc)[:300]}
+        state[src["id"]] = {**report.per_source[src["id"]],
+                            "at": datetime.now(timezone.utc).isoformat()}
+    save_state(data_dir, state)
     return jobs, report

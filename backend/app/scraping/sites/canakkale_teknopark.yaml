@@ -21,6 +21,7 @@ site:
   slug: "canakkale_teknopark"
   base_url: "https://www.canakkaleteknopark.com.tr"
   company_list_url: "https://www.canakkaleteknopark.com.tr/firmalar"
+  city: "Çanakkale"
 
 navigation:
   type: "infinite_scroll"

@@ -10,8 +10,9 @@ from playwright.async_api import async_playwright
 from pydantic import BaseModel
 
 from app.scraping.config_models import NavigationType, SiteConfig
-from app.scraping.parser import extract_fields, parse_company, slugify, tag_sectors
-from app.scraping.relevance import is_relevant_company
+from app.scraping.parser import (
+    FIELD_ALIASES, _clean_contact_email, extract_fields, parse_company, slugify, tag_sectors,
+)
 from app.storage.merge import dedupe_companies
 from app.storage.models import Company, ScrapedData
 from app.utils.logger import get_logger
@@ -41,10 +42,68 @@ class ScrapingResult(BaseModel):
     duration_seconds: float
 
 
+def _dig(obj, path: str):
+    for part in path.split("."):
+        if isinstance(obj, dict):
+            obj = obj.get(part)
+        else:
+            return None
+    return obj
+
+
+def _clean_str(value) -> Optional[str]:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return None if not text or text.lower() in ("yok", "null", "none", "-") else text
+
+
+async def scrape_api(config: SiteConfig) -> tuple[ScrapedData, ScrapingResult]:
+    """`api` tanımlı siteler: tek bir GET ile JSON listesini Company'lere çevirir."""
+    import httpx
+
+    started_at = time.monotonic()
+    errors: list[dict] = []
+    companies: list[Company] = []
+    api = config.api
+    try:
+        headers = {"User-Agent": USER_AGENT, "Origin": api.origin or config.site.base_url}
+        async with httpx.AsyncClient(timeout=30, headers=headers, follow_redirects=True) as client:
+            resp = await client.get(api.url)
+            resp.raise_for_status()
+            items = _dig(resp.json(), api.items_path) or []
+        model_fields = set(Company.model_fields)
+        for item in items:
+            values = {key: _clean_str(_dig(item, path)) for key, path in api.fields.items()}
+            name = values.pop("name", None)
+            if not name:
+                continue
+            if values.get("contact_email"):
+                values["contact_email"] = _clean_contact_email(values["contact_email"])
+            kwargs = {FIELD_ALIASES.get(k, k): v for k, v in values.items() if v}
+            kwargs = {k: v for k, v in kwargs.items() if k in model_fields}
+            companies.append(Company(id=f"{config.site.slug}_{slugify(name)}", name=name,
+                                     source=config.site.slug, source_name=config.site.name, **kwargs))
+        if config.filters:
+            companies = [tag_sectors(c, config.filters.sector_keywords) for c in companies]
+        companies = dedupe_companies(companies)
+    except Exception as exc:
+        logger.error(f"API scraping error for {config.site.slug}: {exc}")
+        errors.append({"page": "api", "error": str(exc)})
+    status = "failed" if not companies and errors else ("completed_with_errors" if errors else "completed")
+    data = ScrapedData(source=config.site.slug, source_name=config.site.name,
+                       scraped_at=datetime.now(timezone.utc), total_companies=len(companies),
+                       companies=companies)
+    return data, ScrapingResult(status=status, total_found=len(companies), errors=errors,
+                                duration_seconds=time.monotonic() - started_at)
+
+
 class ScrapingEngine:
     async def scrape_site(
         self, config: SiteConfig, on_progress: Optional[Callable] = None
     ) -> tuple[ScrapedData, ScrapingResult]:
+        if config.api:
+            return await scrape_api(config)
         started_at = time.monotonic()
         companies: list[Company] = []
         errors: list[dict] = []
@@ -101,17 +160,6 @@ class ScrapingEngine:
                             tag_sectors(c, config.filters.sector_keywords)
                             for c in companies
                         ]
-                    # Bazı sitelerde isim/sektör bilgisi sadece detay
-                    # sayfasında ortaya çıkıyor (örn. Kocaeli Teknopark); bu
-                    # durumda alaka filtresi ilk geçişte etkisiz kalmış olur,
-                    # o yüzden enrichment sonrası tekrar uygulanıyor.
-                    companies = [
-                        c
-                        for c in companies
-                        if is_relevant_company(
-                            c.name, c.sector, c.description, c.full_description
-                        )
-                    ]
 
                 # Bazı kartlarda (örn. henüz yayında olmayan bir firma sayfası)
                 # isim hiç çekilemez; bu tür kayıtları DB'ye kaydetmeden ele.
@@ -198,12 +246,9 @@ class ScrapingEngine:
             errors.append({"page": page_label, "error": f"Parse error: {exc}"})
             return None
 
-        if not is_relevant_company(
-            company.name, company.sector, company.description, company.full_description
-        ):
-            # Yazılım/teknoloji/finans alanıyla ilgisi olmayan şirket: detay
-            # sayfası dahi çekilmeden tamamen elenir.
-            return None
+        # Uygunluk kararı burada verilmez: ön eleme savunma/havacılık gibi adında
+        # anahtar kelime geçmeyen firmaları kaybettiriyordu. Karar Faz 2 yapay zeka
+        # değerlendirmesinde.
 
         detail_page_config = config.selectors.detail_page
         if detail_page_config:

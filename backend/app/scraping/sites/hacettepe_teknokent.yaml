@@ -1,0 +1,47 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://www.hacettepeteknokent.com.tr/tr/firma_rehberi/savunma_sanayi_havacilik-27
+# Site yapısı: sunucu tarafında render edilen firma rehberi, kategori başına bir sayfa
+#   (tek sayfa, sayfalama yok). Kart: div.firma > div.firma_adi > a (detay bağlantısı).
+#   Detayda bilgiler ikonla ayrılmış div.firma_detay_bilgi satırlarında (telefon, web,
+#   e-posta); ikon sınıfına göre :has() ile seçiliyor. Web satırı bazen bozuk gelir
+#   ("http://https://...") ve olduğu gibi saklanır.
+# Not: savunma/havacılık kategorisi öncelikli. Diğer kategoriler:
+#   hacettepe_teknokent_yazilim, hacettepe_teknokent_bilgisayar.
+
+site:
+  name: "Hacettepe Teknokent - Savunma Sanayi ve Havacılık"
+  slug: "hacettepe_teknokent"
+  base_url: "https://www.hacettepeteknokent.com.tr"
+  company_list_url: "https://www.hacettepeteknokent.com.tr/tr/firma_rehberi/savunma_sanayi_havacilik-27"
+  city: "Ankara"
+
+navigation:
+  type: "pagination"
+  next_button: null
+  max_pages: 1
+
+selectors:
+  company_container: "div.firma"
+  fields:
+    name:
+      selector: "div.firma_adi a"
+      type: "text"
+    logo:
+      selector: "div.firma_resim img"
+      type: "attribute"
+      attribute: "src"
+  detail_page:
+    link_selector: "div.firma_adi a"
+    fields:
+      website:
+        selector: "div.firma_detay_bilgi:has(i.fa-arrow-pointer)"
+        type: "text"
+      contact_email:
+        selector: "div.firma_detay_bilgi:has(i.fa-square-envelope)"
+        type: "text"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]

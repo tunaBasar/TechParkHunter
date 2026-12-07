@@ -1,0 +1,38 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://marmarateknokent.com.tr/firmalar/
+# Elementor, tek sayfada tüm firmalar (~100 kart). Web adresi sonunda '#new_tab' kalabilir.
+
+site:
+  name: "TÜBİTAK Marmara Araştırma Merkezi Teknopark (Marmara Teknokent)"
+  slug: "marmara_teknokent_tubitak"
+  base_url: "https://marmarateknokent.com.tr"
+  company_list_url: "https://marmarateknokent.com.tr/firmalar/"
+  city: "Kocaeli"
+
+navigation:
+  type: "pagination"
+  next_button: null
+  max_pages: 1
+
+selectors:
+  company_container: "div.elementor-post__card"
+  fields:
+    name:
+      selector: "h3.elementor-post__title a"
+      type: "text"
+    sector:
+      selector: "div.elementor-post__badge"
+      type: "text"
+    website:
+      selector: "h3.elementor-post__title a"
+      type: "attribute"
+      attribute: "href"
+    description:
+      selector: "div.elementor-post__excerpt"
+      type: "text"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]

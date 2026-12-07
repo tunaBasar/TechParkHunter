@@ -6,6 +6,8 @@ site:
   slug: "teknopark_istanbul"
   base_url: "https://teknoparkistanbul.com.tr"
   company_list_url: "https://teknoparkistanbul.com.tr/firmalar"
+  city: "İstanbul"
+  remote_only: true
 
 navigation:
   type: "load_more"           # pagination | infinite_scroll | load_more

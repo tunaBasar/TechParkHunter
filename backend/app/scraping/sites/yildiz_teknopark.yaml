@@ -1,0 +1,33 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://www.yildizteknopark.com.tr/firmalarimiz
+# Sunucu tarafında render, tek sayfa. İstanbul: yalnızca uzaktan ilanlar için.
+
+site:
+  name: "Yıldız Teknopark"
+  slug: "yildiz_teknopark"
+  base_url: "https://www.yildizteknopark.com.tr"
+  company_list_url: "https://www.yildizteknopark.com.tr/firmalarimiz"
+  city: "İstanbul"
+  remote_only: true
+
+navigation:
+  type: "pagination"
+  next_button: null
+  max_pages: 1
+
+selectors:
+  company_container: "div.service-block_six"
+  fields:
+    name:
+      selector: "div.service-block_six-text"
+      type: "text"
+    website:
+      selector: "a"
+      type: "attribute"
+      attribute: "href"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]

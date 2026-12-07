@@ -1,0 +1,32 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://www.asbusosyokent.com/firma-arsiv
+# Sunucu tarafında render, tek sayfa.
+
+site:
+  name: "ASBÜ Sosyal İnovasyon ve Girişimcilik Teknokent (Sosyokent)"
+  slug: "asbu_sosyokent"
+  base_url: "https://www.asbusosyokent.com"
+  company_list_url: "https://www.asbusosyokent.com/firma-arsiv"
+  city: "Ankara"
+
+navigation:
+  type: "pagination"
+  next_button: null
+  max_pages: 1
+
+selectors:
+  company_container: "div.card.shadow"
+  fields:
+    name:
+      selector: "p.text-dark"
+      type: "text"
+    logo:
+      selector: "img"
+      type: "attribute"
+      attribute: "src"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]

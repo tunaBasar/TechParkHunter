@@ -1,0 +1,32 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://ulutekpartnerim.com/firmalar
+# Sayfa başına 40 firma, ?page=N sayfalama (a[rel=next]). İlk sayfa doğrulandı.
+
+site:
+  name: "Ulutek Teknoloji Geliştirme Bölgesi (Ulutek Partnerim)"
+  slug: "bursa_ulutek"
+  base_url: "https://ulutekpartnerim.com"
+  company_list_url: "https://ulutekpartnerim.com/firmalar"
+  city: "Bursa"
+
+navigation:
+  type: "pagination"
+  next_button: "ul.pagination a[rel='next']"
+  max_pages: 15
+
+selectors:
+  company_container: "div.education_block_grid"
+  fields:
+    name:
+      selector: "h4.firma-unvan a"
+      type: "text"
+    logo:
+      selector: "div.education-thumb img"
+      type: "attribute"
+      attribute: "src"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]

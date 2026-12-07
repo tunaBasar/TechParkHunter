@@ -1,0 +1,37 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://1773ituteknopark.com/firmalarimiz/
+# WordPress, tek sayfada tüm firmalar. İstanbul: yalnızca uzaktan ilanlar için.
+
+site:
+  name: "İTÜ Teknopark (1773)"
+  slug: "itu_teknopark_1773"
+  base_url: "https://1773ituteknopark.com"
+  company_list_url: "https://1773ituteknopark.com/firmalarimiz/"
+  city: "İstanbul"
+  remote_only: true
+
+navigation:
+  type: "pagination"
+  next_button: null
+  max_pages: 1
+
+selectors:
+  company_container: "article.firma-card"
+  fields:
+    name:
+      selector: "h3.firma-title"
+      type: "text"
+    website:
+      selector: "a.firma-link"
+      type: "attribute"
+      attribute: "href"
+    logo:
+      selector: "div.firma-logo img"
+      type: "attribute"
+      attribute: "src"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]

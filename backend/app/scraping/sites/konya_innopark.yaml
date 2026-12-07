@@ -1,0 +1,35 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://innopark.com.tr/firmalarimiz
+# Sunucu tarafında render, tek sayfa (~48 bağlantılı kart; bağlantısız 'static' kartlar atlanır).
+
+site:
+  name: "Konya Teknoloji Geliştirme Bölgesi (Innopark)"
+  slug: "konya_innopark"
+  base_url: "https://innopark.com.tr"
+  company_list_url: "https://innopark.com.tr/firmalarimiz"
+  city: "Konya"
+
+navigation:
+  type: "pagination"
+  next_button: null
+  max_pages: 1
+
+selectors:
+  company_container: "a.company-card"
+  fields:
+    name:
+      selector: "span.company-card__body strong"
+      type: "text"
+    sector:
+      selector: "span.company-card__body small"
+      type: "text"
+    website:
+      selector: ":scope"
+      type: "attribute"
+      attribute: "href"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]

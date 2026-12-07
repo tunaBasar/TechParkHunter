@@ -1,0 +1,21 @@
+From: LinkedIn Job Alerts <jobalerts-noreply@linkedin.com>
+To: kisi@example.test
+Subject: "backend developer": 3 yeni ilan
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset="utf-8"
+
+Yeni ilanlar var.
+--b1
+Content-Type: text/html; charset="utf-8"
+
+<html><body>
+<a href="https://www.linkedin.com/comm/jobs/view/4122793734/?trackingId=abc&amp;refId=xyz&amp;midToken=1">Senior Backend Developer</a>
+<a href="https://www.linkedin.com/comm/jobs/view/4122793734/?trackingId=other">Görüntüle</a>
+<a href="https://www.linkedin.com/comm/jobs/view/senior-java-engineer-at-ornek-4403441210?trk=eml">Senior Java Engineer</a>
+<a href="https://www.linkedin.com/comm/jobs/?keywords=backend">Daha fazla ilan</a>
+<a href="https://www.linkedin.com/e/v2?e=unsubscribe">Abonelikten çık</a>
+</body></html>
+--b1--

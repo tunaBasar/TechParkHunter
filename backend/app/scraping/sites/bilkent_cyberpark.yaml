@@ -10,6 +10,7 @@ site:
   slug: "bilkent_cyberpark"
   base_url: "https://www.cyberpark.com.tr"
   company_list_url: "https://www.cyberpark.com.tr/firma-arsiv"
+  city: "Ankara"
 
 navigation:
   type: "pagination"

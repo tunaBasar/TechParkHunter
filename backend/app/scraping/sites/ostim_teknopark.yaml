@@ -1,0 +1,35 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://ostimteknopark.com.tr/tr/firmalar-119
+# Site yapısı: sunucu tarafında render edilir, tek sayfada tüm firmalar (~180 kart,
+#   sayfalama yok). Kartta yalnızca ad ve logo var. Detay sayfası (/tr/company/...)
+#   firma adı dışında bilgi içermiyor (web/e-posta/sektör yok), bu yüzden
+#   detail_page tanımlı değil. Sektör filtresi ad üzerinden (yazılım, savunma...).
+
+site:
+  name: "OSTİM Teknopark"
+  slug: "ostim_teknopark"
+  base_url: "https://ostimteknopark.com.tr"
+  company_list_url: "https://ostimteknopark.com.tr/tr/firmalar-119"
+  city: "Ankara"
+
+navigation:
+  type: "pagination"
+  next_button: null
+  max_pages: 1
+
+selectors:
+  company_container: "div.companyPage div.new"
+  fields:
+    name:
+      selector: "span.title"
+      type: "text"
+    logo:
+      selector: "img"
+      type: "attribute"
+      attribute: "src"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]

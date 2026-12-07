@@ -1,0 +1,36 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://www.bauntek.com.tr/bauntek/firmalar
+# Sunucu tarafında render, tek sayfa.
+
+site:
+  name: "Balıkesir Üniversitesi Teknokent (BAUNTEK)"
+  slug: "balikesir_bauntek"
+  base_url: "https://www.bauntek.com.tr"
+  company_list_url: "https://www.bauntek.com.tr/bauntek/firmalar"
+  city: "Balıkesir"
+
+navigation:
+  type: "pagination"
+  next_button: null
+  max_pages: 1
+
+selectors:
+  company_container: "div.col-md-4.company-card"
+  fields:
+    name:
+      selector: "h3.company-name"
+      type: "text"
+    website:
+      selector: "a.company-website"
+      type: "attribute"
+      attribute: "href"
+    logo:
+      selector: "img.company-logo-img"
+      type: "attribute"
+      attribute: "src"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]

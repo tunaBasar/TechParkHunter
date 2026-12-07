@@ -1,0 +1,30 @@
+# Son güncelleme: 2026-12-07
+# Kaynak: https://www.gaziteknopark.com.tr/allcompany (Angular SPA)
+# Site yapısı: firma listesi sayfasında kartlarda yalnızca logo var (ad metni yok), ayrıca
+#   ana sayfa tarayıcıda JS hatasıyla boş kalabiliyor. Sayfanın kendi kullandığı herkese
+#   açık JSON uç noktası tek GET ile tüm firmaları (~145) döner; bu yüzden `api` ile
+#   okunur (tarayıcı açılmaz). unit.description alanı firma web sitesidir; e-posta
+#   genelde "Yok" gelir (temizlenir).
+
+site:
+  name: "Gazi Teknopark"
+  slug: "gazi_teknopark"
+  base_url: "https://www.gaziteknopark.com.tr"
+  company_list_url: "https://www.gaziteknopark.com.tr/allcompany"
+  city: "Ankara"
+
+api:
+  url: "https://api.gaziteknopark.com.tr/Unit/GetUnitByPaginationAll"
+  items_path: "data.unitUi"
+  origin: "https://www.gaziteknopark.com.tr"
+  fields:
+    name: "unit.name"
+    website: "unit.description"
+    description: "unit.description1"
+    contact_email: "unit.eposta"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]

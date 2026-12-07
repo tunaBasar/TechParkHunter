@@ -3,8 +3,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.config import settings
 from app.api.deps import get_db, get_job_store
-from app.api.routes import ai, companies, jobs, scraping
+from app.alerts import routes as alerts_routes
+from app.api.routes import ai, companies, core_ai, jobs, scraping
+from app.platform import setup as platform_setup
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -17,15 +20,21 @@ async def lifespan(app: FastAPI):
     await db.init_db()
     await get_job_store().init()
     logger.info("Database initialized")
+    await platform_setup.startup()
+    core_ai.init()
+    await alerts_routes.init()
     yield
+    await platform_setup.shutdown()
     logger.info("Shutting down...")
 
 
 app = FastAPI(title="TechPark Hunter API", version="1.0.0", lifespan=lifespan)
 
+platform_setup.install(app)  # auth middleware CORS'tan önce eklenmeli (CORS dışta kalır)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=[o.strip() for o in settings.ALLOWED_ORIGINS.split(",") if o.strip()],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -36,6 +45,8 @@ app.include_router(scraping.router, prefix="/api/scrape", tags=["scraping"])
 app.include_router(ai.router, prefix="/api/ai", tags=["ai"])
 app.include_router(jobs.router, prefix="/api/jobs", tags=["jobs"])
 app.include_router(jobs.ats_router, prefix="/api/ats", tags=["ats"])
+app.include_router(alerts_routes.router, prefix="/api/alerts", tags=["alerts"])
+core_ai.include(app)
 
 
 @app.get("/")

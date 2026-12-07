@@ -13,14 +13,8 @@ erişir.
 
 import argparse
 import asyncio
-import shutil
-from pathlib import Path
 
-from playwright.async_api import async_playwright
-
-from app.config import settings
-
-PROFILE_DIR = Path(settings.DATA_DIR) / "browser_profile"
+from app.automation.browser import browser_session, profile_dir
 
 SITES = {
     # site: (giriş sayfası, girişli olunca açılan sayfa, girişli olduğunu gösteren işaret)
@@ -32,20 +26,9 @@ SITES = {
 }
 
 
-def _channel() -> str | None:
-    # Sistemde Google Chrome varsa onu kullan (siteler paketli Chromium'a göre
-    # daha az şüphelenir); yoksa Playwright'ın Chromium'u.
-    return "chrome" if shutil.which("google-chrome") or shutil.which("google-chrome-stable") else None
-
-
 async def login(site: str) -> None:
     login_url, _, _ = SITES[site]
-    PROFILE_DIR.mkdir(parents=True, exist_ok=True)
-    async with async_playwright() as pw:
-        ctx = await pw.chromium.launch_persistent_context(
-            str(PROFILE_DIR), headless=False, channel=_channel(), locale="tr-TR",
-            viewport={"width": 1280, "height": 900},
-        )
+    async with browser_session(headless=False, lock_timeout=5) as ctx:
         page = ctx.pages[0] if ctx.pages else await ctx.new_page()
         await page.goto(login_url)
         print(f"🔐 {site}: açılan pencerede giriş yap. Bitince pencereyi kapat.")
@@ -56,26 +39,22 @@ async def login(site: str) -> None:
 
 
 async def check() -> None:
-    if not PROFILE_DIR.exists():
+    if not profile_dir().exists():
         print("Profil yok. Önce: uv run python -m scripts.browser_login linkedin")
         return
-    async with async_playwright() as pw:
-        ctx = await pw.chromium.launch_persistent_context(str(PROFILE_DIR), headless=True,
-                                                          channel=_channel())
+    async with browser_session(headless=True, lock_timeout=5) as ctx:
         page = await ctx.new_page()
         for site, (_, home, marker) in SITES.items():
             try:
                 await page.goto(home, wait_until="domcontentloaded", timeout=20000)
-                url = page.url
                 if marker:
-                    status = "girişli ✓" if marker in url else "giriş yok ✗"
+                    status = "girişli ✓" if marker in page.url else "giriş yok ✗"
                 else:
                     cookies = await ctx.cookies(home)
                     status = f"{len(cookies)} çerez (elle kontrol et)"
             except Exception as exc:
                 status = f"hata: {exc.__class__.__name__}"
             print(f"{site:12s} {status}")
-        await ctx.close()
 
 
 def main() -> None:

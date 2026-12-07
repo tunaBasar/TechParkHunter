@@ -13,6 +13,7 @@ site:
   slug: "antalya_osb_teknopark"
   base_url: "https://www.antalyaosbteknopark.com"
   company_list_url: "https://www.antalyaosbteknopark.com/tr/firmalar"
+  city: "Antalya"
 
 navigation:
   type: "infinite_scroll"

@@ -1,0 +1,36 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://budotek.com.tr/girisimci-firmalarimiz/
+# WPBakery, tek sayfa. İstanbul: yalnızca uzaktan ilanlar için.
+
+site:
+  name: "Dudullu OSB Boğaziçi Üniversitesi Teknopark (BÜDOTEK)"
+  slug: "budotek_istanbul"
+  base_url: "https://budotek.com.tr"
+  company_list_url: "https://budotek.com.tr/girisimci-firmalarimiz/"
+  city: "İstanbul"
+  remote_only: true
+
+navigation:
+  type: "pagination"
+  next_button: null
+  max_pages: 1
+
+selectors:
+  company_container: "div.vc_row:has(h5.vc_custom_heading)"
+  fields:
+    name:
+      selector: "h5.vc_custom_heading"
+      type: "text"
+    description:
+      selector: "div.wpb_text_column p"
+      type: "text"
+    website:
+      selector: "a[href^='http']"
+      type: "attribute"
+      attribute: "href"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]

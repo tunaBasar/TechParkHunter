@@ -9,6 +9,8 @@ class SiteInfo(BaseModel):
     slug: str
     base_url: str
     company_list_url: str
+    city: Optional[str] = None
+    remote_only: bool = False
 
 
 class NavigationType(str, Enum):
@@ -46,8 +48,20 @@ class FilterConfig(BaseModel):
     sector_keywords: dict[str, list[str]]
 
 
+class ApiConfig(BaseModel):
+    """Liste, tarayıcı yerine herkese açık bir JSON uç noktasından okunur (tek GET).
+
+    `fields` değerleri `a.b.c` yollarıdır ve `items_path` ile bulunan her kayda uygulanır."""
+
+    url: str
+    items_path: str
+    fields: dict[str, str]
+    origin: Optional[str] = None
+
+
 class SiteConfig(BaseModel):
     site: SiteInfo
-    navigation: NavigationConfig
-    selectors: SelectorsConfig
+    navigation: Optional[NavigationConfig] = None
+    selectors: Optional[SelectorsConfig] = None
+    api: Optional[ApiConfig] = None
     filters: Optional[FilterConfig] = None

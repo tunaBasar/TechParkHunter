@@ -10,6 +10,7 @@ site:
   slug: "bursa_teknopark"
   base_url: "https://bursateknopark.com"
   company_list_url: "https://bursateknopark.com/firmalar/"
+  city: "Bursa"
 
 navigation:
   type: "pagination"

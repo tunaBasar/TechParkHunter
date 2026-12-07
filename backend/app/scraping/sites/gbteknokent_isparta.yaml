@@ -11,6 +11,7 @@ site:
   slug: "gbteknokent_isparta"
   base_url: "https://gbteknokent.com"
   company_list_url: "https://gbteknokent.com/firmalar/"
+  city: "Isparta"
 
 navigation:
   type: "pagination"

@@ -1,0 +1,28 @@
+# Son güncelleme: 2026-12-07
+# Kaynak URL: https://www.ankarateknokent.com/firmalar
+# Sunucu tarafında render, tek sayfada ~240 firma kartı. Kartın kendisi detay sayfasına bağlanır.
+
+site:
+  name: "Ankara Üniversitesi Teknokent"
+  slug: "ankara_universitesi_teknokent"
+  base_url: "https://www.ankarateknokent.com"
+  company_list_url: "https://www.ankarateknokent.com/firmalar"
+  city: "Ankara"
+
+navigation:
+  type: "pagination"
+  next_button: null
+  max_pages: 1
+
+selectors:
+  company_container: "a.company-card"
+  fields:
+    name:
+      selector: "div.company-head h3"
+      type: "text"
+
+filters:
+  sector_keywords:
+    yazilim: ["yazılım", "software", "bilişim", "IT"]
+    finans: ["finans", "finance", "fintech", "bankacılık"]
+    savunma: ["savunma", "defence", "defense", "havacılık"]
