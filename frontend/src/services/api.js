@@ -5,7 +5,19 @@ async function request(endpoint, options = {}) {
     headers: { 'Content-Type': 'application/json', ...options.headers },
     ...options,
   });
-  if (!res.ok) throw new Error(`API Error: ${res.status}`);
+  if (!res.ok) {
+    // FastAPI hata mesajını (detail) kullanıcıya göster; yoksa durum kodu.
+    let detail = null;
+    try {
+      const data = await res.json();
+      detail = typeof data.detail === 'string' ? data.detail : null;
+    } catch {
+      // gövde JSON değil
+    }
+    const error = new Error(detail || `API Error: ${res.status}`);
+    error.status = res.status;
+    throw error;
+  }
   return res.json();
 }
 
@@ -26,6 +38,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ company_id: companyId }),
     }),
+  getEmailPreview: (companyId) => request(`/ai/email-preview/${companyId}`),
   sendEmail: (companyId, subject, body) =>
     request('/ai/send-email', {
       method: 'POST',

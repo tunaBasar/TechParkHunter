@@ -20,3 +20,15 @@ dist/
 # IDE
 .vscode/
 .idea/
+
+# Elle alınmış yedekler ve veri yedekleri
+*.bak_*
+*.json.tmp
+backend/data/backups/
+
+# Gönderim geçmişi: alıcı adresleri ve mail gövdeleri (repo herkese açık)
+backend/data/outbox/
+
+# Kişisel bilgi (ev adresi, ikinci e-posta vb.) içeren notlar/promptlar
+yeni_sohbet_promptu.md
+ime_cv_optimizasyon_promptu.md

@@ -14,6 +14,7 @@ from aiosmtplib.errors import (
     SMTPTimeoutError,
 )
 from email.message import EmailMessage
+from email.utils import formataddr
 
 from app.config import Settings
 from app.utils.logger import get_logger
@@ -37,7 +38,15 @@ class EmailService:
     def is_configured(self) -> bool:
         return bool(self.settings.GMAIL_ADDRESS and self.settings.GMAIL_APP_PASSWORD)
 
-    async def send_email(self, to: str, subject: str, body: str) -> None:
+    async def send_email(
+        self,
+        to: str,
+        subject: str,
+        body: str,
+        attachments: list[tuple[bytes, str]] | None = None,
+        from_name: str | None = None,
+    ) -> None:
+        """`attachments`: [(pdf_bytes, dosya_adı), ...] (application/pdf)."""
         if not self.is_configured:
             raise EmailServiceError(
                 "Gmail gönderimi yapılandırılmamış. .env dosyasında "
@@ -45,10 +54,18 @@ class EmailService:
             )
 
         message = EmailMessage()
-        message["From"] = self.settings.GMAIL_ADDRESS
+        message["From"] = (
+            formataddr((from_name, self.settings.GMAIL_ADDRESS))
+            if from_name
+            else self.settings.GMAIL_ADDRESS
+        )
         message["To"] = to
         message["Subject"] = subject
         message.set_content(body)
+        for content, filename in attachments or []:
+            message.add_attachment(
+                content, maintype="application", subtype="pdf", filename=filename
+            )
 
         try:
             await aiosmtplib.send(

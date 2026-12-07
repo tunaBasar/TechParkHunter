@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from app.scraping.config_models import NavigationType, SiteConfig
 from app.scraping.parser import extract_fields, parse_company, slugify, tag_sectors
 from app.scraping.relevance import is_relevant_company
+from app.storage.merge import dedupe_companies
 from app.storage.models import Company, ScrapedData
 from app.utils.logger import get_logger
 
@@ -115,6 +116,9 @@ class ScrapingEngine:
                 # Bazı kartlarda (örn. henüz yayında olmayan bir firma sayfası)
                 # isim hiç çekilemez; bu tür kayıtları DB'ye kaydetmeden ele.
                 companies = [c for c in companies if c.name and c.name.strip()]
+                # Aynı şirket listede iki kez geçerse adından aynı id üretilir;
+                # tek kayda indir (aksi halde JSON'da kopyalar birikiyor).
+                companies = dedupe_companies(companies)
             except Exception as exc:
                 logger.error(f"Scraping error for {config.site.slug}: {exc}")
                 errors.append({"page": "unknown", "error": str(exc)})

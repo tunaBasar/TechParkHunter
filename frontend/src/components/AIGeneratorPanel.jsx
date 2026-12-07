@@ -48,7 +48,7 @@ function simpleMarkdownToHtml(markdown) {
   return html.join('\n');
 }
 
-function AIGeneratorPanel({ companyId, companyName, contactEmail }) {
+function AIGeneratorPanel({ companyId, companyName, contactEmail, onEmailSent }) {
   const { showToast } = useToast();
   const [brief, setBrief] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -56,6 +56,8 @@ function AIGeneratorPanel({ companyId, companyName, contactEmail }) {
   const [copied, setCopied] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const [loadingPreview, setLoadingPreview] = useState(false);
 
   const handleGenerate = async () => {
     setLoading(true);
@@ -81,11 +83,25 @@ function AIGeneratorPanel({ companyId, companyName, contactEmail }) {
     setTimeout(() => setCopied(false), 2000);
   };
 
+  // Önce gönderilecek maili göster; gönderim geri alınamaz.
+  const handleOpenPreview = async () => {
+    setLoadingPreview(true);
+    try {
+      setPreview(await api.getEmailPreview(companyId));
+    } catch (err) {
+      showToast(err.message || 'Mail önizlemesi alınamadı.', 'error');
+    } finally {
+      setLoadingPreview(false);
+    }
+  };
+
   const handleSendEmail = async () => {
     setSendingEmail(true);
     try {
       const result = await api.sendEmail(companyId);
       showToast(`Mail gönderildi: ${result.sent_to}`, 'success');
+      setPreview(null);
+      onEmailSent?.(result);
     } catch (err) {
       showToast(err.message || 'Mail gönderilemedi.', 'error');
     } finally {
@@ -140,11 +156,11 @@ function AIGeneratorPanel({ companyId, companyName, contactEmail }) {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!contactEmail || sendingEmail}
+              disabled={!contactEmail || sendingEmail || loadingPreview}
               title={!contactEmail ? 'Bu şirket için kayıtlı bir e-posta adresi yok' : undefined}
-              onClick={handleSendEmail}
+              onClick={handleOpenPreview}
             >
-              {sendingEmail ? 'Gönderiliyor...' : '📧 Mail Gönder'}
+              {loadingPreview ? 'Hazırlanıyor...' : '📧 Mail Gönder'}
             </button>
           </div>
 
@@ -165,6 +181,49 @@ function AIGeneratorPanel({ companyId, companyName, contactEmail }) {
             className="ai-markdown-output"
             dangerouslySetInnerHTML={{ __html: simpleMarkdownToHtml(brief) }}
           />
+        </div>
+      )}
+
+      {preview && (
+        <div className="confirm-dialog-overlay" onClick={() => !sendingEmail && setPreview(null)}>
+          <div className="card email-preview-dialog" onClick={(e) => e.stopPropagation()}>
+            <h4>Gönderilecek mail</h4>
+            <div className="email-preview-meta">
+              <div><strong>Kime:</strong> {preview.to}</div>
+              <div><strong>Konu:</strong> {preview.subject}</div>
+              <div>
+                <strong>Ek:</strong>{' '}
+                {preview.cv_found ? preview.attachment : 'CV dosyası bulunamadı (CV_PATH)'}
+              </div>
+            </div>
+            {preview.blocked_reason && (
+              <div className="email-preview-warning">{preview.blocked_reason}</div>
+            )}
+            {preview.warnings?.length > 0 && (
+              <div className="email-preview-warning">
+                Adresi kontrol et: {preview.warnings.join('; ')}
+              </div>
+            )}
+            <pre className="email-preview-body">{preview.body}</pre>
+            <div className="confirm-dialog-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={sendingEmail}
+                onClick={() => setPreview(null)}
+              >
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={sendingEmail || Boolean(preview.blocked_reason) || !preview.cv_found}
+                onClick={handleSendEmail}
+              >
+                {sendingEmail ? 'Gönderiliyor...' : 'Gönder'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

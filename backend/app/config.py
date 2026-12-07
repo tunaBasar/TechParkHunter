@@ -14,6 +14,12 @@ class Settings(BaseSettings):
     GMAIL_ADDRESS: str = ""
     GMAIL_APP_PASSWORD: str = ""
 
+    # Başvuru maillerine eklenen CV (arayüz ve scripts/send_batch aynı dosyayı
+    # kullanır). Dosya yoksa arayüzden mail gönderilmez; çünkü v2 şablonu
+    # "CV'm ekte" diyor.
+    CV_PATH: str = "~/Desktop/job/CV.pdf"
+    CV_ATTACHMENT_NAME: str = "Tunahan_Basar_CV.pdf"
+
     class Config:
         env_file = ".env"
 

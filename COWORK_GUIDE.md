@@ -64,12 +64,16 @@ Bu endpoint `website` alanı boşsa hemen pes eder. Bu durumda (adım 4'e bak) *
 ### E-posta Gönderme
 
 **`POST /api/ai/send-email`** — Body: `{"company_id": "...", "subject": "...", "body": "..."}`
-Gmail SMTP (App Password ile) üzerinden `company.contact_email`'e mail gönderir.
+Gmail SMTP (App Password ile) üzerinden `company.contact_email`'e mail gönderir. **CV her zaman eklenir** (`.env` → `CV_PATH`, varsayılan `~/Desktop/job/CV.pdf`); dosya yoksa 400 döner.
 
-- `subject`/`body` **verilmezse** → sabit bir şablon kullanılır (`ai/brief_template.py:build_email_subject_and_body`)
+- `subject`/`body` **verilmezse** → CV ile birebir uyumlu v2 şablonu kullanılır (`ai/email_template_v2.py:build_email`, `scripts/send_batch` ile aynı metin)
 - `subject`/`body` **ikisi birden verilirse** → tam olarak o metni gönderir. **Cowork'ün ürettiği kişiye özel e-posta metnini göndermek için bu şekilde kullanılmalı.**
 - Sadece biri verilirse 400 hatası döner (ikisi birlikte gerekir).
+- Şirket `not_applied` değilse, adrese daha önce yazılmışsa (`data/outbox/outbox_*.json`), adres `bounced.txt` ya da `hold.txt` içindeyse **409** döner. Bilerek tekrar yazmak için `"force": true` gönderilmeli (önce kullanıcıya sor).
+- Başarılı gönderimde şirket otomatik olarak `applied` yapılır, nota tarih eklenir ve gönderim `data/outbox/outbox_ui_sent.json`'a kaydedilir. Ayrıca PATCH yapmaya gerek yok.
 - Yanıt `used_custom_content: true|false` ile hangi yolun kullanıldığını belirtir.
+
+**`GET /api/ai/email-preview/{company_id}`** — Göndermeden önce v2 şablonunun konu/gövdesini, alıcıyı, CV ekinin bulunup bulunmadığını ve varsa engel nedenini (`blocked_reason`) döner.
 
 Önerilen akış: Cowork brief'i okuyup kendi e-posta taslağını yazsın, sana göstersin, onaylarsan bu endpoint'e kendi ürettiği `subject`/`body`'yi göndersin.
 
@@ -103,7 +107,8 @@ Elimde TechPark Hunter adında yerel bir proje var (~/Desktop/projects/techparkh
 Backend http://localhost:8000 adresinde çalışıyor. API kılavuzu için
 ~/Desktop/projects/techparkhunter/COWORK_GUIDE.md dosyasını oku.
 
-CV'im: ~/Desktop/projects/my-portfolio/cv.txt
+CV'im: ~/Desktop/job/CV.pdf (İngilizcesi: ~/Desktop/job/CV_EN.pdf). CV'de olmayan
+hiçbir deneyim, beceri ya da iddiayı e-postaya ekleme.
 
 Yapmanı istediğim:
 
@@ -123,8 +128,9 @@ Yapmanı istediğim:
 
 4. Onaylarsam POST /api/ai/send-email ile {"company_id": "...", "subject": "...",
    "body": "..."} göndererek TAM OLARAK yazdığın taslağı gönder (subject/body
-   boş bırakılırsa sabit bir şablon gider, o yüzden mutlaka ikisini de doldur).
-   Sonra PATCH /api/companies/{id} ile application_status: "applied" olarak işaretle.
+   boş bırakılırsa v2 şablonu gider). CV otomatik eklenir ve şirket otomatik
+   olarak "applied" işaretlenir. 409 dönerse bu adrese daha önce yazılmıştır,
+   gönderme ve bana bildir.
 
 5. Sonunda hangi şirkete, hangi e-postaya, ne zaman başvuru yaptığını
    özetleyen bir liste ver.

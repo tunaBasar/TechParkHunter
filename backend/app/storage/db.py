@@ -4,6 +4,7 @@ from typing import Optional
 
 import aiosqlite
 
+from app.storage.merge import dedupe_companies
 from app.storage.models import CompanyFilter, ScrapedData
 
 CREATE_TABLE_SQL = """
@@ -26,6 +27,34 @@ CREATE TABLE IF NOT EXISTS companies (
 );
 """
 
+# Yeniden scrape'te kullanıcı alanlarını (başvuru durumu, notlar) asla ezme;
+# betiklerle bulunmuş web sitesi / e-posta da korunur. Scrape sadece kaynak
+# bilgisini günceller, boş gelen alanlar eski değeri silmez.
+# Kurallar app/storage/merge.py ile aynıdır (JSON tarafı oradan birleşir).
+UPSERT_COMPANY_SQL = """
+INSERT INTO companies (
+    id, name, source, source_name, sector, sector_tags,
+    description, website, contact_email, detail_url,
+    application_status, notes, scraped_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+ON CONFLICT(id) DO UPDATE SET
+    name = excluded.name,
+    source = excluded.source,
+    source_name = COALESCE(NULLIF(excluded.source_name, ''), companies.source_name),
+    sector = COALESCE(NULLIF(excluded.sector, ''), companies.sector),
+    sector_tags = CASE
+        WHEN excluded.sector_tags IS NULL OR excluded.sector_tags = '[]'
+        THEN companies.sector_tags ELSE excluded.sector_tags END,
+    description = COALESCE(NULLIF(excluded.description, ''), companies.description),
+    website = CASE
+        WHEN companies.website IS NULL OR TRIM(companies.website) IN ('', '#')
+        THEN excluded.website ELSE companies.website END,
+    contact_email = COALESCE(NULLIF(TRIM(companies.contact_email), ''), excluded.contact_email),
+    detail_url = COALESCE(NULLIF(excluded.detail_url, ''), companies.detail_url),
+    scraped_at = excluded.scraped_at,
+    updated_at = CURRENT_TIMESTAMP
+"""
+
 CREATE_INDEXES_SQL = [
     "CREATE INDEX IF NOT EXISTS idx_source ON companies(source);",
     "CREATE INDEX IF NOT EXISTS idx_sector ON companies(sector);",
@@ -46,16 +75,12 @@ class DatabaseManager:
             await db.commit()
 
     async def upsert_companies(self, data: ScrapedData):
+        """Scrape sonucunu yazar. Yeni şirketleri ekler; var olanlarda sadece
+        kaynak bilgisini günceller (bkz. UPSERT_COMPANY_SQL)."""
         async with aiosqlite.connect(self.db_path) as db:
-            for company in data.companies:
+            for company in dedupe_companies(data.companies):
                 await db.execute(
-                    """
-                    INSERT OR REPLACE INTO companies (
-                        id, name, source, source_name, sector, sector_tags,
-                        description, website, contact_email, detail_url,
-                        application_status, notes, scraped_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-                    """,
+                    UPSERT_COMPANY_SQL,
                     (
                         company.id,
                         company.name,

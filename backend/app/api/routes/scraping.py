@@ -61,8 +61,11 @@ async def _run_scraping_job(job_id: str, config: SiteConfig):
         data, result = await engine.scrape_site(config, on_progress=on_progress)
 
         if data.companies:
-            json_store.save_scraped_data(data)
+            # Önce DB (başvuru durumu/notlar korunur), sonra JSON birleştirmesi.
+            # Eskiden save_scraped_data dosyayı sıfırdan yazıyor ve INSERT OR
+            # REPLACE tüm takip bilgisini siliyordu.
             await db.upsert_companies(data)
+            json_store.merge_scraped_data(data)
 
         job_status = "failed" if result.status == "failed" else "completed"
 

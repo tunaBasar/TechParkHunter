@@ -285,6 +285,16 @@ function CompanyDetail() {
         companyId={id}
         companyName={company.name}
         contactEmail={company.contact_email}
+        onEmailSent={(result) => {
+          // Gönderim sonrası backend durumu "applied" yaptı; ekranı eşitle.
+          setStatus(result.application_status);
+          setNotes(result.notes ?? '');
+          setCompany((prev) => ({
+            ...prev,
+            application_status: result.application_status,
+            notes: result.notes ?? prev.notes,
+          }));
+        }}
       />
 
       <ConfirmDialog

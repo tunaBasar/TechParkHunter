@@ -1270,6 +1270,51 @@ tr.has-note {
   justify-content: center;
 }
 
+/* Mail göndermeden önce gösterilen önizleme penceresi */
+.email-preview-dialog {
+  max-width: 680px;
+  width: 92%;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  animation: confirm-dialog-in 0.18s ease-out;
+}
+
+.email-preview-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.email-preview-warning {
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-md);
+  padding: 0.6rem 0.9rem;
+  font-size: 0.85rem;
+  color: var(--warning);
+}
+
+.email-preview-body {
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 0.9rem 1rem;
+  font-family: inherit;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-y: auto;
+  margin: 0;
+}
+
+.email-preview-dialog .confirm-dialog-actions {
+  justify-content: flex-end;
+}
+
 /* ==========================================================================
    Note Tooltip
    ========================================================================== */
