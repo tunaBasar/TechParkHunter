@@ -20,6 +20,12 @@ RUN uv sync --frozen --no-dev --no-install-project
 RUN uv run playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/*
 
+# Claude Code CLI (abonelik modu: CLAUDE_CODE_OAUTH_TOKEN, `claude setup-token` çıktısı).
+# Resmi yerel kurucu, ARM64 destekler; /root/.local/bin altına kurar.
+RUN curl -fsSL https://claude.ai/install.sh | bash \
+    && /root/.local/bin/claude --version
+ENV PATH="/root/.local/bin:${PATH}"
+
 COPY backend/app ./app
 COPY backend/scripts ./scripts
 COPY deploy/entrypoint.sh /entrypoint.sh
