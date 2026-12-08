@@ -17,7 +17,8 @@ export const ACCOUNT: [Href, string, IconName, string][] = [
 export const FRIENDS: [Href, string, IconName, string] = ['/arkadaslar' as Href, 'Arkadaşlar', 'people-outline', 'Davetler ve kullanıcılar'];
 const SYSTEM: [Href, string, IconName, string][] = [
   ['/saglayicilar', 'Sağlayıcılar', 'hardware-chip-outline', 'Yapay zeka anahtarları ve görev ataması'],
-  ['/kaynaklar', 'Kaynaklar ve alarmlar', 'radio-outline', 'İlan siteleri, girişler, iş alarmları'],
+  ['/platformlar' as Href, 'Platformlar', 'link-outline', 'Site girişleri ve oturum durumu'],
+  ['/kaynaklar', 'Kaynaklar ve alarmlar', 'radio-outline', 'İlan siteleri ve iş alarmları'],
   ['/firmalar', 'Teknokent firmaları', 'business-outline', 'Firma arama ve detay'],
   ['/claude', 'Claude bağlayıcısı', 'extension-puzzle-outline', 'Claude’dan erişim (MCP)'],
   ['/ayarlar', 'Ayarlar', 'settings-outline', 'Eşikler, saatler, limitler, yedek, çıkış'],

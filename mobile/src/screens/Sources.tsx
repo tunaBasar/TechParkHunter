@@ -1,22 +1,14 @@
-import { Platform, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { View } from 'react-native';
+import { useRouter, type Href } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
 import type { Alert, Source } from '@/api/schemas';
 import { fmtDateTime } from '@/lib/format';
 import { useAction, useRefresh } from '@/lib/hooks';
 import { space } from '@/theme';
-import { Button, Card, Empty, ErrorBox, Loading, Pill, Row, Screen, SectionTitle, Toggle, Txt } from '@/ui';
+import { Button, Card, Empty, ErrorBox, ListRow, Loading, Pill, Row, Screen, SectionTitle, Toggle, Txt } from '@/ui';
 
-// Kaynak türü/kimliği -> canlı giriş sitesi (POST /api/live/login).
-const LOGIN_SITE: Record<string, string> = { linkedin: 'linkedin', indeed: 'indeed', kariyernet: 'kariyernet', kariyer: 'kariyernet', youthall: 'youthall' };
-export const loginSiteOf = (s: Pick<Source, 'id' | 'type'>) => LOGIN_SITE[s.type] ?? LOGIN_SITE[s.id] ?? null;
-
-/** Telefonda birincil giriş uygulama içi WebView; web/masaüstünde yalnızca uzak tarayıcı. */
-export const inAppLogin = Platform.OS !== 'web';
-
-export function SourceRow({ s, onToggle, onLogin, onWebLogin, loginBusy }: { s: Source; onToggle: (v: boolean) => void; onLogin?: () => void; onWebLogin?: () => void; loginBusy?: boolean }) {
-  const site = loginSiteOf(s);
+export function SourceRow({ s, onToggle }: { s: Source; onToggle: (v: boolean) => void }) {
   const lastRun = s.last_run as { at?: string; status?: string; found?: number } | null | undefined;
   return (
     <View style={{ paddingVertical: space.md, gap: space.sm }}>
@@ -24,22 +16,12 @@ export function SourceRow({ s, onToggle, onLogin, onWebLogin, loginBusy }: { s: 
         <View style={{ flex: 1 }}>
           <Txt weight="600">{s.name || s.id}</Txt>
           <Txt variant="tiny" muted>
-            {s.needs_browser ? (s.session === 'logged_in' ? 'Oturum açık' : 'Oturum yok, sunucuda giriş gerekli') : 'Girişsiz kaynak'}
+            {s.needs_browser ? (s.session === 'logged_in' ? 'Oturum açık' : "Giriş gerekli, Platformlar'dan bağlan") : 'Girişsiz kaynak'}
             {lastRun?.at ? ` · son: ${fmtDateTime(lastRun.at)}` : ''}
           </Txt>
         </View>
         <Toggle value={s.enabled} onChange={onToggle} label={`${s.name} kaynağı`} />
       </Row>
-      {site && onLogin ? (
-        inAppLogin && onWebLogin ? (
-          <Row>
-            <Button small kind="primary" title="Giriş yap" icon="log-in-outline" onPress={onWebLogin} accessibilityLabel={`${s.name} için uygulama içinde giriş yap`} />
-            <Button small title="Uzak tarayıcıda giriş" icon="desktop-outline" busy={loginBusy} onPress={onLogin} accessibilityLabel={`${s.name} için sunucu tarayıcısında giriş yap`} />
-          </Row>
-        ) : (
-          <Button small title="Uzak tarayıcıda giriş" icon="log-in-outline" busy={loginBusy} onPress={onLogin} style={{ alignSelf: 'flex-start' }} accessibilityLabel={`${s.name} için sunucu tarayıcısında giriş yap`} />
-        )
-      ) : null}
     </View>
   );
 }
@@ -57,9 +39,6 @@ export default function Sources() {
       void qc.invalidateQueries({ queryKey: ['sources'] });
     },
   });
-  const login = useAction((site: string) => api.live.login(site), {
-    onSuccess: (r) => router.push({ pathname: '/canli/[id]', params: { id: r.session_id } }),
-  });
   const decide = useAction(({ a, ok }: { a: Alert; ok: boolean }) => api.alerts.decide(a.id, ok), {
     invalidate: [['alerts']],
   });
@@ -70,6 +49,9 @@ export default function Sources() {
 
   return (
     <Screen refresh={refresh} keyboard={false}>
+      <Card style={{ paddingVertical: 0 }}>
+        <ListRow icon="link-outline" title="Platformlar" subtitle="Site girişleri ve oturum durumu" chevron onPress={() => router.push('/platformlar' as Href)} />
+      </Card>
       {src.isLoading ? (
         <Loading rows={3} />
       ) : src.isError ? (
@@ -81,15 +63,6 @@ export default function Sources() {
               key={s.id}
               s={s}
               onToggle={(enabled) => toggle.mutate({ id: s.id, enabled })}
-              loginBusy={login.isPending && login.variables === loginSiteOf(s)}
-              onLogin={() => {
-                const site = loginSiteOf(s);
-                if (site) login.mutate(site);
-              }}
-              onWebLogin={() => {
-                const site = loginSiteOf(s);
-                if (site) router.push({ pathname: '/web-giris/[site]', params: { site } });
-              }}
             />
           ))}
         </Card>

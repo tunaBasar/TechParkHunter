@@ -276,15 +276,50 @@ export const LiveSite = z
     label: str(),
     login_url: z.string().url(),
     cookie_urls: z.array(z.string().url()).nullish().transform((v) => v ?? []),
+    // Faz B1: eski sunucuda yoksa varsayılanlar (sunucuya erişilebilir, telefonda toplama yok).
+    server_reachable: z.boolean().nullish().transform((v) => v ?? true),
+    phone_collect: z.boolean().nullish().transform((v) => v ?? false),
+    check: z.enum(['server', 'phone', 'none']).nullish().transform((v) => v ?? 'server'),
   })
   .loose();
 export const LiveSites = z.array(LiveSite);
 export type LiveSite = z.infer<typeof LiveSite>;
 /** POST /api/live/cookies yanıtı. logged_in: true doğrulandı, false değil, null bilinmiyor. */
 export const CookieImport = z
-  .object({ ok: z.boolean(), site: str(), added: z.number().nullish().transform((v) => v ?? 0), logged_in: z.boolean().nullable().optional().transform((v) => v ?? null) })
+  .object({ ok: z.boolean(), site: str(), added: z.number().nullish().transform((v) => v ?? 0), logged_in: z.boolean().nullable().optional().transform((v) => v ?? null), reason: z.string().nullish() })
   .loose();
 export type CookieImport = z.infer<typeof CookieImport>;
+/** Sunucu oturum kontrolü nedeni. */
+export const CheckReason = z.enum(['verified', 'not_logged_in', 'blocked', 'no_check', 'error']);
+export type CheckReason = z.infer<typeof CheckReason>;
+/** GET /api/live/sites/status: tarayıcı açmaz, son kontrol sonucunu verir. */
+export const SiteStatus = z.object({
+  site: z.string().min(1),
+  cookies_present: z.boolean(),
+  last_check: z.object({ at: z.string(), logged_in: z.boolean().nullable(), reason: CheckReason }).nullable(),
+});
+export type SiteStatus = z.infer<typeof SiteStatus>;
+export const SiteStatuses = z.array(SiteStatus);
+/** POST /api/live/sites/{site}/check */
+export const SiteCheck = z.object({ site: z.string(), logged_in: z.boolean().nullable(), reason: CheckReason });
+export type SiteCheck = z.infer<typeof SiteCheck>;
+/** GET /api/jobs/phone-sources */
+export const PhoneSource = z.object({ site: z.string().min(1), urls: z.array(z.string().url()), max_per_url: z.number().int().positive() });
+export type PhoneSource = z.infer<typeof PhoneSource>;
+export const PhoneSources = z.array(PhoneSource);
+/** POST /api/jobs/ingest gövdesindeki ilan. */
+export const IngestJob = z.object({
+  external_id: z.string().min(1),
+  title: z.string().min(1),
+  company: z.string(),
+  location: z.string().optional(),
+  url: z.string().url(),
+  description: z.string().optional(),
+  posted_at: z.string().optional(),
+});
+export type IngestJob = z.infer<typeof IngestJob>;
+export const IngestResult = z.object({ received: z.number(), created: z.number(), updated: z.number(), skipped: z.number() });
+export type IngestResult = z.infer<typeof IngestResult>;
 
 // --- Claude bağlayıcısı (MCP) -----------------------------------------------------
 export const McpInfo = z.object({ url: z.string(), configured: bool(), https: bool(), tools: strList() });

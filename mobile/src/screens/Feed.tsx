@@ -2,6 +2,7 @@ import { memo, useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { FlatList, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
+import { usePhoneCollect } from '@/features/phonecollect/PhoneCollect';
 import { api } from '@/api';
 import type { Job } from '@/api/schemas';
 import { useAction, useRefresh } from '@/lib/hooks';
@@ -100,7 +101,12 @@ export default function Feed() {
   const providers = useQuery({ queryKey: ['providers'], queryFn: api.ai.providers });
   const refresh = useRefresh(jobs.refetch);
 
-  const collect = useAction(() => api.jobs.collect(), {
+  const phone = usePhoneCollect();
+  const collect = useAction(() => {
+    // Telefon toplayıcısı (Indeed) arka planda; sunucu toplaması beklenir.
+    void phone.run(true);
+    return api.jobs.collect();
+  }, {
     ok: (r) => `Toplama tamamlandı${r.new != null ? `: ${r.new} yeni ilan` : ''}.`,
     invalidate: [['jobs']],
   });
@@ -121,7 +127,7 @@ export default function Feed() {
       headerRight: () => (
         <Row gap={0} style={{ marginRight: space.sm }}>
           <IconButton icon="add-circle-outline" label="İlan ekle" onPress={() => setAdding(true)} />
-          <IconButton icon="cloud-download-outline" label="İlanları şimdi topla" busy={collecting} onPress={() => runCollect(undefined)} />
+          <IconButton icon="cloud-download-outline" label="İlanları şimdi topla" busy={collecting || phone.running} onPress={() => runCollect(undefined)} />
           <NotificationsBell />
         </Row>
       ),

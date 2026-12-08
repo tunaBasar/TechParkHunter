@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { PushBootstrap } from '@/features/push';
+import { PhoneCollectProvider } from '@/features/phonecollect/PhoneCollect';
 import { useWide } from '@/lib/layout';
 import Sidebar from '@/ui/Sidebar';
 import { AuthProvider, useAuth } from '@/lib/auth';
@@ -62,6 +63,7 @@ function RootStack() {
           <Stack.Screen name="hayat-belgesi" options={{ title: 'Hayat Belgesi' }} />
           <Stack.Screen name="profil" options={{ title: 'Arama Profili' }} />
           <Stack.Screen name="saglayicilar" options={{ title: 'Sağlayıcılar' }} />
+          <Stack.Screen name="platformlar" options={{ title: 'Platformlar' }} />
           <Stack.Screen name="kaynaklar" options={{ title: 'Kaynaklar ve alarmlar' }} />
           <Stack.Screen name="firmalar" options={{ title: 'Teknokent firmaları' }} />
           <Stack.Screen name="claude" options={{ title: 'Claude bağlayıcısı' }} />
@@ -89,7 +91,9 @@ export default function RootLayout() {
           <AuthProvider>
             <ToastProvider>
               <PushBootstrap>
-                <RootStack />
+                <PhoneCollectProvider>
+                  <RootStack />
+                </PhoneCollectProvider>
               </PushBootstrap>
             </ToastProvider>
           </AuthProvider>

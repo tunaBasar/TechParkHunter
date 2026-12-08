@@ -117,6 +117,12 @@ export const api = {
     /** Gövde çerez değerleri içerir: loglanmaz, önbelleğe alınmaz (useMutation ile çağırma). */
     cookies: (body: { site: string; cookies: { name: string; value: string; url: string }[]; user_agent?: string }) =>
       send('POST', '/live/cookies', S.CookieImport, body),
+    status: () => get('/live/sites/status', S.SiteStatuses),
+    check: (site: string) => send('POST', `/live/sites/${encodeURIComponent(site)}/check`, S.SiteCheck),
+  },
+  phone: {
+    sources: () => get('/jobs/phone-sources', S.PhoneSources),
+    ingest: (site: string, jobs: S.IngestJob[]) => send('POST', '/jobs/ingest', S.IngestResult, { site, jobs: jobs.slice(0, 200) }),
   },
   mcp: {
     info: () => get('/mcp/info', S.McpInfo),

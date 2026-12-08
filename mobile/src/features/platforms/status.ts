@@ -1,0 +1,55 @@
+/** Platformlar ekranı metinleri. Saf fonksiyonlar (birim testli). */
+import type { CheckReason, LiveSite, SiteStatus } from '@/api/schemas';
+import type { PhoneCheckResult } from '@/features/weblogin/nav';
+
+export type Tone = 'ok' | 'warn' | 'err' | 'info';
+
+export const REASON_TEXT: Record<CheckReason, string> = {
+  verified: 'Bağlı',
+  not_logged_in: 'Oturum açık değil, yeniden bağlan',
+  blocked: 'Site sunucuyu engelliyor',
+  error: 'Kontrol sırasında hata, yeniden dene',
+  no_check: 'Bu site için kontrol yok',
+};
+
+const REASON_TONE: Record<CheckReason, Tone> = { verified: 'ok', not_logged_in: 'warn', blocked: 'err', error: 'warn', no_check: 'info' };
+
+export const PHONE_ONLY_TEXT = 'Telefonda bağlı. İlanlar telefondan alınır, başvuru telefondan yapılır.';
+
+/** Sunucu satırı. Sunucuya erişemeyen sitede (Indeed) çerez gönderilmez, sunucu durumu gösterilmez. */
+export function serverLine(site: Pick<LiveSite, 'server_reachable'> & { check?: LiveSite['check'] }, st: SiteStatus | undefined): { tone: Tone; text: string } | null {
+  if (!site.server_reachable) return null;
+  // Sunucu kontrolü olmayan sitede durum telefonda belirlenir.
+  if (site.check === 'none') return st?.cookies_present ? { tone: 'info', text: 'Çerezler sunucuda, oturum telefonda kontrol edilir' } : { tone: 'info', text: 'Oturum telefonda kontrol edilir' };
+  if (!st || (!st.cookies_present && !st.last_check)) return { tone: 'info', text: 'Sunucuda oturum yok, bağlan' };
+  if (!st.last_check) return { tone: 'info', text: 'Çerezler sunucuda, henüz kontrol edilmedi' };
+  return { tone: REASON_TONE[st.last_check.reason], text: REASON_TEXT[st.last_check.reason] };
+}
+
+export function phoneLine(site: Pick<LiveSite, 'server_reachable'>, r: PhoneCheckResult | 'checking' | 'none' | undefined): { tone: Tone; text: string } {
+  switch (r) {
+    case 'logged_in':
+      return site.server_reachable ? { tone: 'ok', text: 'Telefonda oturum açık' } : { tone: 'ok', text: PHONE_ONLY_TEXT };
+    case 'not_logged_in':
+      return { tone: 'warn', text: 'Telefonda oturum yok, bağlan' };
+    case 'blocked':
+      return { tone: 'warn', text: 'Site doğrulama istiyor, açıp doğrula' };
+    case 'checking':
+      return { tone: 'info', text: 'Telefondaki oturum kontrol ediliyor' };
+    case 'none':
+      return { tone: 'info', text: 'Telefonda kontrol yok' };
+    default:
+      return { tone: 'info', text: 'Telefondaki oturum bilinmiyor' };
+  }
+}
+
+/** Uygulama içi girişten sonra sunucu sonucu (POST /api/live/cookies). */
+export function cookieResultText(loggedIn: boolean | null, reason?: string | null): { tone: Tone; text: string } {
+  if (loggedIn === true) return { tone: 'ok', text: 'Sunucuda da bağlı.' };
+  if (reason && reason in REASON_TEXT) {
+    const r = reason as CheckReason;
+    return { tone: REASON_TONE[r], text: `Sunucu: ${REASON_TEXT[r].toLowerCase()}.` };
+  }
+  if (loggedIn === false) return { tone: 'warn', text: 'Sunucu: oturum açık değil, yeniden bağlan.' };
+  return { tone: 'warn', text: 'Sunucu kontrolü tamamlanamadı. Yeniden dene.' };
+}

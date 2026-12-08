@@ -36,5 +36,5 @@ export function resultText(loggedIn: boolean | null, added: number): { kind: 'ok
   if (loggedIn === true) return { kind: 'ok', text: `Giriş doğrulandı. Sunucu tarayıcısına ${added} çerez aktarıldı.` };
   if (loggedIn === false)
     return { kind: 'warn', text: 'Giriş doğrulanamadı: çerezler aktarıldı ama sunucu oturumu açık görmedi. Sitede girişin tamamlandığından emin olup tekrar dene.' };
-  return { kind: 'info', text: `${added} çerez aktarıldı; sunucu girişi doğrulayamadı. Kaynaklar sayfasından oturum durumunu kontrol et.` };
+  return { kind: 'info', text: `${added} çerez aktarıldı. Sunucu kontrolü tamamlanamadı; Platformlar'da "Yeniden dene"ye bas.` };
 }

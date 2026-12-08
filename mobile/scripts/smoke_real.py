@@ -46,7 +46,7 @@ EMAIL = "smoke@ornek.test"
 NAME = "Smoke Test"
 
 ROUTES = ["/", "/basvurular", "/onay", "/ben", "/basvuran", "/hayat-belgesi", "/profil", "/saglayicilar",
-          "/kaynaklar", "/firmalar", "/claude", "/ayarlar", "/ilan/smokejob1", "/ilan/smokejob2",
+          "/kaynaklar", "/platformlar", "/firmalar", "/claude", "/ayarlar", "/ilan/smokejob1", "/ilan/smokejob2",
           "/canli/yok", "/bildirimler", "/hesap", "/arkadaslar"]
 EMAIL2 = "arkadas@ornek.test"
 PASSWORD2 = "arkadas-parola-456"
@@ -374,6 +374,22 @@ def crawl(br, web, api, token, errors):
     page.get_by_role("button", name="Kaydet").last.click()
     page.wait_for_timeout(1500)
     check(page, "/saglayicilar görev ataması", errors, "saglayicilar_atama")
+
+    current["route"] = "/platformlar etkileşim"
+    page.goto(web + "/platformlar", wait_until="networkidle")
+    page.wait_for_timeout(800)
+    for t in ("LinkedIn", "Indeed", "Kariyer.net"):
+        if not page.get_by_text(t, exact=True).count():
+            errors.append(f"/platformlar: '{t}' satırı yok")
+    if not page.get_by_text("Sunucuda oturum yok, bağlan").count() and not page.get_by_text("Bağlı", exact=True).count():
+        errors.append("/platformlar: sunucu durumu görünmedi")
+    if page.get_by_text("Kaynaklar sayfasından").count():
+        errors.append("/platformlar: eski yanlış yönlendirme metni")
+    check(page, "/platformlar", errors, "platformlar_detay")
+    current["route"] = "/kaynaklar platform bağlantısı"
+    page.goto(web + "/kaynaklar", wait_until="networkidle")
+    page.get_by_text("Platformlar", exact=True).first.click()
+    page.wait_for_url("**/platformlar", timeout=10000)
 
     current["route"] = "/onay etkileşim"
     page.goto(web + "/onay", wait_until="networkidle")

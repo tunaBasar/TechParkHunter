@@ -5,6 +5,7 @@
  * aktarılır. Çerez değerleri loglanmaz, state'e/önbelleğe/diske yazılmaz.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { BackHandler, Platform, View } from 'react-native';
 import { WebView as RNWebView, type WebViewNavigation, type WebViewMessageEvent } from 'react-native-webview';
 import type { AndroidWebViewProps } from 'react-native-webview/lib/WebViewTypes';
@@ -16,12 +17,14 @@ import type { LiveSite } from '@/api/schemas';
 import { Button, Empty, Loading, Notice, Row, Txt } from '@/ui';
 import { space, useTheme } from '@/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { buildCookiePayload, resultText } from './cookies';
+import { buildCookiePayload } from './cookies';
+import { INJECT_NAV, decideNav, loadErrorText, looksLoggedIn, parsePageMsg } from './nav';
+import { PHONE_ONLY_TEXT, cookieResultText } from '@/features/platforms/status';
 import { clearAllCookies, clearSiteCookies, cookiesSupported, readCookies } from './nativeCookies';
 
 // WebViewProps (iOS & Android & Windows kesişimi) TS 6 ile `never`e indirgeniyor; yalnızca
 // Android kullanıldığı için Android prop tipleriyle sarılır.
-type WVRef = { goBack: () => void; reload: () => void };
+type WVRef = { goBack: () => void; reload: () => void; stopLoading: () => void };
 const WebView = RNWebView as unknown as React.ComponentType<AndroidWebViewProps & { ref?: React.Ref<WVRef> }>;
 
 export const GOOGLE_NOTE =
@@ -30,7 +33,7 @@ export const GOOGLE_NOTE =
 type Phase =
   | { k: 'idle' }
   | { k: 'sending' }
-  | { k: 'done'; kind: 'ok' | 'warn' | 'info'; text: string }
+  | { k: 'done'; kind: 'ok' | 'warn' | 'info' | 'err'; text: string }
   | { k: 'busy' }
   | { k: 'error'; text: string };
 
@@ -121,11 +124,17 @@ function RemoteButton({ site }: { site: string }) {
 
 function WebLogin({ s }: { s: LiveSite }) {
   const { c } = useTheme();
+  const qc = useQueryClient();
   const insets = useSafeAreaInsets();
   const web = useRef<WVRef>(null);
   const canBack = useRef(false);
   const ua = useRef<string | null>(null);
   const [phase, setPhase] = useState<Phase>({ k: 'idle' });
+  const [connected, setConnected] = useState(false);
+  const [loadErr, setLoadErr] = useState('');
+  const [blank, setBlank] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  const [webKey, setWebKey] = useState(0);
   const [cleared, setCleared] = useState<'' | 'site' | 'partial' | 'all'>('');
   const [noteOpen, setNoteOpen] = useState(true);
   const urls = s.cookie_urls.length ? s.cookie_urls : [new URL(s.login_url).origin];
@@ -134,14 +143,14 @@ function WebLogin({ s }: { s: LiveSite }) {
   // Donanım geri tuşu önce WebView geçmişinde geri gider.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (canBack.current) {
+      if (!connected && canBack.current) {
         web.current?.goBack();
         return true;
       }
       return false;
     });
     return () => sub.remove();
-  }, []);
+  }, [connected]);
 
   const submit = useCallback(async () => {
     setPhase({ k: 'sending' });
@@ -154,13 +163,31 @@ function WebLogin({ s }: { s: LiveSite }) {
         return;
       }
       const r = await api.live.cookies(payload);
-      setPhase({ k: 'done', ...resultText(r.logged_in, r.added) });
+      const t = cookieResultText(r.logged_in, r.reason);
+      setPhase({ k: 'done', kind: t.tone, text: t.text });
+      void qc.invalidateQueries({ queryKey: ['live-status'] });
     } catch (e) {
       setPhase(errorText(e));
     }
     // urls her render'da aynı içerik; s değişmedikçe yeterli
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s]);
+
+  /** Giriş tamam: sayfa yerine "Bağlandı" ekranı. Sunucuya erişemeyen sitede çerez gönderilmez. */
+  const onConnected = useCallback(() => {
+    if (connected) return;
+    setConnected(true);
+    web.current?.stopLoading();
+    void qc.invalidateQueries({ queryKey: ['phone-check', s.site] });
+    if (s.server_reachable) void submit();
+  }, [connected, qc, s, submit]);
+
+  const reload = () => {
+    setLoadErr('');
+    setBlank(false);
+    // Hata sayfasında reload() eski adrese dönmeyebilir; WebView yeniden kurulur.
+    setWebKey((k) => k + 1);
+  };
 
   const clearSite = async () => {
     const left = await clearSiteCookies(urls).catch(() => -1);
@@ -169,8 +196,45 @@ function WebLogin({ s }: { s: LiveSite }) {
   const clearAll = async () => {
     await clearAllCookies().catch(() => {});
     setCleared('all');
-    web.current?.reload();
+    setConnected(false);
+    reload();
   };
+
+  if (connected) {
+    return (
+      <View style={{ flex: 1, backgroundColor: c.bg, padding: space.lg, paddingBottom: Math.max(insets.bottom, space.lg), gap: space.md, justifyContent: 'center' }}>
+        <RouterStack.Screen options={{ title: `${title} bağlandı` }} />
+        <Empty icon="checkmark-circle-outline" title={`${title} bağlandı`}>
+          {s.server_reachable ? 'Telefonda giriş tamam. Çerezler sunucu tarayıcısına aktarılıyor.' : PHONE_ONLY_TEXT}
+        </Empty>
+        {s.server_reachable ? (
+          phase.k === 'sending' ? (
+            <Loading rows={1} />
+          ) : phase.k === 'done' ? (
+            <Notice kind={phase.kind} action={phase.kind !== 'ok' ? <Button small title="Yeniden dene" icon="refresh" onPress={submit} /> : undefined}>
+              {phase.text}
+            </Notice>
+          ) : phase.k === 'busy' ? (
+            <Notice kind="warn" action={<Button small title="Yeniden dene" icon="refresh" onPress={submit} />}>
+              Sunucu tarayıcısı şu an meşgul. Biraz sonra yeniden dene.
+            </Notice>
+          ) : phase.k === 'error' ? (
+            <Notice kind="err" action={<Button small title="Yeniden dene" icon="refresh" onPress={submit} />}>{phase.text}</Notice>
+          ) : null
+        ) : null}
+        {cleared ? (
+          <Notice kind={cleared === 'partial' ? 'warn' : 'ok'} action={cleared === 'partial' ? <Button small title="Tüm uygulama içi çerezleri sil" onPress={clearAll} /> : undefined}>
+            {cleared === 'site' ? 'Bu sitenin çerezleri telefondan silindi.' : cleared === 'all' ? 'Uygulama içi tarayıcının tüm çerezleri silindi.' : 'Bazı çerezler silinemedi.'}
+          </Notice>
+        ) : null}
+        <Button kind="primary" icon="checkmark-done" title="Bitti" onPress={() => router.back()} testID="weblogin-finish" />
+        <Row>
+          <Button style={{ flex: 1 }} small icon="globe-outline" title="Sayfaya dön" onPress={() => setConnected(false)} />
+          <Button style={{ flex: 1 }} small icon="trash-outline" title="Çerezleri sil" accessibilityLabel="Bu sitenin çerezlerini telefondan sil" onPress={clearSite} />
+        </Row>
+      </View>
+    );
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -182,54 +246,73 @@ function WebLogin({ s }: { s: LiveSite }) {
           </Notice>
         </View>
       ) : null}
-      <WebView
-        ref={web}
-        source={{ uri: s.login_url }}
-        style={{ flex: 1 }}
-        // Yeni pencere/popup (target=_blank, window.open) aynı WebView'da açılır.
-        setSupportMultipleWindows={false}
-        javaScriptCanOpenWindowsAutomatically
-        thirdPartyCookiesEnabled
-        domStorageEnabled
-        cacheEnabled
-        startInLoadingState
-        renderLoading={() => <View style={{ position: 'absolute', inset: 0, padding: space.lg }}><Loading rows={3} /></View>}
-        injectedJavaScript="window.ReactNativeWebView.postMessage(JSON.stringify({ua: navigator.userAgent})); true;"
-        onMessage={(e: WebViewMessageEvent) => {
-          try {
-            const m = JSON.parse(e.nativeEvent.data) as { ua?: unknown };
-            if (typeof m.ua === 'string') ua.current = m.ua;
-          } catch {
-            // yok say
-          }
-        }}
-        onNavigationStateChange={(n: WebViewNavigation) => {
-          canBack.current = n.canGoBack;
-        }}
-        accessibilityLabel={`${title} giriş sayfası`}
-        testID="weblogin-webview"
-      />
+      <View style={{ flex: 1 }}>
+        <WebView
+          key={webKey}
+          ref={web}
+          source={{ uri: s.login_url }}
+          style={{ flex: 1 }}
+          // Yeni pencere/popup (target=_blank, window.open) aynı WebView'da açılır.
+          setSupportMultipleWindows={false}
+          javaScriptCanOpenWindowsAutomatically
+          thirdPartyCookiesEnabled
+          domStorageEnabled
+          cacheEnabled
+          // Varsayılan beyaz liste http(s) dışını Linking'e verir; karar onShouldStartLoadWithRequest'te.
+          originWhitelist={['*']}
+          setBuiltInZoomControls={false}
+          startInLoadingState
+          renderLoading={() => <View style={{ position: 'absolute', inset: 0, padding: space.lg, backgroundColor: c.bg }}><Loading rows={3} /></View>}
+          onShouldStartLoadWithRequest={(req) => {
+            const d = decideNav(req.url);
+            if (d.allow) return true;
+            // intent:, linkedin:, market:, voyager: ... uygulamaya geçme, sayfada kal.
+            setBlocked(true);
+            if (looksLoggedIn(s.login_url, req.mainDocumentURL || '')) onConnected();
+            return false;
+          }}
+          injectedJavaScript={INJECT_NAV}
+          onMessage={(e: WebViewMessageEvent) => {
+            const m = parsePageMsg(e.nativeEvent.data);
+            if (!m) return;
+            if (m.ua) ua.current = m.ua;
+            if (m.url && looksLoggedIn(s.login_url, m.url)) onConnected();
+            else if (m.empty && m.url && !/^about:/i.test(m.url)) setBlank(true);
+          }}
+          onLoadStart={() => {
+            setLoadErr('');
+            setBlank(false);
+          }}
+          onError={(e) => setLoadErr(loadErrorText(e.nativeEvent.description))}
+          onHttpError={(e) => setLoadErr(loadErrorText(undefined, e.nativeEvent.statusCode))}
+          onRenderProcessGone={() => setLoadErr('Sayfa kapandı.')}
+          renderError={() => <View />}
+          onNavigationStateChange={(n: WebViewNavigation) => {
+            canBack.current = n.canGoBack;
+            if (!n.loading && looksLoggedIn(s.login_url, n.url)) onConnected();
+          }}
+          accessibilityLabel={`${title} giriş sayfası`}
+          testID="weblogin-webview"
+        />
+        {loadErr || blank ? (
+          <View style={{ position: 'absolute', inset: 0, backgroundColor: c.bg, justifyContent: 'center', padding: space.xl }}>
+            <Empty
+              icon={loadErr ? 'cloud-offline-outline' : 'document-outline'}
+              title={loadErr ? 'Sayfa açılamadı' : 'Sayfa boş kaldı'}
+              action={<Button kind="primary" title="Yeniden yükle" icon="refresh" onPress={reload} />}
+            >
+              {loadErr || 'Site bir sonraki sayfayı açmadı. Yeniden yükle; girişin tamamsa aşağıdan "Girişi tamamladım"a bas.'}
+            </Empty>
+          </View>
+        ) : null}
+      </View>
       <View style={{ padding: space.md, paddingBottom: Math.max(insets.bottom, space.md), gap: space.sm, borderTopWidth: 1, borderColor: c.border, backgroundColor: c.surface }}>
-        {phase.k === 'done' ? <Notice kind={phase.kind}>{phase.text}</Notice> : null}
-        {phase.k === 'busy' ? (
-          <Notice kind="warn" action={<Button small title="Tekrar dene" icon="refresh" onPress={submit} />}>
-            Sunucu tarayıcısı şu an meşgul (başka bir iş sürüyor). Biraz sonra tekrar dene.
-          </Notice>
-        ) : null}
+        {blocked ? <Txt variant="tiny" muted>Site uygulamaya geçmek istedi; sayfa burada kaldı.</Txt> : null}
         {phase.k === 'error' ? <Notice kind="err">{phase.text}</Notice> : null}
-        {cleared ? (
-          <Notice kind={cleared === 'partial' ? 'warn' : 'ok'} action={cleared === 'partial' ? <Button small title="Tüm uygulama içi çerezleri sil" onPress={clearAll} /> : undefined}>
-            {cleared === 'site' ? 'Bu sitenin çerezleri telefondan silindi.' : cleared === 'all' ? 'Uygulama içi tarayıcının tüm çerezleri silindi.' : 'Bazı çerezler silinemedi.'}
-          </Notice>
-        ) : null}
-        <Button kind="primary" icon="checkmark-done" title="Girişi tamamladım" busy={phase.k === 'sending'} onPress={submit} testID="weblogin-done" />
+        <Button kind="primary" icon="checkmark-done" title="Girişi tamamladım" onPress={onConnected} testID="weblogin-done" />
         <Row>
-          {phase.k === 'done' ? (
-            <Button style={{ flex: 1 }} small icon="trash-outline" title="Çerezleri sil" accessibilityLabel="Bu sitenin çerezlerini telefondan sil" onPress={clearSite} />
-          ) : (
-            <Button style={{ flex: 1 }} small icon="refresh" title="Sayfayı yenile" onPress={() => web.current?.reload()} />
-          )}
-          <Button style={{ flex: 1 }} small icon="arrow-back" title={phase.k === 'done' ? 'Bitti' : 'Vazgeç'} onPress={() => router.back()} />
+          <Button style={{ flex: 1 }} small icon="refresh" title="Yeniden yükle" onPress={reload} />
+          <Button style={{ flex: 1 }} small icon="arrow-back" title="Vazgeç" onPress={() => router.back()} />
         </Row>
       </View>
     </View>
