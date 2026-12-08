@@ -38,21 +38,36 @@ def validate(site: str, cookies: list[dict]) -> tuple[list[dict], int]:
     return ok, rejected
 
 
-async def check_logged_in(context, site: str) -> bool | None:
+BLOCK_TITLE_MARKERS = ("cloudflare", "security check", "bir dakika", "just a moment", "attention required")
+
+
+async def check_login(context, site: str) -> tuple[bool | None, str]:
+    """(logged_in, reason). reason: verified | not_logged_in | blocked | no_check | unknown."""
     url = SITE_BY_NAME[site].get("check_url")
     if not url:
-        return None
+        return None, "no_check"
     page = None
     try:
         page = await context.new_page()
         resp = await page.goto(url, wait_until="domcontentloaded", timeout=20000)
-        if resp is None or resp.status >= 400:
-            return None
+        if resp is None:
+            return None, "unknown"
+        title = ""
+        try:
+            title = (await page.title() or "").lower()
+        except Exception:
+            pass
+        if resp.status == 403 or any(m in title for m in BLOCK_TITLE_MARKERS):
+            return None, "blocked"
+        if resp.status >= 400:
+            return None, "unknown"
         final = page.url.lower()
-        return not any(m in final for m in LOGIN_MARKERS)
+        if any(m in final for m in LOGIN_MARKERS):
+            return False, "not_logged_in"
+        return True, "verified"
     except Exception as exc:
         log.info("Giriş durumu kontrol edilemedi: %s", type(exc).__name__)
-        return None
+        return None, "unknown"
     finally:
         if page is not None:
             try:
@@ -61,12 +76,16 @@ async def check_logged_in(context, site: str) -> bool | None:
                 pass
 
 
+async def check_logged_in(context, site: str) -> bool | None:
+    return (await check_login(context, site))[0]
+
+
 async def import_cookies(site: str, cookies: list[dict], *, headless: bool | None = None) -> dict:
-    """BrowserBusy fırlatabilir. Dönüş: {added, logged_in}."""
+    """BrowserBusy fırlatabilir. Dönüş: {added, logged_in, reason}."""
     from app.automation.browser import browser_session
 
     async with browser_session(headless=headless, lock_timeout=5) as ctx:
         await ctx.add_cookies(cookies)
-        logged_in = await check_logged_in(ctx, site)
+        logged_in, reason = await check_login(ctx, site)
     log.info("Çerezler eklendi: site=%s adet=%d", site, len(cookies))
-    return {"added": len(cookies), "logged_in": logged_in}
+    return {"added": len(cookies), "logged_in": logged_in, "reason": reason}

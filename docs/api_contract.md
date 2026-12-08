@@ -114,9 +114,13 @@ Hayat Belgesindeki bağlantıları okuyup onaya düşen olgu önerileri üretir,
 Profili ve Hayat Belgesine göre puanlar, alerts tanınmayan alarm e-postalarından ilan çıkarır.
 
 **`alerts` görevi (yapay zeka ile alarm okuma):** Gmail alarm toplamada ayrıştırıcı tanınan
-gönderenden gelen bir e-postadan 0 ilan çıkarırsa `run_task("alerts")` ile `[{title, company,
+gönderenden (linkedin, indeed, kariyer.net, youthall) gelen, ilan içerdiği anlaşılan (ilan
+benzeri bağlantı ya da "ilan" konulu) ama kalıba uymayan bir e-postadan 0 ilan çıkarırsa `run_task("alerts")` ile `[{title, company,
 location, url}]` çıkarılır (`app/alerts/ai_extract.py`). `url` e-posta metninde birebir geçmiyorsa
-ilan atılır. Sağlayıcı atanmamışsa sessizce atlanır. Çıkan ilanlar `tags: ["gmail-alarm",
+ilan atılır. Bülten/pazarlama e-postaları ve "Indeed Başvuru:" başvuru onayları (ilan sayılmaz,
+ileride başvuru geçmişine bağlanacak ayrı tür: `parser.analyze().kind == "apply_confirmation"`)
+yapay zekaya gönderilmez. Izleme bağlantıları (Indeed `cts.indeed.com`, Kariyer.net `link.kariyer.net/p/te`,
+Mandrill) ağa çıkmadan çözülür. Sağlayıcı atanmamışsa sessizce atlanır. Çıkan ilanlar `tags: ["gmail-alarm",
 "ai-cikarim"]` taşır.
 
 `ai_routing.thinking` görev başına `off|low|medium|high|null` tutar (null: sağlayıcının varsayılanı).
@@ -167,11 +171,11 @@ eklenmiştir. İlan özetinde `ats.signals` (bilgi amaçlı işaretler) vardır;
 | GET | `/api/packets/{id}/cv.pdf` | ilana özel tek sayfa CV |
 | POST | `/api/packets/{id}/fill` | `{confirm_company_duplicate?: bool}` → `{session_id, state}`. Paket hazır değilse / ilana başvurulmuşsa / şirket daha önce başvurulmuş ve onay yoksa 409; tarayıcı meşgulse 409 |
 | POST | `/api/packets/{id}/applied` | kullanıcı başvurduğunu bildirir (otomatik algılama da var) |
-| GET | `/api/live/sites` | `[{"site":"linkedin","label":"LinkedIn","login_url":"https://www.linkedin.com/login","cookie_urls":["https://www.linkedin.com"]}, ...]` (linkedin, indeed, kariyernet, youthall). Kaynak: `backend/app/live/sites.py` |
-| POST | `/api/live/cookies` | `{"site","cookies":[{"name","value","url"}],"user_agent"?}` → `{"ok":true,"site","added":N,"rejected":M,"logged_in":true\|false\|null}`. Yerel WebView çerezleri kalıcı tarayıcı profiline `add_cookies` ile eklenir. `url` (https) sitenin `cookie_urls` listesindeki bir adres olmalı, aksi çerez reddedilir. Bilinmeyen site / boş liste / hiç geçerli çerez yok: 400. Tarayıcı meşgul: 409 `Tarayıcı şu an meşgul, birazdan tekrar dene`. `logged_in`: oturum sayfası giriş sayfasına yönlenirse false, kontrol edilemezse null (kariyernet, youthall her zaman null). Değerler loglanmaz/dönmez/DB'ye yazılmaz. |
+| GET | `/api/live/sites` | `[{"site":"linkedin","label":"LinkedIn","login_url":"https://www.linkedin.com/login","cookie_urls":["https://www.linkedin.com"],"remote_login":true,"note":""}, ...]` (linkedin, indeed, kariyernet, youthall). `remote_login:false` ise sunucu tarayıcısından giriş desteklenmez ve `note` nedenini söyler (indeed: güvenlik kontrolü, ilanlar iş alarmı e-postalarından gelir, başvuru telefondan); diğer sitelerde `remote_login:true`, `note:""`. Kaynak: `backend/app/live/sites.py` |
+| POST | `/api/live/cookies` | `{"site","cookies":[{"name","value","url"}],"user_agent"?}` → `{"ok":true,"site","added":N,"rejected":M,"logged_in":true\|false\|null,"reason":"verified\|not_logged_in\|blocked\|no_check"}` (`blocked`: site 403 verdi ya da başlıkta Cloudflare/"Security Check"/"Bir dakika" var, `logged_in` null; `no_check`: sitenin kontrol adresi yok; kontrol başka nedenle başarısızsa `reason` `unknown`). Açık `kind=login` oturumları işlemden önce otomatik kapatılır; açık bir başvuru (`kind=apply`) oturumu varsa 409 `Açık bir başvuru oturumu var`. Yerel WebView çerezleri kalıcı tarayıcı profiline `add_cookies` ile eklenir. `url` (https) sitenin `cookie_urls` listesindeki bir adres olmalı, aksi çerez reddedilir. Bilinmeyen site / boş liste / hiç geçerli çerez yok: 400. Tarayıcı meşgul: 409 `Tarayıcı şu an meşgul, birazdan tekrar dene`. `logged_in`: oturum sayfası giriş sayfasına yönlenirse false, kontrol edilemezse null (youthall her zaman null, kariyernet `/tum-ozgecmisler` adresiyle kontrol edilir). Değerler loglanmaz/dönmez/DB'ye yazılmaz. |
 | GET | `/api/live/sessions` | açık/yakın zamanda kapanan oturumlar |
 | GET/DELETE | `/api/live/{session_id}` | oturum bilgisi `{id, kind: fill\|login, state, reason, report, url, ...}` / kapat |
-| POST | `/api/live/login` | `{"site": "linkedin"\|"indeed"\|"kariyernet"\|"youthall"}` → `{session_id}`; giriş sayfasını açar, kullanıcı telefondan girer |
+| POST | `/api/live/login` | `{"site": "linkedin"\|"indeed"\|"kariyernet"\|"youthall"}` → `{session_id}`; giriş sayfasını açar, kullanıcı telefondan girer. Açık eski giriş oturumları kapatılır; açık başvuru oturumu varsa 409 `Açık bir başvuru oturumu var`. `site: "indeed"` için 400 (detail = sites `note` metni) |
 | WS | `/api/live/{session_id}?token=...` | sunucu: binary JPEG kareler + metin `{"type":"state","state","reason"}`; istemci: `{"type":"tap","x","y"}` (0-1 oransal), `{"type":"scroll","dy"}`, `{"type":"text","value"}`, `{"type":"key","key":"Enter\|Tab\|Backspace\|Escape"}`. Geçersiz token: kapanış kodu 4401, oturum yok: 4404 |
 
 Paket biçimi: `{id, job_id, status, lang, cv_path, cv_url, cv, cv_info, cover_letter, answers: [{key, question, answer, source: life_doc|profile|user}], removed: [{section, text, reasons}], warnings[], edit_warnings[], company_duplicate[], company, title, apply_url, error, user_edited, created_at, applied_at}`.
@@ -179,7 +183,7 @@ Canlı oturumda sayfa yeni pencere/sekme açarsa (ör. "Google ile giriş") ekra
 
 Canlı oturum yanıtları (`GET /api/live/{id}`, `/api/live/sessions`) `kind: "apply"|"login"` ve `site` taşır; "Başvur'a sen bas" uyarısı yalnızca `apply` için gösterilir.
 Oturum durumları: `starting, filling, ready (son adımda durdu), needs_user, waiting_user (giriş), applied, closed, error`.
-Ayar: `live_idle_minutes` (15). Paket CV'leri `data/applications/packets/` altında; başvurulmamışlar `cv_retention_days` sonunda silinir.
+Ayar: `live_idle_minutes` (15, başvuru oturumları), `live_login_idle_minutes` (3, giriş oturumları). Paket CV'leri `data/applications/packets/` altında; başvurulmamışlar `cv_retention_days` sonunda silinir.
 
 ## Onay kuyruğu ve outreach (`outreach`, Faz 3)
 

@@ -511,7 +511,7 @@ def test_live_login_session_and_idle_close(client, env, monkeypatch):
     with pytest.raises(BrowserBusy):
         asyncio.run(try_lock())
     assert client.post("/api/live/login", json={"site": "bilinmeyen"}).status_code == 422
-    monkeypatch.setattr(sessions, "idle_seconds", lambda: 0.5)
+    monkeypatch.setattr(sessions, "idle_seconds", lambda kind="fill": 0.5)
     _wait_state(client, sid, ("closed",), timeout=15)
 
 

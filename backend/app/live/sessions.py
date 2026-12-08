@@ -1,8 +1,8 @@
 """Canlı oturumlar: sunucu tarayıcısı + CDP ekran akışı + kullanıcı girdisi.
 
 Bir oturum açıkken `browser_session` kilidi oturumda kalır (toplayıcılar
-`BrowserBusy` alır). Oturum boşta kalınca (`live_idle_minutes`, varsayılan 15)
-kapanır. Kullanıcının yazdığı metin (şifre olabilir) asla log'a yazılmaz.
+`BrowserBusy` alır). Oturum boşta kalınca (`live_idle_minutes`, varsayılan 15;
+giriş oturumları `live_login_idle_minutes`, varsayılan 3) kapanır. Kullanıcının yazdığı metin (şifre olabilir) asla log'a yazılmaz.
 
 Otomasyonun kendisi bu modülde sayfaya tıklamaz; dokunma/klavye olayları yalnızca
 kullanıcının canlı görünümdeki girdisinden üretilir (CDP Input.*).
@@ -50,13 +50,15 @@ def applied_hits(url: str, text: str) -> set[str]:
     return hits
 
 
-def idle_seconds() -> float:
+def idle_seconds(kind: str = "fill") -> float:
+    """Giriş oturumları kısa (`live_login_idle_minutes`, 3), başvuru oturumları uzun (`live_idle_minutes`, 15)."""
+    key, default = ("live_login_idle_minutes", 3) if kind == "login" else ("live_idle_minutes", 15)
     try:
         from app.platform.settings import get_setting
 
-        return float(get_setting("live_idle_minutes", 15)) * 60
+        return float(get_setting(key, default)) * 60
     except Exception:
-        return 900.0
+        return default * 60.0
 
 
 class LiveSession:
@@ -91,7 +93,7 @@ class LiveSession:
                 "state": self.state, "reason": self.reason, "url": self.page.url if self.page else self.url,
                 "report": self.report, "viewers": len(self.viewers),
                 "created_at": self.created_at, "last_active": self.last_active,
-                "idle_timeout_s": idle_seconds()}
+                "idle_timeout_s": idle_seconds(self.kind)}
 
     def touch(self) -> None:
         self.last_active = time.time()
@@ -247,7 +249,7 @@ class LiveSession:
         """Boşta kapanma ve başvuru algılama."""
         while not self._closed.is_set():
             await asyncio.sleep(2)
-            if time.time() - self.last_active > idle_seconds():
+            if time.time() - self.last_active > idle_seconds(self.kind):
                 log.info("Canlı oturum boşta kaldı, kapatılıyor: %s", self.id)
                 self._closed.set()
                 return
@@ -354,6 +356,10 @@ class LiveSession:
                                                   "windowsVirtualKeyCode": vk, "nativeVirtualKeyCode": vk})
 
 
+class ApplySessionOpen(Exception):
+    """Açık başvuru oturumu tarayıcıyı tutuyor (HTTP 409)."""
+
+
 class LiveManager:
     def __init__(self):
         self.sessions: dict[str, LiveSession] = {}
@@ -379,8 +385,27 @@ class LiveManager:
             if not s._closed.is_set():
                 await s.close()
 
+    def has_open_apply(self) -> bool:
+        return any(s.kind != "login" and not s._closed.is_set() for s in self.sessions.values())
+
+    async def close_login_sessions(self) -> None:
+        """Açık kind=login oturumlarını kapatır (tarayıcıyı bırakırlar). Başvuru oturumlarına dokunmaz."""
+        for s in list(self.sessions.values()):
+            if s.kind == "login" and not s._closed.is_set():
+                await s.close()
+
+    async def free_for_login(self) -> None:
+        """Giriş/çerez işlemi için tarayıcıyı boşalt: giriş oturumları kapanır, başvuru oturumu
+        varsa dokunulmaz ve `ApplySessionOpen` (409) fırlatılır."""
+        await self.close_login_sessions()
+        if self.has_open_apply():
+            raise ApplySessionOpen(APPLY_OPEN_MSG)
+
     async def open(self, kind: str, url: str, *, packet: dict | None = None, site: str = "") -> LiveSession:
-        await self._close_open()  # tek tarayıcı profili: yeni istek eski oturumu kapatır
+        if kind == "login":
+            await self.free_for_login()
+        else:
+            await self._close_open()  # tek tarayıcı profili: yeni başvuru eski oturumu kapatır
         s = LiveSession(kind, url, packet=packet, site=site)
         self.sessions[s.id] = s
         try:
@@ -400,6 +425,8 @@ class LiveManager:
     async def shutdown(self) -> None:
         await self._close_open()
 
+
+APPLY_OPEN_MSG = "Açık bir başvuru oturumu var"
 
 manager = LiveManager()
 

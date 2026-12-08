@@ -166,11 +166,15 @@ class LoginBody(BaseModel):
 @live_router.post("/login")
 async def live_login(body: LoginBody):
     from app.automation.browser import BrowserBusy
-    from app.live.sessions import LOGIN_URLS, manager
+    from app.live.sessions import LOGIN_URLS, ApplySessionOpen, manager
+    from app.live.sites import SITE_BY_NAME
 
+    site_info = SITE_BY_NAME[body.site]
+    if site_info.get("remote_login") is False:
+        raise HTTPException(400, site_info.get("note") or "Bu site için uzaktan giriş desteklenmiyor.")
     try:
         s = await manager.open("login", LOGIN_URLS[body.site], site=body.site)
-    except BrowserBusy as exc:
+    except (BrowserBusy, ApplySessionOpen) as exc:
         raise HTTPException(409, str(exc))
     except Exception as exc:
         raise HTTPException(502, f"Tarayıcı açılamadı: {type(exc).__name__}")
@@ -211,13 +215,16 @@ async def live_cookies(body: CookiesBody):
     if not good:
         raise HTTPException(400, "Geçerli çerez yok (adres bu siteye ait değil ya da biçim hatalı).")
     try:
+        await live_sessions_mod.manager.free_for_login()  # açık giriş oturumları tarayıcıyı bırakır
         res = await ck.import_cookies(body.site, good, headless=live_sessions_mod.HEADLESS)
+    except live_sessions_mod.ApplySessionOpen as exc:
+        raise HTTPException(409, str(exc))
     except BrowserBusy:
         raise HTTPException(409, "Tarayıcı şu an meşgul, birazdan tekrar dene")
     except Exception as exc:
         raise HTTPException(502, f"Çerezler eklenemedi: {type(exc).__name__}")
     return {"ok": True, "site": body.site, "added": res["added"], "logged_in": res["logged_in"],
-            "rejected": rejected}
+            "reason": res.get("reason", "unknown"), "rejected": rejected}
 
 
 @live_router.get("/{session_id}")

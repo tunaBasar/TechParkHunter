@@ -8,11 +8,11 @@ from datetime import date, timedelta
 from email import policy
 from typing import Callable
 
-from app.alerts.parser import AlertLink, extract_job_links, sender_site
+from app.alerts.parser import AlertLink, analyze
 from app.config import settings
 
 IMAP_HOST = "imap.gmail.com"
-ALERT_SENDERS = ("linkedin.com", "indeed.com", "kariyer.net")
+ALERT_SENDERS = ("linkedin.com", "indeed.com", "kariyer.net", "youthall.com")
 
 
 def gmail_credentials(secret_store=None) -> tuple[str, str]:
@@ -35,10 +35,11 @@ class AlertMailboxError(RuntimeError):
 
 def read_alert_links(address: str, password: str, days: int = 7, max_messages: int = 60,
                      imap_factory: Callable[[str], "imaplib.IMAP4_SSL"] = imaplib.IMAP4_SSL,
-                     unparsed: list | None = None) -> list[AlertLink]:
+                     unparsed: list | None = None,
+                     stats: dict | None = None, confirmations: list | None = None) -> list[AlertLink]:
     """Son `days` günün alarm maillerinden ilan bağlantıları. Posta kutusunu değiştirmez
     (salt okunur seçim + BODY.PEEK; okundu işareti konmaz). `unparsed` verilirse tanınan
-    gönderenden gelip 0 bağlantı çıkan iletiler oraya eklenir (yapay zeka ile okunabilsin)."""
+    gönderenden gelip ilan içerdiği anlaşılan ama kalıba uymayan iletiler oraya eklenir (yapay zeka ile okunabilsin)."""
     if not address or not password:
         raise AlertMailboxError("Gmail adresi ve uygulama şifresi tanımlı değil.")
     imap = imap_factory(IMAP_HOST)
@@ -59,9 +60,14 @@ def read_alert_links(address: str, password: str, days: int = 7, max_messages: i
             if typ != "OK" or not parts or not isinstance(parts[0], tuple):
                 continue
             msg = email.message_from_bytes(parts[0][1], policy=policy.default)
-            found_links = extract_job_links(msg)
-            if not found_links and unparsed is not None and sender_site(msg):
-                unparsed.append(msg)
+            res = analyze(msg)
+            found_links = res.links
+            if stats is not None:
+                stats[res.kind] = stats.get(res.kind, 0) + 1
+            if res.kind == "apply_confirmation" and confirmations is not None:
+                confirmations.append(msg)  # ileride başvuru geçmişine bağlanır
+            if res.kind == "unrecognized" and unparsed is not None:
+                unparsed.append(msg)  # yalnızca ilan içerdiği anlaşılanlar yapay zekaya gider
             for link in found_links:
                 links.setdefault((link.site, link.external_id), link)
         return list(links.values())

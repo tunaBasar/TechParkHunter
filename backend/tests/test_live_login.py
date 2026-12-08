@@ -44,23 +44,26 @@ def client(tmp_path, monkeypatch):
 
 
 class FakePage:
-    def __init__(self, final):
-        self.url, self._final = "about:blank", final
+    def __init__(self, final, status=200, title=""):
+        self.url, self._final, self._status, self._title = "about:blank", final, status, title
 
     async def goto(self, url, **kw):
         self.url = self._final
-        return type("R", (), {"status": 200})()
+        return type("R", (), {"status": self._status})()
+
+    async def title(self):
+        return self._title
 
     async def close(self):
         pass
 
 
 class FakeCtx:
-    def __init__(self, final="https://www.linkedin.com/feed/"):
-        self.added, self.final = [], final
+    def __init__(self, final="https://www.linkedin.com/feed/", status=200, title=""):
+        self.added, self.final, self.status, self.title = [], final, status, title
 
     async def new_page(self):
-        return FakePage(self.final)
+        return FakePage(self.final, self.status, self.title)
 
     async def add_cookies(self, cookies):
         self.added.append(cookies)
@@ -88,8 +91,11 @@ def test_sites_shape_and_auth(client):
     data = r.json()
     assert {s["site"] for s in data} == {"linkedin", "indeed", "kariyernet", "youthall"}
     for s in data:
-        assert set(s) == {"site", "label", "login_url", "cookie_urls"}
+        assert set(s) == {"site", "label", "login_url", "cookie_urls", "remote_login", "note"}
         assert s["login_url"].startswith("https://") and s["cookie_urls"]
+    by = {s["site"]: s for s in data}
+    assert by["indeed"]["remote_login"] is False and "telefondan yap" in by["indeed"]["note"]
+    assert by["linkedin"]["remote_login"] is True and by["linkedin"]["note"] == ""
     assert next(s for s in data if s["site"] == "linkedin")["login_url"] == "https://www.linkedin.com/login"
 
 
@@ -202,3 +208,64 @@ def test_popup_follow_and_return():
                 await s.close()
                 cfg.settings.BROWSER_PROFILE_DIR = old
     asyncio.run(go())
+
+
+def test_cookies_reason_values(client, monkeypatch):
+    import app.automation.browser as b
+
+    def post(ctx, site="linkedin", url="https://www.linkedin.com"):
+        monkeypatch.setattr(b, "browser_session", _fake_session(ctx))
+        return client.post("/api/live/cookies", json={"site": site, "cookies": [_ck(url)]}, headers=client.h).json()
+
+    assert post(FakeCtx())["reason"] == "verified"
+    r = post(FakeCtx("https://www.linkedin.com/login"))
+    assert r["reason"] == "not_logged_in" and r["logged_in"] is False
+    assert post(FakeCtx(status=403))["reason"] == "blocked"
+    assert post(FakeCtx(title="Bir dakika lütfen…"))["reason"] == "blocked"
+    assert post(FakeCtx(title="Security Check"))["reason"] == "blocked"
+    r = post(FakeCtx(), "youthall", "https://www.youthall.com")
+    assert r["reason"] == "no_check" and r["logged_in"] is None
+    r = post(FakeCtx("https://www.kariyer.net/aday/giris"), "kariyernet", "https://www.kariyer.net")
+    assert r["reason"] == "not_logged_in"
+
+
+def test_login_indeed_rejected_400(client):
+    r = client.post("/api/live/login", json={"site": "indeed"}, headers=client.h)
+    assert r.status_code == 400 and "telefondan yap" in r.json()["detail"]
+
+
+class FakeLive:
+    def __init__(self, kind):
+        import asyncio as aio
+        self.kind, self._closed, self.closed_calls = kind, aio.Event(), 0
+
+    async def close(self):
+        self.closed_calls += 1
+        self._closed.set()
+
+
+def test_cookies_close_login_sessions_but_409_for_apply(client, monkeypatch):
+    import app.automation.browser as b
+    from app.live.sessions import manager
+
+    monkeypatch.setattr(b, "browser_session", _fake_session(FakeCtx()))
+    login, apply_ = FakeLive("login"), FakeLive("fill")
+    monkeypatch.setattr(manager, "sessions", {"a": login})
+    r = client.post("/api/live/cookies", json={"site": "linkedin", "cookies": [_ck()]}, headers=client.h)
+    assert r.status_code == 200 and login.closed_calls == 1
+    monkeypatch.setattr(manager, "sessions", {"a": FakeLive("login"), "b": apply_})
+    r = client.post("/api/live/cookies", json={"site": "linkedin", "cookies": [_ck()]}, headers=client.h)
+    assert r.status_code == 409 and r.json()["detail"] == "Açık bir başvuru oturumu var"
+    assert apply_.closed_calls == 0
+    r = client.post("/api/live/login", json={"site": "linkedin"}, headers=client.h)
+    assert r.status_code == 409 and r.json()["detail"] == "Açık bir başvuru oturumu var"
+    assert apply_.closed_calls == 0
+
+
+def test_idle_seconds_login_shorter(monkeypatch):
+    from app.live import sessions
+
+    assert sessions.idle_seconds("login") == 180 and sessions.idle_seconds("fill") == 900
+    from app.platform import settings as st
+    monkeypatch.setattr(st, "get_setting", lambda k, d=None: {"live_login_idle_minutes": 1}.get(k, d))
+    assert sessions.idle_seconds("login") == 60 and sessions.idle_seconds("fill") == 900

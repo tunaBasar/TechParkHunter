@@ -19,8 +19,9 @@ def skeleton(link: AlertLink) -> JobPosting:
 
 
 def _specs() -> dict:
-    from app.jobs.collectors import indeed, kariyernet, linkedin
-    return {"linkedin": linkedin.SPEC, "indeed": indeed.SPEC, "kariyernet": kariyernet.SPEC}
+    from app.jobs.collectors import indeed, kariyernet, linkedin, youthall
+    return {"linkedin": linkedin.SPEC, "indeed": indeed.SPEC, "kariyernet": kariyernet.SPEC,
+            "youthall": youthall.SPEC}
 
 
 async def fetch_alert_jobs(links: list[AlertLink], max_details: int = 20,
