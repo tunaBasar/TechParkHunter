@@ -45,3 +45,8 @@ backend/data/applications/*
 
 # Kişisel belgeler (Hayat Belgesi kopyası)
 /summary.md
+
+# Firebase yapılandırması ve hizmet hesabı anahtarı (asla commit etme)
+firebase/
+*firebase-adminsdk*.json
+google-services.json
