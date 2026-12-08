@@ -10,9 +10,12 @@ export const REASON_TEXT: Record<CheckReason, string> = {
   blocked: 'Site sunucuyu engelliyor',
   error: 'Kontrol sırasında hata, yeniden dene',
   no_check: 'Bu site için kontrol yok',
+  rate_limited: 'Site sunucuyu geçici sınırladı, 24 saat sonra yeniden denenir',
 };
 
-const REASON_TONE: Record<CheckReason, Tone> = { verified: 'ok', not_logged_in: 'warn', blocked: 'err', error: 'warn', no_check: 'info' };
+const REASON_TONE: Record<CheckReason, Tone> = { verified: 'ok', not_logged_in: 'warn', blocked: 'err', error: 'warn', no_check: 'info', rate_limited: 'warn' };
+
+export const NEEDS_RECONNECT_TEXT = 'Sunucudaki oturum kopmuş, yeniden bağlan';
 
 export const PHONE_ONLY_TEXT = 'Telefonda bağlı. İlanlar telefondan alınır, başvuru telefondan yapılır.';
 
@@ -22,6 +25,8 @@ export function serverLine(site: Pick<LiveSite, 'server_reachable'> & { check?: 
   // Sunucu kontrolü olmayan sitede durum telefonda belirlenir.
   if (site.check === 'none') return st?.cookies_present ? { tone: 'info', text: 'Çerezler sunucuda, oturum telefonda kontrol edilir' } : { tone: 'info', text: 'Oturum telefonda kontrol edilir' };
   if (!st || (!st.cookies_present && !st.last_check)) return { tone: 'info', text: 'Sunucuda oturum yok, bağlan' };
+  if (st.last_check?.reason === 'rate_limited') return { tone: 'warn', text: REASON_TEXT.rate_limited };
+  if (st.needs_reconnect) return { tone: 'warn', text: NEEDS_RECONNECT_TEXT };
   if (!st.last_check) return { tone: 'info', text: 'Çerezler sunucuda, henüz kontrol edilmedi' };
   return { tone: REASON_TONE[st.last_check.reason], text: REASON_TEXT[st.last_check.reason] };
 }

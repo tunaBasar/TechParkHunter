@@ -8,6 +8,7 @@ describe('routeFor', () => {
     expect(routeFor({ url: '/onay' })).toBe('/onay');
     expect(routeFor('/onay/')).toBe('/onay');
     expect(routeFor({ url: '/ilan/9?x=1' })).toBe('/ilan/9');
+    expect(routeFor({ url: '/platformlar' })).toBe('/platformlar');
   });
   it('geçersizler reddedilir', () => {
     for (const u of ['https://evil.example/ilan/1', '/ayarlar', '/ilan/', '/ilan/../x', '//evil', 'javascript:alert(1)', '', null, 5]) {

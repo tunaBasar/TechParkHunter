@@ -39,3 +39,8 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Yerel modül derleme çıktıları
+modules/*/android/build/
+modules/*/android/.gradle/
+modules/*/android/.cxx/

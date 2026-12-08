@@ -8,6 +8,7 @@ import { Card, ListRow, Pill, Screen, SectionTitle, Txt, type IconName } from '@
 
 const ITEMS: [Href, string, IconName, string][] = [
   ['/basvuran', 'Başvuran bilgileri', 'id-card-outline', 'Formlara ve CV başlığına girer'],
+  ['/kayitli-cevaplar' as Href, 'Kayıtlı cevaplar', 'chatbox-ellipses-outline', 'Formlarda yazdığın cevaplar'],
   ['/hayat-belgesi', 'Hayat Belgesi', 'document-text-outline', 'Belgeler ve zenginleştirme önerileri'],
   ['/profil', 'Arama Profili', 'compass-outline', 'Tercihlerin, her yapay zeka işine eklenir'],
 ];

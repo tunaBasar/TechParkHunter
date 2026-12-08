@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from 'react';
-import { Linking, View } from 'react-native';
+import { Linking, Platform, View } from 'react-native';
 import { useNavigation, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api';
@@ -75,14 +75,30 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
   const e = evalOf(j);
   const ats = atsOf(j);
   const link = j.apply_url || j.url;
+  const emailChannel = j.apply_type === 'email' || /^mailto:/i.test(j.apply_url);
+  const apply = () => {
+    if (Platform.OS === 'android') router.push({ pathname: '/tarayici', params: { job_id: j.id } } as never);
+    else if (link) void Linking.openURL(link);
+  };
 
   return (
     <Screen
       refresh={refresh}
       footer={
         <>
-          <Button small style={{ flex: 1 }} title="İlana git" icon="open-outline" disabled={!link} onPress={() => link && Linking.openURL(link)} />
-          <Button small style={{ flex: 1 }} title="İK taslağı" icon="mail-outline" onPress={() => setAskHr(true)} />
+          {emailChannel ? null : (
+            <Button
+              small
+              kind="primary"
+              style={{ flex: 1 }}
+              title="Başvur"
+              icon={Platform.OS === 'android' ? 'create-outline' : 'open-outline'}
+              disabled={!link}
+              onPress={apply}
+              accessibilityLabel={Platform.OS === 'android' ? 'Başvur, ilanı uygulama içi tarayıcıda aç ve formu doldur' : 'Başvur, ilanı yeni sekmede aç'}
+            />
+          )}
+          <Button small kind={emailChannel ? 'primary' : 'secondary'} style={{ flex: 1 }} title="İK taslağı" icon="mail-outline" onPress={() => setAskHr(true)} />
           <Button small title="Geç" kind="danger" icon="close-circle-outline" onPress={() => setAskSkip(true)} accessibilityLabel="İlanı geç" />
         </>
       }
@@ -181,6 +197,9 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
         <Txt variant="small" selectable>
           {j.description || 'Açıklama yok.'}
         </Txt>
+        {link && !/^mailto:/i.test(link) && Platform.OS === 'android' ? (
+          <Button small kind="ghost" icon="open-outline" title="İlanı tarayıcıda aç" style={{ alignSelf: 'flex-start' }} onPress={() => void Linking.openURL(link)} />
+        ) : null}
       </Card>
 
       <ConfirmSheet visible={askSkip} title="İlan geçilsin mi?" text="Bu ilan akıştan kalkar (Geç filtresinde görünmeye devam eder)." confirmLabel="Geç" danger busy={skip.isPending} onClose={() => setAskSkip(false)} onConfirm={() => skip.mutate(undefined)} />

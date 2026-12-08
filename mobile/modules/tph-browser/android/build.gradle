@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.tunabasar.tphbrowser'
+version = '0.1.0'
+
+android {
+  namespace "dev.tunabasar.tphbrowser"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+}
+
+dependencies {
+  // Sürüm: https://developer.android.com/jetpack/androidx/releases/webkit (1.18.0 kararlı, 2026-10-21)
+  implementation "androidx.webkit:webkit:1.18.0"
+}

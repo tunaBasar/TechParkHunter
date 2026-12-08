@@ -19,6 +19,7 @@ const MAIN: Item[] = [
 ];
 const ME: Item[] = [
   { href: '/basvuran', label: 'Başvuran bilgileri', icon: 'id-card-outline', match: eq('/basvuran') },
+  { href: '/kayitli-cevaplar' as Href, label: 'Kayıtlı cevaplar', icon: 'chatbox-ellipses-outline', match: eq('/kayitli-cevaplar') },
   { href: '/hayat-belgesi', label: 'Hayat Belgesi', icon: 'document-text-outline', match: eq('/hayat-belgesi') },
   { href: '/profil', label: 'Arama Profili', icon: 'compass-outline', match: eq('/profil') },
   { href: '/saglayicilar', label: 'Sağlayıcılar', icon: 'hardware-chip-outline', match: eq('/saglayicilar') },

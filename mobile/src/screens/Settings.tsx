@@ -13,7 +13,7 @@ import { errMsg, fmtDateTime, fmtSize, isTime } from '@/lib/format';
 import { useAction, useRefresh } from '@/lib/hooks';
 import { pickFile, ZIP_TYPES } from '@/lib/pick';
 import { space } from '@/theme';
-import { Button, Card, Chip, ConfirmSheet, ErrorBox, Field, ListRow, Loading, Notice, Row, Screen, SectionTitle, Stack, Txt } from '@/ui';
+import { Button, Card, Chip, Toggle, ConfirmSheet, ErrorBox, Field, ListRow, Loading, Notice, Row, Screen, SectionTitle, Stack, Txt } from '@/ui';
 import { useToast } from '@/ui/Toast';
 
 type NumKey = 'ai_eval_threshold' | 'outreach_threshold' | 'daily_invite_limit' | 'daily_email_limit' | 'cv_retention_days' | 'phone_cv_cache';
@@ -39,6 +39,40 @@ export function buildSettingsPayload(form: Record<NumKey, string>, times: string
   if (bad) errors.collect_times = `Geçersiz saat: ${bad} (SS:DD)`;
   else payload.collect_times = [...new Set(times)].sort();
   return Object.keys(errors).length ? { errors } : { payload, errors };
+}
+
+export const EASY_APPLY_WARNING =
+  'LinkedIn sözleşmesi otomasyonu yasaklar. Easy Apply modunu açarsan hesabın kısıtlanabilir ya da kapatılabilir. Risk sende. Her başvuruyu önce sen onaylarsın.';
+
+/** Günlük sınır doğrulaması: 1-25 tam sayı. */
+export function parseEasyLimit(v: string): number | null {
+  const n = Number(v);
+  return v !== '' && Number.isInteger(n) && n >= 1 && n <= 25 ? n : null;
+}
+
+function EasyApplyCard({ data }: { data: SettingsT }) {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const [on, setOn] = useState(data.easy_apply_enabled === true);
+  const [limit, setLimit] = useState(String(data.easy_apply_daily_limit ?? 10));
+  useEffect(() => {
+    setOn(data.easy_apply_enabled === true);
+    setLimit(String(data.easy_apply_daily_limit ?? 10));
+  }, [data.easy_apply_enabled, data.easy_apply_daily_limit]);
+  const save = useAction((p: Partial<SettingsT>) => api.settings.put(p), { ok: 'Kaydedildi.', onSuccess: (r) => qc.setQueryData(['settings'], r) });
+  const supported = data.easy_apply_enabled !== undefined;
+  const n = parseEasyLimit(limit);
+  const left = data.easy_apply_remaining_today;
+  return (
+    <Card>
+      <Notice kind="warn" icon="warning-outline">{EASY_APPLY_WARNING}</Notice>
+      {!supported ? <Txt variant="small" muted>Sunucu bu ayarı henüz sunmuyor.</Txt> : null}
+      <Toggle label="Easy Apply modu" value={on} disabled={!supported} onChange={(v) => { setOn(v); save.mutate({ easy_apply_enabled: v }, { onError: () => setOn(!v) }); }} />
+      <Field label="Günlük sınır" hint="1-25 arası." keyboardType="number-pad" inputMode="numeric" value={limit} onChangeText={(v) => setLimit(v.replace(/[^0-9]/g, ''))} error={n === null ? '1-25 arası tam sayı gir.' : undefined} editable={supported} />
+      <Txt variant="small">{left == null ? 'Bugün kalan hak: bilinmiyor' : `Bugün kalan hak: ${left}`}</Txt>
+      <Button title="Sınırı kaydet" icon="save-outline" disabled={!supported || n === null || n === data.easy_apply_daily_limit} busy={save.isPending} onPress={() => n !== null && save.mutate({ easy_apply_daily_limit: n })} />
+    </Card>
+  );
 }
 
 function GmailCard() {
@@ -178,6 +212,13 @@ export default function Settings() {
           <Button title="Ayarları kaydet" kind="primary" icon="save-outline" busy={save.isPending} onPress={submit} />
         </>
       )}
+
+      {q.data ? (
+        <>
+          <SectionTitle>LinkedIn Easy Apply</SectionTitle>
+          <EasyApplyCard data={q.data} />
+        </>
+      ) : null}
 
       <SectionTitle>Bildirimler</SectionTitle>
       <Card style={{ paddingVertical: 0 }}>

@@ -88,3 +88,26 @@ test('Recommendations + thinking', () => {
   expect(rec.providers[0].tasks.cv.thinking).toBe('high');
   expect(S.Routing.parse({ cv: 'a', thinking: { cv: 'high' } }).thinking?.cv).toBe('high');
 });
+
+test('Faz B: Settings Easy Apply alanları isteğe bağlı', () => {
+  const base = { ai_eval_threshold: 1, outreach_threshold: 1, daily_invite_limit: 1, daily_email_limit: 1, cv_retention_days: 1, collect_times: [], phone_cv_cache: 1 };
+  expect(S.Settings.parse(base).easy_apply_enabled).toBeUndefined();
+  const r = S.Settings.parse({ ...base, easy_apply_enabled: true, easy_apply_daily_limit: 10, easy_apply_min_interval_sec: 180, easy_apply_remaining_today: 7 });
+  expect(r.easy_apply_remaining_today).toBe(7);
+});
+
+test('Faz B: SiteStatus needs_reconnect ve rate_limited', () => {
+  const a = S.SiteStatus.parse({ site: 'linkedin', cookies_present: true, last_check: { at: 't', logged_in: null, reason: 'rate_limited' } });
+  expect(a.needs_reconnect).toBe(false);
+  expect(S.SiteStatus.parse({ site: 'x', cookies_present: true, needs_reconnect: true, last_check: null }).needs_reconnect).toBe(true);
+  expect(S.SiteCheck.parse({ site: 'x', logged_in: null, reason: 'rate_limited', cached: true }).cached).toBe(true);
+});
+
+test('Faz B: kayıtlı cevaplar dizi ya da {items}, kimlik metne çevrilir', () => {
+  expect(S.SavedAnswers.parse([{ id: 3, question: 'q', value: 'v' }])[0].id).toBe('3');
+  expect(S.SavedAnswers.parse({ items: [{ id: 'a', question: 'q', value: 'v' }] })).toHaveLength(1);
+});
+
+test('Faz B: save-url yanıtı', () => {
+  expect(S.SaveUrlResult.parse({ job_id: 12, created: true }).job_id).toBe('12');
+});

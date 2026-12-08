@@ -6,6 +6,7 @@ export const InAppUrl = z.union([
   z.string().regex(/^\/canli\/[A-Za-z0-9_-]{1,64}$/),
   z.literal('/onay'),
   z.literal('/bildirimler'),
+  z.literal('/platformlar'),
 ]);
 export type InAppUrl = z.infer<typeof InAppUrl>;
 

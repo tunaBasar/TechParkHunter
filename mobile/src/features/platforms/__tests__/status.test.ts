@@ -52,3 +52,10 @@ describe('cookieResultText', () => {
     expect(cookieResultText(null, 'blocked').text).toBe('Sunucu: site sunucuyu engelliyor.');
   });
 });
+
+import { serverLine as _sl } from '../status';
+test('needs_reconnect ve rate_limited Türkçe ve net', () => {
+  const site = { server_reachable: true, check: 'server' as const };
+  expect(_sl(site, { site: 'a', cookies_present: true, needs_reconnect: true, last_check: null })?.text).toMatch(/yeniden bağlan/);
+  expect(_sl(site, { site: 'a', cookies_present: true, needs_reconnect: false, last_check: { at: 't', logged_in: null, reason: 'rate_limited' } })?.text).toMatch(/24 saat/);
+});

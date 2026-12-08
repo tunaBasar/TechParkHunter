@@ -45,6 +45,11 @@ export const Settings = z
     collect_times: z.array(z.string()),
     phone_cv_cache: z.number(),
     live_idle_minutes: z.number().optional(),
+    // Faz B: Easy Apply. Eski sunucuda yoksa kapalı sayılır.
+    easy_apply_enabled: z.boolean().optional(),
+    easy_apply_daily_limit: z.number().optional(),
+    easy_apply_min_interval_sec: z.number().optional(),
+    easy_apply_remaining_today: z.number().nullish(),
   })
   .loose();
 export type Settings = z.infer<typeof Settings>;
@@ -164,6 +169,7 @@ export const Job = z.object({
   remote: z.boolean().nullish(),
   description: str(),
   apply_url: str(),
+  apply_type: str(),
   posted_at: str(),
   collected_at: str(),
   salary: str(),
@@ -290,18 +296,19 @@ export const CookieImport = z
   .loose();
 export type CookieImport = z.infer<typeof CookieImport>;
 /** Sunucu oturum kontrolü nedeni. */
-export const CheckReason = z.enum(['verified', 'not_logged_in', 'blocked', 'no_check', 'error']);
+export const CheckReason = z.enum(['verified', 'not_logged_in', 'blocked', 'no_check', 'error', 'rate_limited']);
 export type CheckReason = z.infer<typeof CheckReason>;
 /** GET /api/live/sites/status: tarayıcı açmaz, son kontrol sonucunu verir. */
 export const SiteStatus = z.object({
   site: z.string().min(1),
   cookies_present: z.boolean(),
+  needs_reconnect: z.boolean().nullish().transform((v) => v ?? false),
   last_check: z.object({ at: z.string(), logged_in: z.boolean().nullable(), reason: CheckReason }).nullable(),
 });
 export type SiteStatus = z.infer<typeof SiteStatus>;
 export const SiteStatuses = z.array(SiteStatus);
 /** POST /api/live/sites/{site}/check */
-export const SiteCheck = z.object({ site: z.string(), logged_in: z.boolean().nullable(), reason: CheckReason });
+export const SiteCheck = z.object({ site: z.string(), logged_in: z.boolean().nullable(), reason: CheckReason, cached: z.boolean().nullish() });
 export type SiteCheck = z.infer<typeof SiteCheck>;
 /** GET /api/jobs/phone-sources */
 export const PhoneSource = z.object({ site: z.string().min(1), urls: z.array(z.string().url()), max_per_url: z.number().int().positive() });
@@ -393,3 +400,14 @@ export const Inbox = z
   })
   .loose();
 export type Inbox = z.infer<typeof Inbox>;
+
+// --- Faz B: kayıtlı cevaplar, paylaşılan adres ---------------------------------
+export const SavedAnswer = z.object({ id: z.union([z.string(), z.number()]).transform(String), question: z.string(), value: z.string() }).loose();
+export type SavedAnswer = z.infer<typeof SavedAnswer>;
+/** Liste düz dizi ya da {items} olarak gelebilir. */
+export const SavedAnswers = z
+  .union([z.array(SavedAnswer), z.object({ items: z.array(SavedAnswer) }).loose()])
+  .transform((v) => (Array.isArray(v) ? v : v.items));
+/** POST /api/jobs/save-url */
+export const SaveUrlResult = z.object({ job_id: z.union([z.string(), z.number()]).transform(String), created: z.boolean().nullish() }).loose();
+export type SaveUrlResult = z.infer<typeof SaveUrlResult>;

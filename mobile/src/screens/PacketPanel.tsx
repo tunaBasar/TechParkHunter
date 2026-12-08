@@ -243,7 +243,7 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
           {editable ? (
             <Stack gap={space.sm}>
               <Button title={dirty ? 'Düzenlemeleri kaydet' : 'Kaydedildi'} icon="save-outline" disabled={!dirty} busy={save.isPending} onPress={() => save.mutate(undefined)} />
-              <Button title="Formu doldur" kind="primary" icon="desktop-outline" busy={fill.isPending} onPress={() => fill.mutate(false)} />
+              <Button title="Sunucu tarayıcısında doldur" icon="desktop-outline" busy={fill.isPending} onPress={() => fill.mutate(false)} />
               <Txt variant="tiny" muted>
                 Form sunucudaki tarayıcıda doldurulur ve son adımda durur. “Başvur”a canlı görünümde sen basarsın.
               </Txt>

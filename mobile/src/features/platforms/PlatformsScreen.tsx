@@ -3,7 +3,7 @@
  * (GET /api/live/sites/status, "Yeniden dene" = POST /api/live/sites/{site}/check).
  * Sunucuya erişemeyen sitede (Indeed) çerez sunucuya gönderilmez; ilanlar telefondan alınır.
  */
-import { useCallback, useRef } from 'react';
+import { useCallback } from 'react';
 import { Platform, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -17,6 +17,7 @@ import { Button, Card, Empty, ErrorBox, Loading, Row, Screen, Txt } from '@/ui';
 import { INJECT_PROBE, probeResult, type PhoneCheckResult } from '@/features/weblogin/nav';
 import { hiddenSupported, useHiddenPage } from '@/features/phonecollect/HiddenPage';
 import { usePhoneCollect } from '@/features/phonecollect/PhoneCollect';
+import { hiddenQueue } from '@/features/refresh/schedule';
 import { phoneLine, serverLine, type Tone } from './status';
 
 const TONE_COLOR = { ok: 'apply', warn: 'maybe', err: 'danger', info: 'muted' } as const;
@@ -41,19 +42,16 @@ export default function PlatformsScreen() {
   const sites = useQuery({ queryKey: ['live-sites'], queryFn: api.live.sites, staleTime: 60_000 });
   const status = useQuery({ queryKey: ['live-status'], queryFn: api.live.status });
   const { element, load } = useHiddenPage();
-  const chain = useRef<Promise<unknown>>(Promise.resolve());
   const collector = usePhoneCollect();
 
   /** Tek gizli sayfa: kontroller sırayla çalışır. */
   const probe = useCallback(
     (s: LiveSite) => {
-      const p = chain.current.then(async (): Promise<PhoneCheckResult | 'none'> => {
+      return hiddenQueue.run(async (): Promise<PhoneCheckResult | 'none'> => {
         const m = await load(s.login_url, INJECT_PROBE, 20_000);
         if (!m || typeof m.url !== 'string') return 'unknown';
         return probeResult(s.login_url, { url: m.url, title: typeof m.title === 'string' ? m.title : '', password: m.password === true, logout: m.logout === true });
       });
-      chain.current = p.catch(() => undefined);
-      return p;
     },
     [load],
   );

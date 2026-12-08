@@ -11,6 +11,9 @@ import { getItem, setItem } from '@/lib/storage';
 import { useToast } from '@/ui/Toast';
 import { INJECT_HARVEST, dueForCollect } from './extract';
 import { hiddenSupported, useHiddenPage } from './HiddenPage';
+import { hiddenQueue } from '@/features/refresh/schedule';
+import { ShareBridge } from '@/features/share/ShareBridge';
+import { SessionRefresh } from '@/features/refresh/SessionRefresh';
 import { runPhoneCollect, summaryText, type CollectSummary } from './run';
 
 const LAST_KEY = 'tph_phone_collect_at';
@@ -43,7 +46,7 @@ export function PhoneCollectProvider({ children }: { children: ReactNode }) {
         const summary = await runPhoneCollect({
           sites: api.live.sites,
           sources: api.phone.sources,
-          load: (url) => load(url, INJECT_HARVEST, 30_000),
+          load: (url) => hiddenQueue.run(() => load(url, INJECT_HARVEST, 30_000)),
           ingest: api.phone.ingest,
           sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
           cancelled: () => !alive.current,
@@ -80,7 +83,8 @@ export function PhoneCollectProvider({ children }: { children: ReactNode }) {
   const value = useMemo(() => ({ running, last, run, supported: hiddenSupported }), [running, last, run]);
   return (
     <PhoneCollectCtx.Provider value={value}>
-      {children}
+      <SessionRefresh>{children}</SessionRefresh>
+      <ShareBridge />
       {element}
     </PhoneCollectCtx.Provider>
   );
