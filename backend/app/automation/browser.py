@@ -16,7 +16,9 @@ import fcntl
 import os
 import platform
 import random
+import logging
 import shutil
+import socket
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator
@@ -35,6 +37,42 @@ class BrowserBusy(RuntimeError):
 
 def profile_dir() -> Path:
     return Path(settings.BROWSER_PROFILE_DIR).expanduser()
+
+
+log = logging.getLogger(__name__)
+_SINGLETON_FILES = ("SingletonLock", "SingletonCookie", "SingletonSocket")
+
+
+def clear_stale_singleton(pdir: Path) -> bool:
+    """Eski konteynerden kalan Chromium Singleton* dosyalarını siler. Silindiyse True."""
+    lock = pdir / "SingletonLock"
+    if not os.path.lexists(lock):
+        return False
+    try:
+        target = os.readlink(lock)
+    except OSError:
+        target = ""
+    host, _, pid_s = target.rpartition("-")
+    stale = True
+    if host == socket.gethostname() and pid_s.isdigit():
+        try:
+            os.kill(int(pid_s), 0)
+            stale = False
+        except ProcessLookupError:
+            stale = True
+        except PermissionError:
+            stale = False
+    if not stale:
+        return False
+    log.warning("Bayat Chromium kilidi siliniyor: %s -> %s", lock, target)
+    for name in _SINGLETON_FILES:
+        try:
+            os.unlink(pdir / name)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            log.warning("Silinemedi: %s", name)
+    return True
 
 
 def _get_process_lock() -> asyncio.Lock:
@@ -95,10 +133,22 @@ async def browser_session(headless: bool | None = None, *, lock_timeout: float =
     try:
         fd = await _acquire_file_lock(pdir.parent / (pdir.name + ".lock"), lock_timeout)
         async with async_playwright() as pw:
-            context = await pw.chromium.launch_persistent_context(
-                str(pdir), headless=resolve_headless(headless), channel=resolve_channel(),
-                locale="tr-TR", viewport={"width": 1280, "height": 900},
-            )
+            cleared = clear_stale_singleton(pdir)
+
+            async def _launch():
+                return await pw.chromium.launch_persistent_context(
+                    str(pdir), headless=resolve_headless(headless), channel=resolve_channel(),
+                    locale="tr-TR", viewport={"width": 1280, "height": 900},
+                )
+
+            try:
+                context = await _launch()
+            except Exception as exc:
+                if type(exc).__name__ == "TargetClosedError" and (
+                        cleared or clear_stale_singleton(pdir)):
+                    context = await _launch()
+                else:
+                    raise
             try:
                 yield context
             finally:
