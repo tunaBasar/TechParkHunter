@@ -188,6 +188,30 @@ Sahiplik: `tenancy` (backend/, docs/api_contract.md), `mobile-auth` (mobile/).
   (Tuna aynı şifreyle girer), veritabanı ve veri dosyaları `users/1/` altına taşınır, ortak dizin
   oluşturulur. İdempotent; ikinci çalıştırma bir şey değiştirmez. Önce yedek alır.
 
+## Faz B1: platform bağlantıları (giriş)
+
+Bulgular (koordinatör, 2026-12-08, sunucu tarayıcısından): LinkedIn, Kariyer.net, Youthall ve Secretcv
+sunucudan açılıyor (200). Indeed her sayfada 403 "Ek Doğrulama Gerekiyor" veriyor: telefonda alınan
+`cf_clearance` IP'ye bağlı, sunucuya aktarmak işe yaramaz. LinkedIn çerez aktarımı çalışıyor (feed açık),
+ama sunucudaki kontrol tek seferlik bir Playwright hatasında "doğrulanamadı" diyor.
+
+Sahiplik: `login-backend-b1` (backend/, docs/api_contract.md), `login-mobile-b1` (mobile/).
+
+### Sözleşme
+- `GET /api/live/sites` her öğeye ek alanlar (mevcutlar aynen): `server_reachable: bool` (Indeed false),
+  `phone_collect: bool` (Indeed true), `check: "server" | "phone" | "none"`.
+- `GET /api/live/sites/status` -> `[{site, cookies_present: bool, last_check: {at, logged_in: bool|null, reason}|null}]`
+  (tarayıcı açmaz; son kontrol sonucu kullanıcı DB'sinde saklanır).
+- `POST /api/live/sites/{site}/check` -> `{site, logged_in: bool|null, reason}`; tarayıcıyla kontrol eder,
+  geçici hatada bir kez yeniden dener; sonucu saklar. `reason`: verified | not_logged_in | blocked | no_check | error.
+- `POST /api/live/cookies` yanıtı aynen; içindeki kontrol de yeniden denemeli ve `last_check`'i yazar.
+- `GET /api/jobs/phone-sources` -> `[{site: "indeed", urls: [arama sonuç adresi, ...], max_per_url: 30}]`
+  (kullanıcının Arama Profili / kaynak ayarındaki sorgu ve şehirlerden üretilir; telefon bu adresleri kendi
+  tarayıcısında açıp ilanları çıkarır).
+- `POST /api/jobs/ingest {site, jobs: [{external_id, title, company, location?, url, description?, posted_at?}]}`
+  -> `{received, created, updated, skipped}`; en fazla 200 ilan; kullanıcının DB'sine mevcut iş kayıt ve
+  puanlama hattıyla yazılır (kaynak `<site>_phone`), aynı external_id tekrar gelirse günceller.
+
 ## Kod ilkeleri
 
 - Kullanıcı tercihleri (şehir, maaş, başlangıç, hariç şirketler, yazım tarzı)
