@@ -1,0 +1,269 @@
+import { useCallback, useMemo, useState } from 'react';
+import { FlatList, Linking, StyleSheet, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/api';
+import type { QueueItem } from '@/api/schemas';
+import { fmtDateTime } from '@/lib/format';
+import { useAction, useRefresh } from '@/lib/hooks';
+import { space, useTheme } from '@/theme';
+import { BottomBar, Button, Card, Checkbox, Chip, ConfirmSheet, Empty, ErrorBox, Field, IconButton, Loading, Notice, Pill, Row, Sheet, Stack, Toggle, Txt, type Tone } from '@/ui';
+import { useToast } from '@/ui/Toast';
+
+const NOTE_LIMIT = 300;
+type QType = 'email' | 'linkedin_invite';
+const STATUS: Record<string, [string, Tone]> = {
+  draft: ['Taslak', 'skip'],
+  approved: ['Sırada', 'info'],
+  sending: ['Gönderiliyor', 'info'],
+  failed: ['Hata', 'danger'],
+  sent: ['Gönderildi', 'apply'],
+  replied: ['Cevap geldi', 'apply'],
+  bounced: ['Geri döndü', 'danger'],
+};
+const isEditable = (r: QueueItem) => r.status === 'draft' || r.status === 'failed';
+
+function ProgressBar({ value, max }: { value: number; max: number }) {
+  const { c } = useTheme();
+  const pct = max > 0 ? Math.round((value / max) * 100) : 0;
+  return (
+    <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max, now: value }} style={{ height: 8, borderRadius: 4, backgroundColor: c.surface2, overflow: 'hidden' }}>
+      <View style={{ width: `${pct}%`, height: '100%', backgroundColor: c.primary }} />
+    </View>
+  );
+}
+
+function QueueCard({ r, selected, onToggle, onEdit, onRemove, onUnapprove }: { r: QueueItem; selected: boolean; onToggle: () => void; onEdit: () => void; onRemove: () => void; onUnapprove: () => void }) {
+  const editable = isEditable(r);
+  const [label, tone] = STATUS[r.status] ?? [r.status, 'skip'];
+  return (
+    <Card>
+      <Row style={{ alignItems: 'flex-start' }}>
+        {editable ? <Checkbox checked={selected} onChange={onToggle} label={`${r.company} taslağını seç`} /> : <View style={{ width: 26 }} />}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Txt variant="title" numberOfLines={1}>
+            {r.company || 'Şirket'}
+          </Txt>
+          <Txt variant="small" muted numberOfLines={1}>
+            {r.to || r.to_addr || r.contact_name}
+            {r.contact_title ? ` · ${r.contact_title}` : ''}
+          </Txt>
+        </View>
+        <Pill label={label} tone={tone} />
+      </Row>
+      {r.job_title ? <Txt variant="tiny" muted>{`İlan: ${r.job_title}`}</Txt> : null}
+      {r.subject ? <Txt variant="small" weight="700">{r.subject}</Txt> : null}
+      <Txt variant="small" muted numberOfLines={3}>
+        {r.body || (r.type === 'linkedin_invite' ? 'Notsuz davet' : '')}
+      </Txt>
+      <Row style={{ flexWrap: 'wrap' }}>
+        {r.attachment_name ? <Pill label={`Ek: ${r.attachment_name}`} tone="primary" /> : null}
+        {r.type === 'linkedin_invite' && r.without_note ? <Pill label="Notsuz gönderilecek" tone="maybe" /> : null}
+        {r.sent_at ? <Txt variant="tiny" muted>{`Gönderildi: ${fmtDateTime(r.sent_at)}`}</Txt> : null}
+      </Row>
+      {r.error ? <Notice kind="err">{r.error}</Notice> : null}
+      {r.warnings.map((w) => (
+        <Notice key={w} kind="warn">
+          {w}
+        </Notice>
+      ))}
+      <Row gap={0} style={{ justifyContent: 'flex-end' }}>
+        {r.profile_url ? <IconButton icon="open-outline" label="Profili aç" onPress={() => Linking.openURL(r.profile_url)} /> : null}
+        {editable ? <IconButton icon="create-outline" label={`${r.company} taslağını düzenle`} onPress={onEdit} /> : null}
+        {r.status === 'approved' ? <IconButton icon="arrow-undo-outline" label={`${r.company} onayını geri al`} onPress={onUnapprove} /> : null}
+        {editable || r.status === 'approved' ? <IconButton icon="trash-outline" color="danger" label={`${r.company} taslağını sil`} onPress={onRemove} /> : null}
+      </Row>
+    </Card>
+  );
+}
+
+export default function Queue() {
+  const router = useRouter();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const [type, setType] = useState<QType>('email');
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const [edit, setEdit] = useState<QueueItem | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const [del, setDel] = useState<QueueItem | null>(null);
+
+  const prog = useQuery({
+    queryKey: ['queue', 'progress'],
+    queryFn: api.queue.progress,
+    refetchInterval: (q) => (q.state.data && (q.state.data.queued > 0 || q.state.data.running) ? 5000 : false),
+  });
+  const p = prog.data;
+  const active = !!p && (p.queued > 0 || p.running);
+  const list = useQuery({ queryKey: ['queue', type], queryFn: () => api.queue.list(type), refetchInterval: active ? 5000 : false });
+  const refresh = useRefresh(useCallback(() => Promise.all([list.refetch(), prog.refetch()]), [list, prog]));
+
+  const rows = useMemo(() => list.data ?? [], [list.data]);
+  const drafts = rows.filter(isEditable);
+  const chosen = drafts.filter((r) => sel.has(r.id));
+  const allSel = drafts.length > 0 && chosen.length === drafts.length;
+  const lim = p?.limits?.[type];
+  const inv = [['queue']];
+
+  const toggle = (id: number) =>
+    setSel((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
+  const approve = useAction(() => api.queue.approve(chosen.map((r) => r.id)), {
+    invalidate: inv,
+    onSuccess: (res) => {
+      if (res.queued) toast(`${res.queued} taslak gönderim sırasına alındı. Limitli ve aralıklı gönderilir.`);
+      if (res.rejected.length) toast(`${res.rejected.length} taslak onaylanmadı: ${res.rejected[0].reason}`, 'err');
+      if (res.progress) qc.setQueryData(['queue', 'progress'], res.progress);
+      setSel(new Set());
+      setConfirm(false);
+    },
+  });
+  const save = useAction(
+    (e: QueueItem) =>
+      api.queue.patch(e.id, e.type === 'email' ? { subject: e.subject, body: e.body, to_addr: e.to_addr } : { body: e.body, without_note: e.without_note }),
+    { ok: 'Taslak kaydedildi.', invalidate: inv, onSuccess: () => setEdit(null) },
+  );
+  const remove = useAction((r: QueueItem) => api.queue.remove(r.id), {
+    ok: 'Silindi.',
+    invalidate: inv,
+    onSuccess: (_, r) => {
+      setDel(null);
+      setSel((s) => {
+        const n = new Set(s);
+        n.delete(r.id);
+        return n;
+      });
+    },
+  });
+  const unapprove = useAction((r: QueueItem) => api.queue.patch(r.id, { status: 'draft' }), { ok: 'Onay geri alındı.', invalidate: inv });
+  const resume = useAction(() => api.queue.resumeLinkedin(), { ok: 'LinkedIn gönderimi yeniden açıldı.', invalidate: inv });
+
+  const header = (
+    <Stack style={{ marginBottom: space.md }}>
+      {p?.linkedin_pause ? (
+        <Notice kind="err" action={<Button small title="Hesabı kontrol ettim, devam et" busy={resume.isPending} onPress={() => resume.mutate(undefined)} />}>
+          {`LinkedIn gönderimi durduruldu. ${p.linkedin_pause.message} Bekleyen davetler ${fmtDateTime(p.linkedin_pause.until)} tarihine kadar beklemede.`}
+        </Notice>
+      ) : null}
+      {p?.login_wall && !p.linkedin_pause ? (
+        <Notice kind="warn" action={<Button small title="Kaynaklar" onPress={() => router.push('/kaynaklar')} />}>
+          LinkedIn oturumu kapalı. İK araması ve davetler için Kaynaklar'dan giriş yap.
+        </Notice>
+      ) : null}
+      {p?.note_quota_exhausted && type === 'linkedin_invite' ? (
+        <Notice kind="warn">Ücretsiz LinkedIn hesabında not hakkı bitmiş görünüyor. Davetleri notsuz göndermek için taslakta "Notsuz gönder"i aç.</Notice>
+      ) : null}
+      {active && p && p.total > 0 ? (
+        <Card>
+          <Txt variant="small" weight="700">{`Gönderim sürüyor: ${p.sent} / ${p.total}`}</Txt>
+          <ProgressBar value={p.sent} max={p.total} />
+          <Txt variant="tiny" muted>
+            Mesajlar birkaç dakika arayla ve günlük sınıra uyarak gider; sınır dolunca kalanlar yarına kalır.
+          </Txt>
+        </Card>
+      ) : null}
+      <Row>
+        <Chip label="Mail" icon="mail-outline" selected={type === 'email'} onPress={() => { setType('email'); setSel(new Set()); }} />
+        <Chip label="LinkedIn daveti" icon="person-add-outline" selected={type === 'linkedin_invite'} onPress={() => { setType('linkedin_invite'); setSel(new Set()); }} />
+      </Row>
+      {lim ? (
+        <Stack gap={4}>
+          <Txt variant="small" muted>
+            {`Bugün: ${lim.sent} / ${lim.limit} gönderildi${lim.remaining === 0 ? '. Günlük sınır doldu, kalanlar yarın gider.' : `, ${lim.remaining} hak kaldı.`}`}
+          </Txt>
+          <ProgressBar value={lim.sent} max={Math.max(lim.limit, 1)} />
+        </Stack>
+      ) : null}
+      {type === 'linkedin_invite' ? (
+        <Notice kind="warn" icon="logo-linkedin">
+          LinkedIn davetleri hesabın adına gider. Haftalık sınır, uyarı ya da doğrulama görülürse gönderim hemen durur ve bildirim gelir.
+        </Notice>
+      ) : null}
+      {drafts.length > 0 ? (
+        <Row>
+          <Checkbox checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(drafts.map((r) => r.id)))} label="Tümünü seç" />
+          <Txt variant="small">{`Tümünü seç (${drafts.length})`}</Txt>
+        </Row>
+      ) : null}
+    </Stack>
+  );
+
+  return (
+    <View style={{ flex: 1 }}>
+      <FlatList
+        data={list.isLoading || list.isError ? [] : rows}
+        keyExtractor={(r) => String(r.id)}
+        renderItem={({ item }) => (
+          <QueueCard r={item} selected={sel.has(item.id)} onToggle={() => toggle(item.id)} onEdit={() => setEdit({ ...item })} onRemove={() => setDel(item)} onUnapprove={() => unapprove.mutate(item)} />
+        )}
+        ItemSeparatorComponent={() => <View style={{ height: space.md }} />}
+        contentContainerStyle={styles.list}
+        ListHeaderComponent={header}
+        refreshControl={refresh}
+        ListEmptyComponent={
+          list.isLoading ? (
+            <Loading />
+          ) : list.isError ? (
+            <ErrorBox error={list.error} onRetry={() => list.refetch()} />
+          ) : (
+            <Empty icon="paper-plane-outline" title="Onay bekleyen taslak yok">
+              Puanı eşiğin üstündeki ilanlar için hazırlanan taslaklar burada birikir.
+            </Empty>
+          )
+        }
+      />
+      {chosen.length > 0 ? (
+        <BottomBar>
+          <Button style={{ flex: 1 }} kind="primary" icon="send" title={`Onayla ve gönder (${chosen.length})`} onPress={() => setConfirm(true)} />
+        </BottomBar>
+      ) : null}
+
+      <ConfirmSheet
+        visible={confirm}
+        title="Seçilenleri onayla ve gönder"
+        text={`${chosen.length} taslak sırayla, birkaç dakika arayla ve günlük sınıra uyarak gönderilecek. Gönderilen bir mesaj geri alınamaz.`}
+        confirmLabel={`Onayla ve gönder (${chosen.length})`}
+        busy={approve.isPending}
+        onClose={() => setConfirm(false)}
+        onConfirm={() => approve.mutate(undefined)}
+      />
+      <ConfirmSheet visible={!!del} danger title="Taslak silinsin mi?" text={`${del?.company ?? ''} taslağı silinecek.`} confirmLabel="Sil" busy={remove.isPending} onClose={() => setDel(null)} onConfirm={() => del && remove.mutate(del)} />
+      <Sheet visible={!!edit} title="Taslağı düzenle" onClose={() => setEdit(null)}>
+        {edit ? (
+          <>
+            {edit.type === 'email' ? (
+              <>
+                <Field label="Alıcı" value={edit.to_addr} onChangeText={(to_addr) => setEdit({ ...edit, to_addr })} keyboardType="email-address" autoCapitalize="none" />
+                <Field label="Konu" value={edit.subject} onChangeText={(subject) => setEdit({ ...edit, subject })} />
+              </>
+            ) : null}
+            <Field
+              label={edit.type === 'email' ? 'Metin' : 'Bağlantı notu'}
+              multiline
+              style={{ minHeight: 200 }}
+              value={edit.body}
+              maxLength={edit.type === 'email' ? undefined : NOTE_LIMIT}
+              onChangeText={(body) => setEdit({ ...edit, body })}
+              hint={edit.type !== 'email' ? `${edit.body.length} / ${NOTE_LIMIT}` : undefined}
+            />
+            {edit.type === 'linkedin_invite' ? (
+              <Row>
+                <Toggle value={edit.without_note} onChange={(without_note) => setEdit({ ...edit, without_note })} label="Notsuz gönder" />
+                <Txt variant="small" style={{ flex: 1 }}>
+                  Notsuz gönder (ücretsiz hesapta not hakkı bittiyse)
+                </Txt>
+              </Row>
+            ) : null}
+            <Button title="Kaydet" kind="primary" icon="save-outline" busy={save.isPending} onPress={() => save.mutate(edit)} />
+          </>
+        ) : null}
+      </Sheet>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({ list: { padding: space.lg, paddingBottom: 140 } });

@@ -1,0 +1,330 @@
+/**
+ * Backend yanıt şemaları. Biçimin kaynağı GERÇEK backend (backend/app/**), mock değil.
+ * Her yanıt burada doğrulanır, tipler şemadan türetilir. Bilinmeyen alanlar atılır;
+ * backend'in null döndürebildiği metin alanları '' olarak normalleştirilir.
+ */
+import { z } from 'zod';
+
+// --- yardımcılar ---------------------------------------------------------------
+export const str = () => z.string().nullish().transform((v) => v ?? '');
+export const num = () => z.number().nullish().transform((v) => v ?? null);
+export const bool = () =>
+  z.union([z.boolean(), z.number()]).nullish().transform((v) => Boolean(v));
+export const strList = () =>
+  z.array(z.unknown()).nullish().transform((v) => (v ?? []).map((x) => (typeof x === 'string' ? x : JSON.stringify(x))));
+const id = z.union([z.string(), z.number()]);
+const anyDict = z.record(z.string(), z.unknown());
+
+// --- giriş ----------------------------------------------------------------------
+export const AuthStatus = z.object({ initialized: z.boolean(), setup_code_required: bool() });
+export const Token = z.object({ token: z.string().min(1), expires_at: z.unknown().optional() });
+export const Ok = z.object({ ok: z.boolean().optional() }).loose();
+
+// --- ayarlar, sırlar -------------------------------------------------------------
+export const Settings = z
+  .object({
+    ai_eval_threshold: z.number(),
+    outreach_threshold: z.number(),
+    daily_invite_limit: z.number(),
+    daily_email_limit: z.number(),
+    cv_retention_days: z.number(),
+    collect_times: z.array(z.string()),
+    phone_cv_cache: z.number(),
+    live_idle_minutes: z.number().optional(),
+  })
+  .loose();
+export type Settings = z.infer<typeof Settings>;
+
+export const Secret = z.object({ name: z.string(), set: bool(), updated_at: str() });
+export const Secrets = z.array(Secret);
+
+// --- başvurular (platform/applications.py) -----------------------------------
+export const Application = z.object({
+  id: id,
+  company: str(),
+  position: str(),
+  channel: str(),
+  location: str(),
+  applied_at: str(),
+  status: str(),
+  notes: str(),
+  source_ref: str(),
+  cv_path: str(),
+  packet_id: z.string().nullish(),
+  title: z.string().nullish(),
+});
+export type Application = z.infer<typeof Application>;
+export const Applications = z.array(Application);
+
+export const ImportResult = anyDict;
+
+// --- Arama Profili, Hayat Belgesi ----------------------------------------------
+export const Profile = z.object({ text: str(), updated_at: str() });
+export const KnowledgeDoc = z.object({ id: id, filename: str(), kind: str(), size: z.number().nullish().transform((v) => v ?? 0), created_at: str() });
+export type KnowledgeDoc = z.infer<typeof KnowledgeDoc>;
+export const KnowledgeDocs = z.array(KnowledgeDoc);
+export const Suggestion = z.object({ id: id, source_url: str(), text: str(), evidence: str(), status: str(), created_at: str() });
+export type Suggestion = z.infer<typeof Suggestion>;
+export const Suggestions = z.array(Suggestion);
+export const EnrichState = z.object({
+  running: bool(),
+  started: bool().optional(),
+  last: z
+    .object({
+      error: z.string().nullish(),
+      read: z.number().nullish(),
+      suggestions: z.number().nullish(),
+      errors: z.array(z.object({ url: str(), error: str() }).loose()).nullish(),
+    })
+    .loose()
+    .nullish(),
+});
+export type EnrichState = z.infer<typeof EnrichState>;
+
+// --- sağlayıcılar ----------------------------------------------------------------
+export const Provider = z.object({
+  id: z.string(),
+  type: z.string(),
+  mode: z.string(),
+  label: str(),
+  model: str(),
+  status: str(),
+  last_error: str(),
+  has_secret: bool(),
+  created_at: str(),
+});
+export type Provider = z.infer<typeof Provider>;
+export const Providers = z.array(Provider);
+/** 8 görev -> sağlayıcı id; `models` görev başına isteğe bağlı model (yoksa sağlayıcı varsayılanı). */
+export const ROUTING_TASKS = ['evaluate', 'cv', 'cover_letter', 'answers', 'outreach', 'alerts', 'validate', 'enrich'] as const;
+export type RoutingTask = (typeof ROUTING_TASKS)[number];
+const pid = z.string().nullish().transform((v) => v ?? null);
+export const Routing = z.object({
+  evaluate: pid,
+  cv: pid,
+  cover_letter: pid,
+  answers: pid,
+  outreach: pid,
+  alerts: pid,
+  validate: pid,
+  enrich: pid,
+  models: z.record(z.string(), z.string().nullable()).optional(),
+  thinking: z.record(z.string(), z.string().nullable()).optional(),
+});
+
+/** GET /api/ai/recommendations: sağlayıcı türüne göre görev başına model/düşünme TAVSİYESİ. */
+const Rec = z.object({ model: str(), thinking: z.string().nullish().transform((v) => v ?? null), reason: str() });
+export type Rec = z.infer<typeof Rec>;
+export const Recommendations = z.object({
+  checked_at: str(),
+  thinking_levels: z.array(z.string()).nullish().transform((v) => v ?? ['off', 'low', 'medium', 'high']),
+  providers: z.array(
+    z.object({ type: z.string(), mode: z.string(), label: str(), note: str(), sources: strList(), tasks: z.record(z.string(), Rec).nullish().transform((v) => v ?? {}) }),
+  ),
+});
+export type Recommendations = z.infer<typeof Recommendations>;
+export type Routing = z.infer<typeof Routing>;
+export const ProviderTest = z.object({ ok: z.boolean(), error: str(), sample: str(), status: str() });
+
+// --- ilanlar ---------------------------------------------------------------------
+export const AiEval = z
+  .object({
+    score: z.number().nullish(),
+    decision: z.string().nullish(),
+    reasons: strList(),
+    reason: str(),
+    risks: strList(),
+    evaluated_at: str(),
+  })
+  .loose();
+export type AiEval = z.infer<typeof AiEval>;
+
+/** Liste (_summary) ve detay (ham model_dump) farklı `ats` biçimleri döner; ikisi de kabul. */
+export const Job = z.object({
+  id: z.string(),
+  source: str(),
+  url: str(),
+  title: str(),
+  company: str(),
+  location: str(),
+  remote: z.boolean().nullish(),
+  description: str(),
+  apply_url: str(),
+  posted_at: str(),
+  collected_at: str(),
+  salary: str(),
+  status: str(),
+  ats_score: num(),
+  ats: anyDict.nullish().transform((v) => v ?? {}),
+  ai_eval: anyDict.nullish().transform((v) => v ?? {}),
+  notes: str(),
+  tags: strList(),
+});
+export type Job = z.infer<typeof Job>;
+export const JobList = z.object({ jobs: z.array(Job), total: z.number() });
+export const ManualJobResult = z.object({ id: z.string(), existing: bool() });
+export const CollectResult = z.object({ collected: num(), new: num(), sources: anyDict.nullish() }).loose();
+export const EvaluateOne = z.object({ job_id: z.string(), ai_eval: AiEval });
+export const EvaluateBatch = anyDict;
+
+export const Source = z
+  .object({
+    id: z.string(),
+    type: str(),
+    name: str(),
+    enabled: bool(),
+    needs_browser: bool(),
+    session: str(),
+    queries: z.array(z.string()).nullish(),
+    last_run: anyDict.nullish(),
+  })
+  .loose();
+export type Source = z.infer<typeof Source>;
+export const SourcesResp = z.object({ sources: z.array(Source) }).loose();
+
+export const Alert = z.object({
+  id: id,
+  site: str(),
+  query: str(),
+  location: str(),
+  status: str(),
+  reason: str(),
+  last_error: str(),
+});
+export type Alert = z.infer<typeof Alert>;
+export const Alerts = z.object({ alerts: z.array(Alert) });
+
+export const Company = z
+  .object({
+    id: id,
+    name: str(),
+    sector: str(),
+    source: str(),
+    source_name: str(),
+    description: str(),
+    website: str(),
+    contact_email: str(),
+    application_status: str(),
+    notes: str(),
+  })
+  .loose();
+export type Company = z.infer<typeof Company>;
+export const Companies = z.object({ companies: z.array(Company), total: z.number(), page: num(), per_page: num(), total_pages: num() });
+
+// --- başvuru paketi, başvuran ----------------------------------------------------
+export const Applicant = z.object({
+  values: z.record(z.string(), z.union([z.string(), z.number(), z.null()]).transform((v) => (v == null ? '' : String(v)))),
+  fields: z.array(z.object({ key: z.string(), label: str() }).loose()),
+});
+export type Applicant = z.infer<typeof Applicant>;
+
+export const Answer = z.object({ key: str(), question: str(), answer: str(), source: str() });
+export type Answer = z.infer<typeof Answer>;
+export const Packet = z.object({
+  id: z.string(),
+  job_id: z.string(),
+  status: z.string(),
+  lang: str(),
+  cv_url: str(),
+  cover_letter: str(),
+  answers: z.array(Answer).nullish().transform((v) => v ?? []),
+  removed: z
+    .array(z.object({ section: str(), text: str(), reasons: strList() }).loose())
+    .nullish()
+    .transform((v) => v ?? []),
+  rewrites: z
+    .array(z.object({ section: str(), from: str(), to: str(), reasons: strList() }).loose())
+    .nullish()
+    .transform((v) => v ?? []),
+  warnings: strList(),
+  edit_warnings: strList(),
+  company_duplicate: z.array(z.unknown()).nullish().transform((v) => v ?? []),
+  company: str(),
+  title: str(),
+  apply_url: str(),
+  error: str(),
+  user_edited: bool(),
+  created_at: str(),
+  applied_at: str(),
+});
+export type Packet = z.infer<typeof Packet>;
+export const FillResult = z.object({ session_id: z.string(), state: str() });
+
+export const LiveSession = z
+  .object({ id: z.string(), kind: str(), site: str(), state: str(), reason: str(), url: str() })
+  .loose();
+export const LiveSessions = z.array(LiveSession);
+export const LiveLogin = z.object({ session_id: z.string(), state: str() });
+
+// --- Claude bağlayıcısı (MCP) -----------------------------------------------------
+export const McpInfo = z.object({ url: z.string(), configured: bool(), https: bool(), tools: strList() });
+export const McpClient = z.object({
+  client_id: z.string(),
+  name: str(),
+  redirect: str(),
+  connected_at: num(),
+  last_used_at: num(),
+  expires_at: num(),
+});
+export type McpClient = z.infer<typeof McpClient>;
+export const McpClients = z.array(McpClient);
+
+// --- onay kuyruğu ------------------------------------------------------------------
+export const QueueItem = z.object({
+  id: z.number(),
+  type: z.string(),
+  status: z.string(),
+  job_id: str(),
+  job_title: str(),
+  company: str(),
+  to: str(),
+  to_addr: str(),
+  contact_name: str(),
+  contact_title: str(),
+  profile_url: str(),
+  subject: str(),
+  body: str(),
+  attachment_name: str(),
+  without_note: bool(),
+  warnings: strList(),
+  error: str(),
+  created_at: str(),
+  approved_at: str(),
+  sent_at: str(),
+  reply_at: str(),
+});
+export type QueueItem = z.infer<typeof QueueItem>;
+export const Queue = z.array(QueueItem);
+const Limit = z.object({ limit: z.number(), sent: z.number(), remaining: z.number() });
+export const QueueProgress = z.object({
+  sent: z.number(),
+  total: z.number(),
+  queued: z.number(),
+  running: bool(),
+  limits: z.record(z.string(), Limit),
+  linkedin_pause: z.object({ reason: str(), message: str(), until: str() }).loose().nullish(),
+  note_quota_exhausted: bool(),
+  login_wall: bool(),
+});
+export type QueueProgress = z.infer<typeof QueueProgress>;
+export const ApproveResult = z.object({
+  queued: z.number(),
+  ids: z.array(z.number()),
+  rejected: z.array(z.object({ id: id, reason: str() })),
+  progress: QueueProgress.optional(),
+});
+export const OutreachResult = z
+  .object({ created: z.array(z.unknown()).nullish(), skipped: strList(), notes: strList() })
+  .loose();
+export const Inbox = z
+  .object({
+    configured: bool(),
+    ok: z.boolean().nullish(),
+    checked_at: str(),
+    replies: num(),
+    bounces: num(),
+    auto_replies: num(),
+    error: str(),
+  })
+  .loose();
+export type Inbox = z.infer<typeof Inbox>;

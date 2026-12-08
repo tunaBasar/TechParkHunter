@@ -1,0 +1,127 @@
+import type { z } from 'zod';
+
+/**
+ * Tek HTTP istemcisi. Sunucu adresi ve token AuthProvider tarafından `configure` ile verilir.
+ * Her JSON yanıt Zod şemasıyla doğrulanır; biçim uymazsa ApiError(kind: 'schema') atılır
+ * ve console.error ile "[zod]" önekiyle günlüğe yazılır (duman testi bunu hata sayar).
+ */
+export class ApiError extends Error {
+  status: number;
+  kind: 'http' | 'network' | 'schema';
+  constructor(message: string, status: number, kind: ApiError['kind'] = 'http') {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.kind = kind;
+  }
+}
+
+type Session = { server: string; token: string | null };
+const session: Session = { server: '', token: null };
+let unauthorized: (() => void) | null = null;
+
+export function configure(next: Partial<Session>) {
+  Object.assign(session, next);
+}
+export const getSession = (): Readonly<Session> => session;
+export function onUnauthorized(fn: (() => void) | null) {
+  unauthorized = fn;
+}
+
+export const apiUrl = (path: string, server = session.server) => `${server}/api${path}`;
+
+/** Canlı görünüm WebSocket adresi (mobile-live kullanır). */
+export function liveSocketUrl(sessionId: string): string {
+  return `${apiUrl(`/live/${sessionId}`).replace(/^http/, 'ws')}?token=${encodeURIComponent(session.token ?? '')}`;
+}
+
+export function qs(params?: Record<string, string | number | boolean | null | undefined>): string {
+  const parts: string[] = [];
+  Object.entries(params ?? {}).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '') parts.push(`${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
+  });
+  return parts.length ? `?${parts.join('&')}` : '';
+}
+
+export type RequestOptions = {
+  body?: unknown;
+  form?: FormData;
+  auth?: boolean;
+  server?: string;
+  signal?: AbortSignal;
+};
+
+export const authHeaders = (): Record<string, string> =>
+  session.token ? { Authorization: `Bearer ${session.token}` } : {};
+
+async function raw(method: string, path: string, opts: RequestOptions = {}): Promise<Response> {
+  const { body, form, auth = true, server, signal } = opts;
+  const base = server ?? session.server;
+  if (!base) throw new ApiError('Sunucu adresi tanımlı değil.', 0, 'network');
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (auth) Object.assign(headers, authHeaders());
+  if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
+  let res: Response;
+  try {
+    res = await fetch(apiUrl(path, base), {
+      method,
+      headers,
+      body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
+      signal,
+    });
+  } catch {
+    throw new ApiError('Sunucuya ulaşılamadı. İnternet bağlantını ve sunucu adresini kontrol et.', 0, 'network');
+  }
+  if (res.status === 401 && auth) {
+    session.token = null;
+    unauthorized?.();
+  }
+  if (!res.ok) {
+    let detail: string | null = null;
+    try {
+      const d = await res.json();
+      if (typeof d?.detail === 'string') detail = d.detail;
+      else if (Array.isArray(d?.detail) && d.detail[0]?.msg) detail = String(d.detail[0].msg);
+    } catch {
+      // gövde JSON değil
+    }
+    throw new ApiError(detail ?? `İstek başarısız (${res.status}).`, res.status);
+  }
+  return res;
+}
+
+export function parseWith<S extends z.ZodType>(schema: S, data: unknown, where: string): z.output<S> {
+  const r = schema.safeParse(data);
+  if (!r.success) {
+    const issue = r.error.issues[0];
+    const msg = `${where}: ${issue?.path.join('.') || '(kök)'} ${issue?.message ?? ''}`;
+    console.error(`[zod] ${msg}`);
+    throw new ApiError(`Sunucu yanıtı beklenen biçimde değil (${msg}).`, -1, 'schema');
+  }
+  return r.data;
+}
+
+export async function request<S extends z.ZodType>(
+  method: string,
+  path: string,
+  schema: S,
+  opts: RequestOptions = {},
+): Promise<z.output<S>> {
+  const res = await raw(method, path, opts);
+  const text = await res.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new ApiError('Sunucu JSON olmayan bir yanıt döndü.', res.status, 'schema');
+    }
+  }
+  return parseWith(schema, data, `${method} ${path.split('?')[0]}`);
+}
+
+/** İkili içerik (PDF, zip). */
+export async function requestBlob(path: string, opts: RequestOptions = {}): Promise<Blob> {
+  const res = await raw('GET', path, opts);
+  return res.blob();
+}

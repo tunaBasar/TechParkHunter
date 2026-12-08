@@ -1,0 +1,67 @@
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ThemeProvider } from '@/theme';
+import { Button, DecisionPill, ErrorBox, Notice, ScoreBadge } from '@/ui';
+import { JobCard } from '@/screens/Feed';
+import { ApiError } from '@/api/client';
+import { Job } from '@/api/schemas';
+
+jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(() => Promise.resolve()), notificationAsync: jest.fn(() => Promise.resolve()), NotificationFeedbackType: {} }));
+jest.mock('@/features/push', () => ({ NotificationsBell: () => null }));
+
+const wrap = (ui: React.ReactElement) =>
+  render(
+    <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
+      <ThemeProvider>{ui}</ThemeProvider>
+    </SafeAreaProvider>,
+  );
+
+test('Button basılınca çağırır, meşgulken çağırmaz', async () => {
+  const fn = jest.fn();
+  const { rerender } = await wrap(<Button title="Kaydet" onPress={fn} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Kaydet' }));
+  expect(fn).toHaveBeenCalledTimes(1);
+  await rerender(
+    <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
+      <ThemeProvider>
+        <Button title="Kaydet" onPress={fn} busy />
+      </ThemeProvider>
+    </SafeAreaProvider>,
+  );
+  await fireEvent.press(screen.getByRole('button', { name: 'Kaydet' }));
+  expect(fn).toHaveBeenCalledTimes(1);
+});
+
+test('DecisionPill ve ScoreBadge Türkçe etiketler', async () => {
+  await wrap(
+    <>
+      <DecisionPill decision="apply" />
+      <DecisionPill decision={null} />
+      <ScoreBadge score={72} />
+    </>,
+  );
+  expect(screen.getByText('Başvur')).toBeTruthy();
+  expect(screen.getByText('Değerlendirilmedi')).toBeTruthy();
+  expect(screen.getByLabelText('Puan 72')).toBeTruthy();
+});
+
+test('ErrorBox mesajı gösterir ve tekrar dener', async () => {
+  const retry = jest.fn();
+  await wrap(<ErrorBox error={new ApiError('Sunucuya ulaşılamadı.', 0, 'network')} onRetry={retry} />);
+  expect(screen.getByText('Sunucuya ulaşılamadı.')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Tekrar dene' }));
+  expect(retry).toHaveBeenCalled();
+  await wrap(<Notice kind="warn">Dikkat</Notice>);
+  expect(screen.getByText('Dikkat')).toBeTruthy();
+});
+
+test('JobCard ilan özetini çizer ve id ile açar', async () => {
+  const job = Job.parse({ id: 'j1', title: 'Backend', company: 'ACME', location: 'Ankara', source: 'linkedin', ai_eval: { score: 80, decision: 'apply', reason: 'Uygun' } });
+  const open = jest.fn();
+  await wrap(<JobCard job={job} onPress={open} />);
+  expect(screen.getByText('Backend')).toBeTruthy();
+  expect(screen.getByText('ACME · Ankara')).toBeTruthy();
+  expect(screen.getByText('Uygun')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button'));
+  expect(open).toHaveBeenCalledWith('j1');
+});

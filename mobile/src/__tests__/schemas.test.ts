@@ -1,0 +1,90 @@
+import * as S from '@/api/schemas';
+import { atsOf, evalOf, isTime } from '@/lib/format';
+import { lruInsert, lruTouch } from '@/lib/cvCache';
+import { buildSettingsPayload } from '@/screens/Settings';
+
+// Örnekler GERÇEK backend biçiminden (backend/app/**, ~/.jcode/scratch/ui_real/get_shapes.json).
+test('Settings gerçek yanıtı', () => {
+  const r = S.Settings.parse({ ai_eval_threshold: 40, outreach_threshold: 70, daily_invite_limit: 10, daily_email_limit: 10, cv_retention_days: 30, collect_times: ['08:30'], phone_cv_cache: 10, live_idle_minutes: 15 });
+  expect(r.collect_times).toEqual(['08:30']);
+});
+
+test('Provider: last_error null -> boş metin', () => {
+  const p = S.Provider.parse({ id: 'x', type: 'openai', mode: 'api_key', label: 'L', model: null, status: 'untested', last_error: null, has_secret: true, created_at: 't' });
+  expect(p.last_error).toBe('');
+  expect(p.model).toBe('');
+});
+
+test('Queue öğesi: without_note 0/1 ve warnings', () => {
+  const q = S.QueueItem.parse({ id: 1, type: 'email', status: 'draft', without_note: 0, warnings: [], updated_at: null, to: 'a@b.c' });
+  expect(q.without_note).toBe(false);
+  expect(q.subject).toBe('');
+});
+
+test('Packet: JSON kolonları ve rewrites', () => {
+  const p = S.Packet.parse({ id: 'p', job_id: 'j', status: 'ready', answers: [{ key: 'k', question: 'Q', answer: 'A', source: 'profile' }], removed: [{ section: 's', text: 't', reasons: ['r'] }], rewrites: [{ kind: 'rewrite', section: 's', from: 'a', to: 'b', reasons: [] }], warnings: [], edit_warnings: [], company_duplicate: ['X'], user_edited: 0, applied_at: null, cv: {}, cv_info: {} });
+  expect(p.rewrites[0].to).toBe('b');
+  expect(p.user_edited).toBe(false);
+  expect(p.applied_at).toBe('');
+});
+
+test('Packet: eksik status reddedilir', () => {
+  expect(S.Packet.safeParse({ id: 'p', job_id: 'j' }).success).toBe(false);
+});
+
+test('Applications: gerçek alanlar (company, position, channel, status, applied_at)', () => {
+  const a = S.Applications.parse([{ id: 1, company: 'C', position: 'P', channel: 'linkedin', location: '', applied_at: '2026-01-01', status: 'gönderildi', notes: '', source_ref: 'r', cv_path: '' }]);
+  expect(a[0].position).toBe('P');
+});
+
+test('Jobs listesi ve kaynaklar nesne sarmalı', () => {
+  expect(S.JobList.parse({ jobs: [{ id: 'j', title: 'T', ats: { score: 1 }, ai_eval: {} }], total: 1 }).total).toBe(1);
+  expect(S.SourcesResp.parse({ sources: [{ id: 'linkedin', type: 'linkedin', name: 'LinkedIn', enabled: true, needs_browser: true, session: 'none' }], title_keywords: [] }).sources).toHaveLength(1);
+  expect(S.Alerts.parse({ alerts: [{ id: 1, site: 's', query: 'q', status: 'proposed' }] }).alerts[0].location).toBe('');
+});
+
+test('QueueProgress: linkedin_pause null', () => {
+  const p = S.QueueProgress.parse({ sent: 0, total: 0, queued: 0, running: false, limits: { email: { limit: 10, sent: 0, remaining: 10 } }, linkedin_pause: null, note_quota_exhausted: false, login_wall: false });
+  expect(p.limits.email.remaining).toBe(10);
+});
+
+test('atsOf: liste (özet) ve detay (ham tailored) biçimi', () => {
+  expect(atsOf({ ats: { score: 70, signals: ['x'], matched: ['Python'], missing: ['Go'] }, ats_score: null })).toMatchObject({ score: 70, signals: ['x'], matched: ['Python'], missing: ['Go'] });
+  expect(atsOf({ ats: { tailored: { score: 55, signals: ['y'], matched_labels: ['A'], missing_entirely_labels: ['B'] } }, ats_score: 55 })).toMatchObject({ score: 55, signals: ['y'], matched: ['A'], missing: ['B'] });
+});
+
+test('evalOf: eski Türkçe anahtarlar', () => {
+  expect(evalOf({ ai_eval: { puan: 61.4, karar: 'maybe', gerekce: 'g' } })).toMatchObject({ score: 61, decision: 'maybe', reason: 'g' });
+  expect(evalOf({ ai_eval: {} }).decision).toBeNull();
+});
+
+test('CV LRU: sınır aşılınca en eski düşer, dokunma öne alır', () => {
+  let idx = [] as { id: string; name: string; ts: number; size: number }[];
+  for (let i = 1; i <= 3; i++) idx = lruInsert(idx, { id: `p${i}`, name: '', ts: i, size: 1 }, 2).index;
+  expect(idx.map((e) => e.id)).toEqual(['p3', 'p2']);
+  const r = lruInsert(idx, { id: 'p4', name: '', ts: 4, size: 1 }, 2);
+  expect(r.drop.map((e) => e.id)).toEqual(['p2']);
+  expect(lruTouch(r.index, 'p3', 9)[0].id).toBe('p3');
+});
+
+test('Ayar formu doğrulaması', () => {
+  const form = { ai_eval_threshold: '40', outreach_threshold: '70', daily_invite_limit: '10', daily_email_limit: '10', cv_retention_days: '30', phone_cv_cache: '10' };
+  expect(buildSettingsPayload(form, ['19:30', '08:30']).payload?.collect_times).toEqual(['08:30', '19:30']);
+  expect(buildSettingsPayload({ ...form, cv_retention_days: '0' }, []).errors.cv_retention_days).toBeTruthy();
+  expect(buildSettingsPayload(form, ['8:3']).errors.collect_times).toBeTruthy();
+  expect(isTime('23:59')).toBe(true);
+});
+
+test('Routing: görev anahtarları + models (yeni biçim) ve eski biçim', () => {
+  const r = S.Routing.parse({ evaluate: null, cv: 'a1', cover_letter: null, answers: null, outreach: null, alerts: 'a1', enrich: null, validate: null, models: { cv: 'opus', alerts: null } });
+  expect(r.cv).toBe('a1');
+  expect(r.models?.cv).toBe('opus');
+  expect(S.Routing.parse({ evaluate: 'x' }).cv).toBeNull();
+  expect(S.Routing.safeParse({ evaluate: 5 }).success).toBe(false);
+});
+
+test('Recommendations + thinking', () => {
+  const rec = S.Recommendations.parse({ checked_at: '2026-12-08', thinking_levels: ['off', 'low', 'medium', 'high'], providers: [{ type: 'anthropic', mode: 'cli', label: 'Claude', note: 'n', sources: ['https://x'], tasks: { cv: { model: 'opus', thinking: 'high', reason: 'r' } } }] });
+  expect(rec.providers[0].tasks.cv.thinking).toBe('high');
+  expect(S.Routing.parse({ cv: 'a', thinking: { cv: 'high' } }).thinking?.cv).toBe('high');
+});

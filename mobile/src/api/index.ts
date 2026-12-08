@@ -1,0 +1,121 @@
+import { z } from 'zod';
+import { qs, request, requestBlob } from './client';
+import * as S from './schemas';
+
+export type UploadFile = { uri: string; name: string; mimeType?: string | null; file?: Blob | null };
+
+/** React Native FormData dosya nesnesi; web hedefinde gerçek File/Blob kullanılır. */
+export function fileForm(f: UploadFile): FormData {
+  const fd = new FormData();
+  if (f.file) fd.append('file', f.file as Blob, f.name);
+  else fd.append('file', { uri: f.uri, name: f.name, type: f.mimeType || 'application/octet-stream' } as unknown as Blob);
+  return fd;
+}
+
+const get = <T extends z.ZodType>(p: string, s: T) => request('GET', p, s);
+const send = <T extends z.ZodType>(m: string, p: string, s: T, body: unknown = {}) => request(m, p, s, { body });
+
+export type JobFilter = { status?: string; decision?: 'apply' | 'maybe' | 'skip'; q?: string; limit?: number };
+export type ProviderInput = { type: string; mode: string; label: string; secret?: string; model?: string };
+
+export const api = {
+  auth: {
+    status: (server: string) => request('GET', '/auth/status', S.AuthStatus, { auth: false, server }),
+    setup: (server: string, password: string, setup_code: string) =>
+      request('POST', '/auth/setup', S.Token, { auth: false, server, body: { password, setup_code } }),
+    login: (server: string, password: string) =>
+      request('POST', '/auth/login', S.Token, { auth: false, server, body: { password } }),
+    logout: () => send('POST', '/auth/logout', S.Ok),
+  },
+  settings: {
+    get: () => get('/settings', S.Settings),
+    put: (data: Partial<S.Settings>) => send('PUT', '/settings', S.Settings, data),
+  },
+  secrets: {
+    list: () => get('/secrets', S.Secrets),
+    put: (name: string, value: string) => send('PUT', `/secrets/${encodeURIComponent(name)}`, S.Secret, { value }),
+    remove: (name: string) => request('DELETE', `/secrets/${encodeURIComponent(name)}`, S.Ok),
+  },
+  exportZip: () => requestBlob('/export'),
+  importZip: (f: UploadFile) => request('POST', '/import', S.ImportResult, { form: fileForm(f) }),
+  applications: () => get('/applications', S.Applications),
+  profile: {
+    get: () => get('/profile/prompt', S.Profile),
+    put: (text: string) => send('PUT', '/profile/prompt', S.Profile, { text }),
+  },
+  knowledge: {
+    docs: () => get('/knowledge/docs', S.KnowledgeDocs),
+    upload: (f: UploadFile) => request('POST', '/knowledge/docs', S.KnowledgeDoc, { form: fileForm(f) }),
+    remove: (id: string | number) => request('DELETE', `/knowledge/docs/${id}`, S.Ok),
+    enrich: () => send('POST', '/knowledge/enrich', S.EnrichState.partial().loose()),
+    enrichStatus: () => get('/knowledge/enrich', S.EnrichState),
+    suggestions: () => get('/knowledge/suggestions', S.Suggestions),
+    decide: (id: string | number, accept: boolean) =>
+      send('POST', `/knowledge/suggestions/${id}/${accept ? 'accept' : 'reject'}`, z.unknown()),
+  },
+  ai: {
+    providers: () => get('/ai/providers', S.Providers),
+    addProvider: (p: ProviderInput) => send('POST', '/ai/providers', S.Provider, p),
+    testProvider: (id: string) => send('POST', `/ai/providers/${id}/test`, S.ProviderTest),
+    removeProvider: (id: string) => request('DELETE', `/ai/providers/${id}`, S.Ok),
+    routing: () => get('/ai/routing', S.Routing),
+    setRouting: (r: S.Routing) => send('PUT', '/ai/routing', S.Routing, r),
+    recommendations: () => get('/ai/recommendations', S.Recommendations),
+    preset: (provider_id: string, tasks?: string[]) => send('POST', '/ai/routing/preset', S.Routing, tasks ? { provider_id, tasks } : { provider_id }),
+  },
+  jobs: {
+    list: (f: JobFilter = {}) => get(`/jobs/${qs({ limit: 100, ...f })}`, S.JobList),
+    get: (id: string) => get(`/jobs/${encodeURIComponent(id)}`, S.Job),
+    patch: (id: string, data: { status?: string; notes?: string }) =>
+      send('PATCH', `/jobs/${encodeURIComponent(id)}`, z.object({ success: z.boolean() }), data),
+    evaluate: (id: string) => send('POST', `/jobs/${encodeURIComponent(id)}/evaluate`, S.EvaluateOne),
+    evaluateAll: (data: { force?: boolean; limit?: number }) => send('POST', '/jobs/evaluate', S.EvaluateBatch, data),
+    manual: (data: { url?: string; text?: string; title?: string; company?: string; location?: string }) =>
+      send('POST', '/jobs/manual', S.ManualJobResult, data),
+    collect: () => send('POST', '/jobs/collect', S.CollectResult, { sources: null }),
+    sources: () => get('/jobs/sources', S.SourcesResp),
+    setSource: (id: string, data: { enabled?: boolean }) => send('PUT', `/jobs/sources/${id}`, z.unknown(), data),
+    outreach: (id: string, data: { force?: boolean; ensure_packet?: boolean } = {}) =>
+      send('POST', `/jobs/${encodeURIComponent(id)}/outreach`, S.OutreachResult, data),
+  },
+  alerts: {
+    list: () => get('/alerts', S.Alerts),
+    decide: (id: string | number, approve: boolean) => send('POST', `/alerts/${id}/${approve ? 'approve' : 'reject'}`, z.unknown()),
+  },
+  companies: (params: { search?: string; page?: number; per_page?: number }) => get(`/companies/${qs(params)}`, S.Companies),
+  applicant: {
+    get: () => get('/applicant', S.Applicant),
+    put: (values: Record<string, string>) => send('PUT', '/applicant', S.Applicant, { values }),
+  },
+  packets: {
+    forJob: (jobId: string) => get(`/jobs/${encodeURIComponent(jobId)}/packet`, S.Packet),
+    create: (jobId: string, force = false) => send('POST', `/jobs/${encodeURIComponent(jobId)}/packet`, S.Packet, { force }),
+    get: (id: string) => get(`/packets/${id}`, S.Packet),
+    patch: (id: string, data: { cover_letter?: string; answers?: S.Answer[] }) => send('PATCH', `/packets/${id}`, S.Packet, data),
+    fill: (id: string, confirm = false) => send('POST', `/packets/${id}/fill`, S.FillResult, { confirm_company_duplicate: confirm }),
+    applied: (id: string) => send('POST', `/packets/${id}/applied`, S.Packet),
+    cvPath: (id: string) => `/packets/${id}/cv.pdf`,
+  },
+  live: {
+    sessions: () => get('/live/sessions', S.LiveSessions),
+    login: (site: string) => send('POST', '/live/login', S.LiveLogin, { site }),
+  },
+  mcp: {
+    info: () => get('/mcp/info', S.McpInfo),
+    clients: () => get('/mcp/clients', S.McpClients),
+    revoke: (id: string) => request('DELETE', `/mcp/clients/${encodeURIComponent(id)}`, S.Ok),
+  },
+  queue: {
+    list: (type: string) => get(`/queue${qs({ type })}`, S.Queue),
+    patch: (id: number, data: Partial<Pick<S.QueueItem, 'subject' | 'body' | 'to_addr' | 'without_note'>> & { status?: 'draft' }) =>
+      send('PATCH', `/queue/${id}`, S.QueueItem, data),
+    remove: (id: number) => request('DELETE', `/queue/${id}`, S.Ok),
+    approve: (ids: number[]) => send('POST', '/queue/approve', S.ApproveResult, { ids }),
+    progress: () => get('/queue/progress', S.QueueProgress),
+    resumeLinkedin: () => send('POST', '/queue/linkedin/resume', S.Ok),
+  },
+  outreach: {
+    inbox: () => get('/outreach/inbox', S.Inbox),
+    checkInbox: () => send('POST', '/outreach/inbox/check', z.unknown()),
+  },
+};
