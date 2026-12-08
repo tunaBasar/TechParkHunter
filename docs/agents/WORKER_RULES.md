@@ -212,6 +212,132 @@ Sahiplik: `login-backend-b1` (backend/, docs/api_contract.md), `login-mobile-b1`
   -> `{received, created, updated, skipped}`; en fazla 200 ilan; kullanıcının DB'sine mevcut iş kayıt ve
   puanlama hattıyla yazılır (kaynak `<site>_phone`), aynı external_id tekrar gelirse günceller.
 
+## Faz B: doldurma motoru, Android uygulama içi tarayıcı, oturum tazeleme
+
+Bulgular (koordinatör, 2026-12-08):
+- Telefondaki WebView çerezleri uygulama güncellemesinde silinmez. Sunucu tarayıcı profili kalıcı volume'de.
+- Sunucuya aktarılan çerezler `expires` olmadan ekleniyor (Android CookieManager yalnız name=value verir).
+  Profilde oturum çerezi olarak duruyorlar (li_at is_persistent=0). Bir yeniden başlatmada kaldılar ama buna
+  güvenilmez.
+- LinkedIn bugün birkaç kontrolden sonra sunucu IP'sine `/feed`'de 429 verdi. Sunucudan LinkedIn seyrek yoklanır.
+- Android CookieManager uygulama içinde tektir: Platformlar'da yapılan girişler uygulama içi tarayıcıda da geçerli.
+- Sunucu tarayıcısı ve canlı görünüm bu fazda KALIR. Kaldırılmaları telefonda uçtan uca denemeden sonra ayrı adım.
+
+### Sahiplik
+| Hat | Yerler |
+|---|---|
+| `engine` | `engine/` (yeni, repo kökü), `mobile/src/features/browser/engine.generated.ts` (yalnız build betiği yazar) |
+| `android-browser` | `mobile/modules/tph-browser/`, `mobile/src/features/browser/` (generated dosya hariç), `mobile/app/tarayici/` |
+| `backend-b` | `backend/`, `docs/api_contract.md` |
+| `mobile-b` | `mobile/` içinde kalan her şey; sürüm 1.3.0 / versionCode 5 |
+
+Ortak dosyalar: `mobile/package.json`, `mobile/app.config.ts`, `mobile/app/_layout.tsx`. Düzenlemeden hemen önce
+yeniden oku, küçük hedefli edit yap, diğer mobil hatta DM ile haber ver. Bağımlılık `npx expo install` ile.
+Gradle derlemesi ve emülatör yalnız `android-browser` hattında (bilgisayar yükü, tek emülatör). Diğer hatlar
+cihazda deneme gerekiyorsa ona DM atar.
+
+### Motor protokolü (engine <-> host)
+Taşıyıcı Android'de `tphBridge`: WebMessageListener ile her çerçeveye (iframe dahil) konan nesne.
+`tphBridge.postMessage(string)` ve `tphBridge.onmessage = (e) => ...` (e.data string). Faz C'de masaüstü
+eklentisi aynı mesajları kendi kanalıyla taşır, bu yüzden motor taşıyıcıdan bağımsız bir `Transport` arayüzü kullanır.
+Mesajlar JSON `{v: 1, type, ...}`.
+
+Motor -> host:
+- `hello {frame: {url, top}, ats: string|null, form: {fields, file_inputs}|null}`: çerçeve yüklenince ve form
+  bulununca (DOM değişiminde en fazla saniyede bir).
+- `fill_result {filled: [{key, label, source}], missing: [{key, label, type, required, options?}],
+  skipped: [{key, label, reason: "sensitive"|"marketing"|"unknown"}], files: [{key, kind: "cv"|"cover_letter", ok}]}`.
+- `questions {items: [{key, label, type, required, options?}]}`: motorun cevaplayamadığı sorular.
+- `step {index, total?, final}`: çok adımlı formda; `final: true` Gönder adımı.
+- `submit_observed {url, ats, evidence: "submit_click"|"form_submit"|"success_text"|"url_change",
+  edited: [{question, value}]}`: kullanıcı Gönder'e bastı ya da başarı sayfası göründü. `edited`, kullanıcının
+  değiştirdiği ya da kendisi doldurduğu metin cevaplarıdır (şifre, TC, dosya asla).
+- `easy_apply_ready {snapshot_hash, summary: {company?, title?, steps, fields_filled, cv_file?}}`: yalnız LinkedIn
+  Easy Apply, mod açıkken, bütün adımlar doldurulup son adıma gelinince.
+- `easy_apply_result {ok, reason?}`, `error {message}`.
+
+Host -> motor:
+- `fill {profile, packet, files: [{kind, name, mime, base64}], saved_answers, options: {easy_apply: bool}}`.
+- `answers {items: [{key, value|null}]}`.
+- `easy_apply_submit {approval_id, snapshot_hash, expires_at}`: motor hash'i yeniden hesaplar. Eşleşmiyorsa,
+  süresi geçtiyse ya da `easy_apply_ready`'den sonra sayfada herhangi bir input/change olduysa tıklamaz ve
+  `easy_apply_result {ok: false, reason}` döner. Tek kullanımlık.
+
+### Motor kuralları (kodla, ayarla gevşetilemez)
+- `backend/app/apply/safety.py`'deki kelime listeleri ve kurallar motora taşınır (`engine/src/rules.json`).
+  Bir test bu listelerin Python dosyasıyla aynı kaldığını denetler.
+- Gönder/son adım butonu tıklanmaz. Tek istisna: LinkedIn Easy Apply adaptöründe, onay nesnesi isteyen tek bir
+  fonksiyon. `.click(`, `requestSubmit`, `.submit(`, click olayı üretme yalnız `engine/src/safe.ts`'te geçer;
+  statik tarama testi bunu kanıtlar. İleri adım butonları (NEXT_WORDS) tıklanabilir. Bilinmeyen buton tıklanmaz.
+- Şifre ve TC alanları doldurulmaz. Pazarlama/bülten kutuları işaretlenmez, işaretliyse kaldırılır.
+- Değer yazma React/Vue uyumlu: yerel value setter + input/change/blur olayları.
+- Dosya: DataTransfer ile File. `accept` uyuşmazsa atlanır ve `missing`'e düşer.
+- Kaynak sırası: adaptör/profil alanı, kayıtlı cevap, paket cevabı, sunucu cevabı. Hiçbiri yoksa alan boş kalır
+  ve sayfa düzenini bozmayan sarı bir çerçeveyle işaretlenir.
+- Motor sayfadan dışarı yalnız form etiketlerini/sorularını ve kullanıcının düzelttiği cevapları gönderir.
+- Adaptörler: Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Workday, Kariyer.net, Youthall, LinkedIn Easy
+  Apply ve genel form eşleme. Testler kaydedilmiş gerçek formlarla (herkese açık sayfalar). Giriş isteyen
+  formlar (Kariyer.net, Youthall, LinkedIn, Workday) için yapıyı taklit eden sentetik fixture, raporda
+  "gerçek sitede doğrulanmadı" diye işaretli.
+- Derleme: `cd engine && npm run build` tek IIFE paket üretir ve `mobile/src/features/browser/engine.generated.ts`
+  dosyasını yazar (`export const ENGINE_SOURCE: string`, `export const ENGINE_VERSION: string`). Bir test
+  generated dosyanın güncel olduğunu denetler.
+
+### Backend uçları
+- `GET /api/fill/profile` -> başvuran bilgileri (applicant şeması: ad parçaları, e-posta, telefon, şehir, ülke,
+  posta kodu, bağlantılar). Sır yok.
+- `GET /api/jobs/{job_id}/fill-context` -> `{job: {id, title, company, url, apply_url, source},
+  packet: {id, status, lang, cover_letter, answers: [{question, answer}], cv_url}|null,
+  saved_answers: [{id, question, value}], easy_apply: {enabled, remaining_today, min_interval_sec}}`.
+  `cv_url` = `/api/packets/{id}/cv.pdf`.
+- `POST /api/fill/answers {job_id?, url, lang?, questions: [{key, label, type, required, options?}]}` ->
+  `{answers: [{key, value: string|null, source: "saved"|"packet"|"ai"|"none"}]}`. En fazla 30 soru. Yapay zeka
+  görevi `answers`, metin `finalize_text`'ten geçer. Dayanaksız cevap null. Seçenekli soruda değer yalnız
+  seçeneklerden biri ya da null. Sağlayıcı yoksa saved/packet dışındakiler null, hata değil.
+- `GET /api/fill/saved-answers`, `POST /api/fill/saved-answers {items: [{question, value}]}` (normalize edilmiş
+  soru anahtarıyla upsert; şifre/TC benzeri sorular reddedilir), `PATCH` ve `DELETE /api/fill/saved-answers/{id}`.
+- `POST /api/applications/observed {job_id?, url, company?, title?, ats?, evidence, via: "in_app"|"easy_apply"}`
+  -> `{ok, application_id, duplicate}`. İş ve paket applied olur, başvuru geçmişine yazılır. Aynı iş tekrar
+  gelirse `duplicate: true`, yeni kayıt yok.
+- Easy Apply ayarları: `easy_apply_enabled` (varsayılan false), `easy_apply_daily_limit` (10, kod üst sınırı 25),
+  `easy_apply_min_interval_sec` (180, alt sınır 60).
+  `POST /api/easy-apply/approvals {job_id?, url, company?, title?, snapshot_hash}` -> `{approval_id, expires_at}`
+  (120 sn). 403 mod kapalı, 429 `{detail, retry_after}` günlük sınır ya da aralık, 409 bu ilana ya da firmaya daha
+  önce başvuruldu. Sayaç onay verilince düşer.
+  `POST /api/easy-apply/approvals/{id}/result {snapshot_hash, ok, reason?}`: tek kullanımlık, hash farklıysa 409,
+  `ok` ise `observed` ile aynı yoldan kayıt (`via: "easy_apply"`).
+- `POST /api/jobs/save-url {url, title?, text?}` (paylaş menüsü) -> `{job_id, created}`. Herkese açık sayfayı sunucu
+  bir kez çeker (10 sn, 2 MB, JSON-LD JobPosting). LinkedIn, Indeed, Kariyer.net, Secretcv sayfalarını çekmez,
+  paylaşılan başlık/metni kullanır. Kaynak `shared`, değerlendirmeye normal yoldan girer.
+- Oturum tazeleme:
+  - Çerez aktarımında `expires` gelmeyen çereze şimdi + 365 gün.
+  - `POST /api/live/sites/{site}/check`: son kontrol LinkedIn için 15 dk'dan, diğerleri için 2 dk'dan yeniyse tarayıcı
+    açmadan son sonucu döner (`cached: true`).
+  - HTTP 429 -> `reason: "rate_limited"`, `logged_in: null`, yeniden deneme yok.
+  - Günlük tazeleme işi (kullanıcı kapsamı): `check: "server"` olan ve çerezi aktarılmış her site için günde en
+    fazla bir kez, 09:00-22:00 arası rastgele saatte. Son 20 saatte doğrulanmış kontrol varsa atlanır.
+    Doğrulanmıştan `not_logged_in`'e geçişte bir kez push: "{label} bağlantısı koptu. Platformlar'dan yeniden
+    bağlan.", url `/platformlar`. `rate_limited` gelirse o site 24 saat yoklanmaz.
+  - `GET /api/live/sites/status` öğelerine `needs_reconnect: bool`.
+
+### Mobil
+- Uygulama içi tarayıcı: rota `/tarayici?job_id=&url=` (`android-browser`). Yerel modül AndroidX WebKit
+  `addDocumentStartJavaScript` + `addWebMessageListener` (izinli kökenler `*`), üçüncü taraf çerezleri açık,
+  `nav.ts` kuralları (http dışı şemalar engellenir, yeni pencereler aynı görünümde). Özellik desteklenmiyorsa
+  yalnız üst çerçeveye enjeksiyon ve ekranda bunu söyleyen bir satır. Web hedefinde rota "Bu özellik Android
+  uygulamasında" der ve ilanı yeni sekmede açar.
+- Tarayıcı ekranı: başlık, geri, yenile, kapat. Altta doldurma paneli: dolan ve eksik alan sayısı, eksikler
+  listesi, kopyalanabilir cevaplar ve ön yazı, "Gönder'e sen bas" şeridi. Easy Apply onay kartı: "Bu haliyle
+  başvuruyorum", şirket, pozisyon, özet, [Onayla] [Vazgeç]. Onaydan sonra sayfada değişiklik olursa kart geçersiz.
+  `submit_observed` -> `/api/applications/observed`, `edited` -> `/api/fill/saved-answers`.
+- `mobile-b`: ilan detayında "Başvur" tarayıcı rotasına gider. Paylaş menüsü (Android text/plain, ilk http(s)
+  adresi -> save-url -> ilan sayfası). Kayıtlı cevaplar ekranı. Ayarlarda Easy Apply anahtarı, günlük sınır, kalan
+  hak ve LinkedIn sözleşmesi riskini söyleyen kısa açıklama. Push bağlantı listesine `/platformlar`.
+- Telefonda oturum tazeleme (`mobile-b`): uygulama öne gelince, site başına en fazla 24 saatte bir, telefonda bağlı
+  sitelerin oturumu gizli WebView ile kontrol edilir (mevcut Platformlar mantığı). Bağlıyken kopmuşsa yerel
+  bildirim "{label} oturumu kapandı" -> `/platformlar`. Telefonda bağlı ama sunucuda `needs_reconnect` olan
+  `server_reachable` sitede çerezler sunucuya sessizce yeniden gönderilir (Indeed asla).
+
 ## Kod ilkeleri
 
 - Kullanıcı tercihleri (şehir, maaş, başlangıç, hariç şirketler, yazım tarzı)
