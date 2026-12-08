@@ -165,7 +165,7 @@ Sunucu her gece 04:00'te `data/backups/auto/<tarih>/` altına SQLite yedeği (`t
 veri dizini arşivi (`data.tar.gz`, `browser_profile` ve `backups` hariç; `secret.key` ve `setup_code.txt` girmez)
 alır, son 7'yi tutar. Kendi bilgisayarına çekmek için:
 `TPH_SSH=ubuntu@IP TPH_SSH_KEY=~/.ssh/anahtar deploy/pull_backup.sh` (yedek `~/TechParkHunter-yedek/sunucu/<tarih>/`, son 14 kalır).
-APK yayınlamak için `deploy/publish_apk.sh <apk> <sürüm> "<notlar>"`.
+APK yayınlamak için `deploy/publish_apk.sh <apk> <sürüm> "<notlar>"`. Her zaman en yeni APK sabit adreste durur: `https://<alan>/indir/techparkhunter.apk` (sürümlü dosyaya sembolik bağ).
 
 ### 13. Claude bağlayıcısı (MCP)
 TechPark Hunter, claude.ai'ye (telefondaki Claude uygulaması dahil) **özel bağlayıcı** olarak eklenebilen uzak bir MCP sunucusu sunar. Böylece Claude'a "bugünkü en uygun ilanlar neler, ilk 3'ü için paket hazırla" diyebilirsin.

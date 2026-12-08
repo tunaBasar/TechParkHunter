@@ -26,6 +26,6 @@ v = sys.argv[1]
 json.dump({\"version\": v, \"apk_url\": \"/indir/techparkhunter-\" + v + \".apk\", \"notes\": sys.stdin.read(),
            \"published_at\": datetime.datetime.now(datetime.timezone.utc).isoformat()},
           open(\"latest.json\", \"w\"), ensure_ascii=False)
-' '$VERSION' && ls -1t techparkhunter-*.apk | tail -n +5 | xargs -r rm -f --"
+' '$VERSION' && ln -sfn '$NAME' techparkhunter.apk && ls -1t techparkhunter-*.apk | tail -n +5 | xargs -r rm -f --"
 
-echo "Yayınlandı: /indir/$NAME (sürüm $VERSION)"
+echo "Yayınlandı: /indir/$NAME (sürüm $VERSION), sabit adres: /indir/techparkhunter.apk"

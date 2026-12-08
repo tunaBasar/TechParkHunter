@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { compareVersions, isNewer, routeFor } from '../links';
+import { compareVersions, isNewer, resolveApkUrl, routeFor } from '../links';
 
 describe('routeFor', () => {
   it('geçerli yollar', () => {
@@ -29,5 +29,15 @@ describe('sürüm', () => {
     expect(isNewer('1.0.0', '1.0.0')).toBe(false);
     expect(isNewer(null, '1.0.0')).toBe(false);
     expect(isNewer('1.0.0', null)).toBe(true);
+  });
+});
+
+describe('resolveApkUrl', () => {
+  it('göreli adresi sunucuya göre çözer', () => {
+    expect(resolveApkUrl('/indir/a.apk', 'https://x.io/')).toBe('https://x.io/indir/a.apk');
+    expect(resolveApkUrl('indir/a.apk', 'https://x.io')).toBe('https://x.io/indir/a.apk');
+  });
+  it('mutlak adrese dokunmaz', () => {
+    expect(resolveApkUrl('https://y.io/a.apk', 'https://x.io')).toBe('https://y.io/a.apk');
   });
 });

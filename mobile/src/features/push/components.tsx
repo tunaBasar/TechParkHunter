@@ -2,6 +2,7 @@ import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Button, Card, ListRow, Notice, Txt } from '@/ui';
+import { useToast } from '@/ui/Toast';
 import { font, useTheme } from '@/theme';
 import { openApk, useAppUpdate, useDeviceState, usePushStatus, useUnreadCount } from './usePush';
 
@@ -57,6 +58,7 @@ export function NotificationsBell() {
 /** Sunucuda daha yeni APK varsa kart; yoksa hiçbir şey. */
 export function AppUpdateCard() {
   const q = useAppUpdate();
+  const toast = useToast();
   const v = q.data;
   if (!v?.newer || !v.apk_url) return null;
   return (
@@ -64,7 +66,7 @@ export function AppUpdateCard() {
       <Notice
         kind="info"
         icon="cloud-download-outline"
-        action={<Button small kind="primary" icon="download-outline" title="APK'yı indir" onPress={() => openApk(v.apk_url!)} />}
+        action={<Button small kind="primary" icon="download-outline" title="APK'yı indir" onPress={() => openApk(v.apk_url!, (m) => toast(m, 'err'))} />}
       >
         <Txt weight="700" style={{ fontSize: font.body }}>{`Yeni sürüm var: ${v.version}`}</Txt>
         <Txt variant="small" muted>{`Yüklü: ${v.current}${v.notes ? ` · ${v.notes}` : ''}`}</Txt>

@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -125,7 +125,7 @@ async def notifications_read(body: ReadBody):
 
 
 @router.get("/app/version")
-async def app_version():
+async def app_version(request: Request):
     from app.config import settings
 
     p = Path(settings.APK_DIR) / "latest.json"
@@ -135,7 +135,15 @@ async def app_version():
             raise ValueError
     except (OSError, ValueError):
         return {"version": None}
-    return {"version": str(d["version"]), "apk_url": d.get("apk_url", ""),
+    apk_url = d.get("apk_url", "") or ""
+    if isinstance(apk_url, str) and apk_url.startswith("/"):
+        base = (getattr(settings, "MCP_PUBLIC_URL", "") or "").rstrip("/")
+        if not base:
+            proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+            host = request.headers.get("x-forwarded-host") or request.headers.get("host")
+            base = f"{proto}://{host}" if host else str(request.base_url).rstrip("/")
+        apk_url = base + apk_url
+    return {"version": str(d["version"]), "apk_url": apk_url,
             "notes": d.get("notes", ""), "published_at": d.get("published_at", "")}
 
 

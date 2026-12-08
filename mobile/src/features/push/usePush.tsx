@@ -4,10 +4,10 @@ import { router } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth';
-import { getItem, setItem } from '@/lib/storage';
+import { DEFAULT_SERVER, getItem, KEYS, setItem } from '@/lib/storage';
 import { pushApi, type NotificationItem } from './api';
 import { listenTokenRefresh, registerDevice, showLocal, type DeviceState } from './device';
-import { isNewer, routeFor } from './links';
+import { isNewer, resolveApkUrl, routeFor } from './links';
 import { plan } from './cursor';
 import { appVersion } from './device';
 
@@ -58,8 +58,14 @@ export function openRoute(data: unknown) {
   if (r) router.push(r as never);
 }
 
-export function openApk(url: string) {
-  Linking.openURL(url).catch(() => {});
+/** APK adresini (göreli olabilir) oturumdaki sunucuya göre çözüp açar; olmazsa `onError` ile bildirir. */
+export async function openApk(url: string, onError?: (msg: string) => void) {
+  try {
+    const server = (await getItem(KEYS.server)) || DEFAULT_SERVER;
+    await Linking.openURL(resolveApkUrl(url, server));
+  } catch {
+    onError?.('İndirme bağlantısı açılamadı. Daha sonra tekrar deneyin.');
+  }
 }
 
 /** Liste ekranı öndeyken açık mı (NotificationsScreen ayarlar). */

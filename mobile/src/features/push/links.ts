@@ -35,3 +35,11 @@ export function isNewer(server: string | null | undefined, local: string | null 
   if (!local) return true;
   return compareVersions(server, local) > 0;
 }
+
+/** Göreli APK adresini sunucu adresine göre mutlak yapar; mutlaksa dokunmaz. */
+export function resolveApkUrl(url: string, server: string): string {
+  const u = url.trim();
+  if (/^https?:\/\//i.test(u)) return u;
+  const base = server.trim().replace(/\/+$/, '');
+  return `${base}${u.startsWith('/') ? '' : '/'}${u}`;
+}

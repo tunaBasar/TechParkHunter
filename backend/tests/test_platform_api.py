@@ -323,6 +323,15 @@ def test_app_version(client, tmp_path, monkeypatch):
                                                   "notes": "Yenilikler", "published_at": "2026-12-08T00:00:00+00:00"}))
     d = client.get("/api/app/version", headers=h).json()
     assert d["version"] == "1.2.0" and d["apk_url"].endswith("1.2.0.apk") and d["notes"] == "Yenilikler"
+    # göreli -> mutlak (genel adres yoksa istek başlıklarından)
+    assert d["apk_url"].startswith("http") and d["apk_url"].endswith("/indir/techparkhunter-1.2.0.apk")
+    d2 = client.get("/api/app/version", headers={**h, "X-Forwarded-Proto": "https", "X-Forwarded-Host": "a.example"}).json()
+    assert d2["apk_url"] == "https://a.example/indir/techparkhunter-1.2.0.apk"
+    monkeypatch.setattr(cfg, "MCP_PUBLIC_URL", "https://pub.example/")
+    assert client.get("/api/app/version", headers=h).json()["apk_url"] == "https://pub.example/indir/techparkhunter-1.2.0.apk"
+    # zaten mutlaksa dokunma
+    (apk / "latest.json").write_text(json.dumps({"version": "1.2.0", "apk_url": "https://cdn.example/x.apk"}))
+    assert client.get("/api/app/version", headers=h).json()["apk_url"] == "https://cdn.example/x.apk"
 
 
 def test_basvuru_kaydi_channel_and_fix(client):
