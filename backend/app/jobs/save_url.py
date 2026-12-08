@@ -99,9 +99,10 @@ def parse_ats_title(raw: str, url: str = "") -> tuple[str, str]:
             return clean(m["t"]), clean(m["c"])
     host = (urlparse(url).hostname or "").lower()
     if any(host == d or host.endswith("." + d) for d in _DASH_HOSTS):
-        parts = raw.split(" - ")
+        lever = host.endswith("lever.co")
+        parts = raw.split(" - ", 1) if lever else raw.rsplit(" - ", 1)
         if len(parts) == 2 and all(x.strip() for x in parts):
-            if host.endswith("lever.co"):  # "{company} - {title}"
+            if lever:  # "{company} - {title}"
                 return clean(parts[1]), clean(parts[0])
             return clean(parts[0]), clean(parts[1])  # Ashby/Workable "{title} - {company}"
     return raw, ""

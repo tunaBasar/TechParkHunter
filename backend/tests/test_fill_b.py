@@ -517,3 +517,13 @@ def test_share_jsonld_priority():
          '"hiringOrganization":{"name":"RealCo"},"description":"d"}</script></head><body>x</body></html>')
     j = _run(_GH, "Bu ilana bak", h)
     assert j.title == "Real Title" and j.company == "RealCo"
+
+
+def test_parse_ats_title_dash_in_title():
+    from app.jobs.save_url import parse_ats_title
+    t, c = parse_ats_title(
+        "Spotify - 2027 Summer Internship, Research Scientist - PhD, Content Platform (London)",
+        "https://jobs.lever.co/spotify/1")
+    assert t == "2027 Summer Internship, Research Scientist - PhD, Content Platform (London)" and c == "Spotify"
+    t, c = parse_ats_title("Backend Engineer - Platform - Acme", "https://apply.workable.com/acme/j/1")
+    assert t == "Backend Engineer - Platform" and c == "Acme"
