@@ -101,6 +101,43 @@ Canlı oturum (form doldurma ya da giriş) açıkken `browser_session` kilidi
 oturumda kalır; toplayıcılar ve LinkedIn davet gönderimi `BrowserBusy` alıp
 sonra tekrar dener. Canlı oturum boşta kalınca (varsayılan 15 dk) kapanır.
 
+## Faz 5: Expo mobil uygulama ve kalan işler
+
+Asıl istemci artık `mobile/` altındaki Expo (React Native) uygulaması. Web
+arayüzü (`frontend/`) masaüstü ve iPhone yedeği olarak kalır, yeni özellik
+önce mobile gelir.
+
+| Hat | Sahip olduğu yerler |
+|---|---|
+| `mobile-core` | `mobile/` tamamı (iskelet, tasarım sistemi, API istemcisi, ekranlar); `mobile-live` başlayınca `mobile/src/features/live/` ve `mobile/src/features/push/` hariç |
+| `mobile-live` | `mobile/src/features/live/`, `mobile/src/features/push/`, bunları bağlayan rota dosyaları (`mobile/app/canli/`) |
+| `backend-f5` | `backend/app/platform/` (push, applications, backup), `backend/app/apply/live*` yalnızca oturum türü alanı için, `deploy/`, `frontend/src/pages/Live.jsx` şerit düzeltmesi |
+
+**Sözleşme backend'dir.** Mobil istemci her yanıtı Zod ile doğrular; biçimi
+`docs/api_contract.md` ve gerçek backend belirler, mock değil. Mobil ekranlar
+gerçek backend'e karşı denenir (scratch DB kopyası, `frontend/scripts/ui_smoke_real.py`
+yaklaşımı).
+
+**Bildirim (backend-f5 yazar, mobile-live tüketir):**
+- `POST /api/push/devices {token, platform: "android"|"ios", app_version}`,
+  `DELETE /api/push/devices/{token}`. Token cihazın yerel FCM token'ıdır
+  (`expo-notifications` `getDevicePushTokenAsync`). Expo push servisi kullanılmaz,
+  Expo hesabı gerekmez.
+- Gönderim mevcut `send_push(title, body, url)` içinden: Web Push'a ek olarak FCM
+  HTTP v1. Firebase hizmet hesabı JSON'u SecretStore'da `fcm_service_account`;
+  yoksa FCM atlanır, hata vermez. Geçersiz token (UNREGISTERED) silinir.
+- Her bildirim ayrıca `notifications` tablosuna yazılır:
+  `GET /api/notifications?since=` (uygulama açıkken ve açılışta okunur; FCM
+  kurulmamışsa tek kaynak budur), `POST /api/notifications/read {ids}`.
+- `url` alanı uygulama içi yol: `/ilan/{job_id}`, `/canli/{session_id}`, `/onay`.
+
+**Uygulama sürümü:** `GET /api/app/version` -> `{version, apk_url, notes}`
+(sunucudaki `deploy/apk/latest.json`'dan okunur). Uygulama açılışta kontrol
+eder, yeni sürüm varsa indirme bağlantısı gösterir.
+
+**Canlı oturum türü:** `GET /api/live/{id}` yanıtında `kind: "apply"|"login"`
+ve `site`. "Başvur'a sen bas" şeridi yalnızca `apply` için gösterilir.
+
 ## Kod ilkeleri
 
 - Kullanıcı tercihleri (şehir, maaş, başlangıç, hariç şirketler, yazım tarzı)
