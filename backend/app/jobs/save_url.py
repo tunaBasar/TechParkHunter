@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+import re
 import socket
 from urllib.parse import urljoin, urlparse
 
@@ -82,21 +83,53 @@ async def fetch_page(url: str) -> str:
         raise ManualJobError("Çok fazla yönlendirme.")
 
 
+_ATS_PATTERNS = [
+    (re.compile(r"^Job Application for (?P<t>.+) at (?P<c>[^@|]+?)$"), "greenhouse"),
+    (re.compile(r"^(?P<t>.+?) @ (?P<c>[^@|]+?)$"), "ashby"),
+]
+_DASH_HOSTS = ("lever.co", "ashbyhq.com", "workable.com")
+
+
+def parse_ats_title(raw: str, url: str = "") -> tuple[str, str]:
+    """Bilinen ATS başlık kalıplarından (başlık, şirket); kalıp tutmazsa (ham, '')."""
+    raw = clean(raw or "")
+    for rx, _ in _ATS_PATTERNS:
+        m = rx.match(raw)
+        if m:
+            return clean(m["t"]), clean(m["c"])
+    host = (urlparse(url).hostname or "").lower()
+    if any(host == d or host.endswith("." + d) for d in _DASH_HOSTS):
+        parts = raw.split(" - ")
+        if len(parts) == 2 and all(x.strip() for x in parts):
+            if host.endswith("lever.co"):  # "{company} - {title}"
+                return clean(parts[1]), clean(parts[0])
+            return clean(parts[0]), clean(parts[1])  # Ashby/Workable "{title} - {company}"
+    return raw, ""
+
+
 def _from_html(html: str, base: JobPosting) -> JobPosting:
+    """Sayfa bilgisi (JSON-LD > og:title > <title>) başlık ve şirketi doldurur; base başlığı yer tutucudur."""
     root = parse_html(html)
     ld = ldjson_jobposting(root)
     job = base
     if ld:
         job = apply_ld(base, ld)
-        if clean(ld.get("title") or "") and base.title == "İlan":
-            job = job.model_copy(update={"title": clean(ld["title"])})
-        return job
+        if clean(ld.get("title") or ""):
+            return job.model_copy(update={"title": clean(ld["title"])})
     ptitle, body = readable_text(html)
     upd = {}
-    if body and len(body) >= 80:
+    if not ld and body and len(body) >= 80:
         upd["description"] = body[:MAX_TEXT]
-    if ptitle and base.title == "İlan":
-        upd["title"] = ptitle
+    if ptitle:
+        t, c = parse_ats_title(ptitle, base.url)
+        if t:
+            upd["title"] = t[:300]
+        if c and not job.company:
+            upd["company"] = c
+    if not job.company and not upd.get("company"):
+        site = root.find("meta", property="og:site_name")
+        if site and clean(site.get("content") or ""):
+            upd["company"] = clean(site.get("content"))
     return job.model_copy(update=upd)
 
 
@@ -109,7 +142,7 @@ async def build_shared_job(url: str, title: str = "", text: str = "", fetch=fetc
     title, text = (title or "").strip(), (text or "").strip()
     label = blocked_site(url)
     base = JobPosting(source="shared", external_id=external_id_for(url, ""), url=norm,
-                      title=title[:300] or (f"{label} ilanı" if label else "İlan"), description=text[:MAX_TEXT])
+                      title=title[:300] if label and title else (f"{label} ilanı" if label else "İlan"), description=text[:MAX_TEXT])
     if label:
         return base
     try:
@@ -123,7 +156,7 @@ async def build_shared_job(url: str, title: str = "", text: str = "", fetch=fetc
     job = _from_html(html, base) if html else base
     if not title and not text and not html:
         raise ManualJobError("Sayfa okunamadı. Başlık ya da ilan metni de paylaşmalısın.")
-    if title:
+    if title and job.title == "İlan":  # sayfadan başlık çıkmadı: istemci başlığı
         job = job.model_copy(update={"title": title[:300]})
     if text and len(text) > len(job.description):
         job = job.model_copy(update={"description": text[:MAX_TEXT]})

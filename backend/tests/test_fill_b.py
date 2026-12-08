@@ -417,7 +417,7 @@ def test_save_url_shared_title_overrides_and_no_ldjson(ab, fake_web):
     state["handler"] = lambda req: httpx.Response(200, text="<html><head><title>Kariyer Sayfası</title></head><body><main>" + "Backend geliştirici arıyoruz. Python bilgisi şart. " * 5 + "</main></body></html>")
     d = c.post("/api/jobs/save-url", headers=ha, json={"url": "https://jobs.firma.example/ilan/1", "title": "Benim Başlık"}).json()
     job = c.get(f"/api/jobs/{d['job_id']}", headers=ha).json()
-    assert job["title"] == "Benim Başlık" and "Python" in job["description"]
+    assert job["title"] == "Kariyer Sayfası" and "Python" in job["description"]
 
 
 @pytest.mark.parametrize("url", ["https://www.linkedin.com/jobs/view/123456/", "https://tr.indeed.com/viewjob?jk=abc",
@@ -470,3 +470,50 @@ def test_settings_remaining_today_read_only(ab):
     c.post("/api/easy-apply/approvals", headers=ha, json={"url": "https://www.linkedin.com/jobs/view/5", "snapshot_hash": H1})
     assert c.get("/api/settings", headers=ha).json()["easy_apply_remaining_today"] == 2
     assert c.get("/api/settings", headers=hb).json()["easy_apply_remaining_today"] == 10
+
+
+# --- share-title: sayfa başlığı istemci başlığından önce gelir ---
+import asyncio as _aio
+
+from app.jobs.save_url import build_shared_job as _bsj
+
+_GH = "https://job-boards.greenhouse.io/gitlab/jobs/8771512002"
+
+
+def _run(url, title="", html=None, text=""):
+    async def f(u):
+        if html is None:
+            raise RuntimeError("down")
+        return html
+    return _aio.run(_bsj(url, title=title, text=text, fetch=f))
+
+
+def test_share_greenhouse_title_company():
+    h = "<html><head><title>Job Application for Backend Engineer, GitLab Orbit at GitLab</title></head><body>x</body></html>"
+    j = _run(_GH, "Bu ilana bak", h)
+    assert j.title == "Backend Engineer, GitLab Orbit" and j.company == "GitLab"
+
+
+def test_share_page_title_beats_client():
+    h = "<html><head><title>Some Page Role</title></head><body>x</body></html>"
+    assert _run("https://example.com/j/1", "Bu ilana bak", h).title == "Some Page Role"
+
+
+def test_share_client_title_when_fetch_fails():
+    assert _run("https://example.com/j/1", "Bu ilana bak", None).title == "Bu ilana bak"
+
+
+def test_share_client_title_when_page_has_no_title():
+    assert _run("https://example.com/j/1", "Benim başlık", "<html><body>x</body></html>").title == "Benim başlık"
+
+
+def test_share_blocked_site_client_title():
+    assert _run("https://www.linkedin.com/jobs/view/1", "Dev Role", "<title>Z</title>").title == "Dev Role"
+
+
+def test_share_jsonld_priority():
+    h = ('<html><head><title>Job Application for Wrong at Other</title>'
+         '<script type="application/ld+json">{"@type":"JobPosting","title":"Real Title",'
+         '"hiringOrganization":{"name":"RealCo"},"description":"d"}</script></head><body>x</body></html>')
+    j = _run(_GH, "Bu ilana bak", h)
+    assert j.title == "Real Title" and j.company == "RealCo"
