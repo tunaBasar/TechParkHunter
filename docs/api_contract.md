@@ -167,12 +167,16 @@ eklenmiştir. İlan özetinde `ats.signals` (bilgi amaçlı işaretler) vardır;
 | GET | `/api/packets/{id}/cv.pdf` | ilana özel tek sayfa CV |
 | POST | `/api/packets/{id}/fill` | `{confirm_company_duplicate?: bool}` → `{session_id, state}`. Paket hazır değilse / ilana başvurulmuşsa / şirket daha önce başvurulmuş ve onay yoksa 409; tarayıcı meşgulse 409 |
 | POST | `/api/packets/{id}/applied` | kullanıcı başvurduğunu bildirir (otomatik algılama da var) |
+| GET | `/api/live/sites` | `[{"site":"linkedin","label":"LinkedIn","login_url":"https://www.linkedin.com/login","cookie_urls":["https://www.linkedin.com"]}, ...]` (linkedin, indeed, kariyernet, youthall). Kaynak: `backend/app/live/sites.py` |
+| POST | `/api/live/cookies` | `{"site","cookies":[{"name","value","url"}],"user_agent"?}` → `{"ok":true,"site","added":N,"rejected":M,"logged_in":true\|false\|null}`. Yerel WebView çerezleri kalıcı tarayıcı profiline `add_cookies` ile eklenir. `url` (https) sitenin `cookie_urls` listesindeki bir adres olmalı, aksi çerez reddedilir. Bilinmeyen site / boş liste / hiç geçerli çerez yok: 400. Tarayıcı meşgul: 409 `Tarayıcı şu an meşgul, birazdan tekrar dene`. `logged_in`: oturum sayfası giriş sayfasına yönlenirse false, kontrol edilemezse null (kariyernet, youthall her zaman null). Değerler loglanmaz/dönmez/DB'ye yazılmaz. |
 | GET | `/api/live/sessions` | açık/yakın zamanda kapanan oturumlar |
 | GET/DELETE | `/api/live/{session_id}` | oturum bilgisi `{id, kind: fill\|login, state, reason, report, url, ...}` / kapat |
 | POST | `/api/live/login` | `{"site": "linkedin"\|"indeed"\|"kariyernet"\|"youthall"}` → `{session_id}`; giriş sayfasını açar, kullanıcı telefondan girer |
 | WS | `/api/live/{session_id}?token=...` | sunucu: binary JPEG kareler + metin `{"type":"state","state","reason"}`; istemci: `{"type":"tap","x","y"}` (0-1 oransal), `{"type":"scroll","dy"}`, `{"type":"text","value"}`, `{"type":"key","key":"Enter\|Tab\|Backspace\|Escape"}`. Geçersiz token: kapanış kodu 4401, oturum yok: 4404 |
 
 Paket biçimi: `{id, job_id, status, lang, cv_path, cv_url, cv, cv_info, cover_letter, answers: [{key, question, answer, source: life_doc|profile|user}], removed: [{section, text, reasons}], warnings[], edit_warnings[], company_duplicate[], company, title, apply_url, error, user_edited, created_at, applied_at}`.
+Canlı oturumda sayfa yeni pencere/sekme açarsa (ör. "Google ile giriş") ekran akışı ve girdiler ona geçer, kapanınca önceki sayfaya dönülür. Sunucu günlüklerinde WebSocket `?token=` değeri `token=***` olarak maskelenir.
+
 Canlı oturum yanıtları (`GET /api/live/{id}`, `/api/live/sessions`) `kind: "apply"|"login"` ve `site` taşır; "Başvur'a sen bas" uyarısı yalnızca `apply` için gösterilir.
 Oturum durumları: `starting, filling, ready (son adımda durdu), needs_user, waiting_user (giriş), applied, closed, error`.
 Ayar: `live_idle_minutes` (15). Paket CV'leri `data/applications/packets/` altında; başvurulmamışlar `cv_retention_days` sonunda silinir.

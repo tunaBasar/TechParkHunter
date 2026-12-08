@@ -9,7 +9,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.apply import applicant as applicant_mod
 from app.apply import packets as pk
@@ -25,6 +25,9 @@ def include(app) -> None:
 
 
 def init() -> None:
+    from app.live.logmask import install
+
+    install()  # uvicorn erişim günlüğünde ?token=*** maskesi
     pk.init()
     applicant_mod.register_portability()
 
@@ -172,6 +175,49 @@ async def live_login(body: LoginBody):
     except Exception as exc:
         raise HTTPException(502, f"Tarayıcı açılamadı: {type(exc).__name__}")
     return {"session_id": s.id, "state": s.state}
+
+
+@live_router.get("/sites")
+async def live_sites():
+    from app.live.sites import public_sites
+
+    return public_sites()
+
+
+class CookieItem(BaseModel):
+    name: str = Field(max_length=256)
+    value: str = Field(max_length=8192)
+    url: str = Field(max_length=300)
+
+
+class CookiesBody(BaseModel):
+    site: str
+    cookies: list[CookieItem] = Field(max_length=500)
+    user_agent: str | None = Field(default=None, max_length=500)  # şimdilik yok sayılır
+
+
+@live_router.post("/cookies")
+async def live_cookies(body: CookiesBody):
+    from app.automation.browser import BrowserBusy
+    from app.live import cookies as ck
+    from app.live import sessions as live_sessions_mod
+    from app.live.sites import SITE_BY_NAME
+
+    if body.site not in SITE_BY_NAME:
+        raise HTTPException(400, "Bilinmeyen site.")
+    if not body.cookies:
+        raise HTTPException(400, "Çerez listesi boş.")
+    good, rejected = ck.validate(body.site, [c.model_dump() for c in body.cookies])
+    if not good:
+        raise HTTPException(400, "Geçerli çerez yok (adres bu siteye ait değil ya da biçim hatalı).")
+    try:
+        res = await ck.import_cookies(body.site, good, headless=live_sessions_mod.HEADLESS)
+    except BrowserBusy:
+        raise HTTPException(409, "Tarayıcı şu an meşgul, birazdan tekrar dene")
+    except Exception as exc:
+        raise HTTPException(502, f"Çerezler eklenemedi: {type(exc).__name__}")
+    return {"ok": True, "site": body.site, "added": res["added"], "logged_in": res["logged_in"],
+            "rejected": rejected}
 
 
 @live_router.get("/{session_id}")

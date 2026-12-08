@@ -23,12 +23,7 @@ log = logging.getLogger(__name__)
 HEADLESS: bool | None = None  # None: ekran varsa görünür (sunucuda Xvfb). Testte True.
 VIEWPORT = {"width": 1280, "height": 900}
 
-LOGIN_URLS = {
-    "linkedin": "https://www.linkedin.com/login",
-    "indeed": "https://secure.indeed.com/auth",
-    "kariyernet": "https://www.kariyer.net/",
-    "youthall": "https://www.youthall.com/",
-}
+from app.live.sites import LOGIN_URLS  # noqa: E402  (tek kaynak: sites.SITES)
 
 APPLIED_PATTERNS = [
     r"başvurunuz (alındı|iletildi|gönderildi|tamamlandı|başarıyla)", r"başvurun (alındı|gönderildi|iletildi)",
@@ -88,6 +83,7 @@ class LiveSession:
         self._frame_meta: dict = {}
         self._baseline: set[str] = set()
         self.error: Exception | None = None
+        self._stack: list = []
 
     # --- dışa açık bilgi ---
     def info(self) -> dict:
@@ -131,8 +127,10 @@ class LiveSession:
                 self.context = ctx
                 page = ctx.pages[0] if ctx.pages else await ctx.new_page()
                 await page.set_viewport_size(VIEWPORT)
+                self._stack = [page]
+                page.on("close", lambda: asyncio.ensure_future(self._page_closed(page)))
                 await self._attach(page)
-                ctx.on("page", lambda p: asyncio.ensure_future(self._attach(p)))
+                ctx.on("page", lambda p: asyncio.ensure_future(self._new_page(p)))
                 self._ready.set()
                 worker = asyncio.create_task(self._work())
                 watcher = asyncio.create_task(self._watch())
@@ -155,6 +153,33 @@ class LiveSession:
                     q.put_nowait(("close", None))
                 except asyncio.QueueFull:
                     pass
+
+    async def _new_page(self, page) -> None:
+        """Açılır pencere/sekme: akış ve girdi ona geçer; kapanınca öncekine dönülür."""
+        try:
+            self._stack.append(page)
+            page.on("close", lambda: asyncio.ensure_future(self._page_closed(page)))
+            try:
+                await page.set_viewport_size(VIEWPORT)
+            except Exception:
+                pass
+            await self._attach(page)
+        except Exception as exc:
+            log.warning("Yeni pencereye geçilemedi: %s", type(exc).__name__)
+
+    async def _page_closed(self, page) -> None:
+        if page in self._stack:
+            self._stack.remove(page)
+        if self.page is not page or self._closed.is_set():
+            return
+        while self._stack and self._stack[-1].is_closed():
+            self._stack.pop()
+        if not self._stack:
+            return
+        try:
+            await self._attach(self._stack[-1])
+        except Exception as exc:
+            log.warning("Önceki sayfaya dönülemedi: %s", type(exc).__name__)
 
     async def _attach(self, page) -> None:
         """Yeni sekme açıldıysa (ör. harici başvuru) akışı ona taşı."""

@@ -1,0 +1,204 @@
+"""Canlı giriş yolu: /sites, /cookies, popup takibi, token maskeleme."""
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.platform import auth
+from app.platform import secrets as secrets_mod
+from app.platform.db import set_db_path
+
+FIX = Path(__file__).parent / "fixtures" / "live"
+SECRET = "SUPER-SECRET-COOKIE-VALUE"
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    from app.apply import routes
+    from app.config import settings
+    from app.live import sessions
+
+    monkeypatch.setenv("TPH_MASTER_KEY", "test-key")
+    monkeypatch.setenv("TPH_SETUP_CODE", "KOD123")
+    set_db_path(str(tmp_path / "t.db"))
+    secrets_mod.reset_secret_store()
+    monkeypatch.setattr(settings, "DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(settings, "AUTH_REQUIRED", True)
+    monkeypatch.setattr(settings, "BROWSER_PROFILE_DIR", str(tmp_path / "profile"))
+    monkeypatch.setattr(sessions, "HEADLESS", True)
+    auth.reset_rate_limit()
+    app = FastAPI()
+    auth.install_auth(app, required=lambda: settings.AUTH_REQUIRED)
+    app.include_router(auth.router, prefix="/api/auth")
+    routes.include(app)
+    with TestClient(app) as c:
+        tok = c.post("/api/auth/setup", json={"password": "gizli-parola", "setup_code": "KOD123"}).json()["token"]
+        c.h = {"Authorization": f"Bearer {tok}"}
+        yield c
+    set_db_path(None)
+    secrets_mod.reset_secret_store()
+
+
+class FakePage:
+    def __init__(self, final):
+        self.url, self._final = "about:blank", final
+
+    async def goto(self, url, **kw):
+        self.url = self._final
+        return type("R", (), {"status": 200})()
+
+    async def close(self):
+        pass
+
+
+class FakeCtx:
+    def __init__(self, final="https://www.linkedin.com/feed/"):
+        self.added, self.final = [], final
+
+    async def new_page(self):
+        return FakePage(self.final)
+
+    async def add_cookies(self, cookies):
+        self.added.append(cookies)
+
+
+def _fake_session(ctx, busy=False):
+    from app.automation.browser import BrowserBusy
+
+    @asynccontextmanager
+    async def sess(headless=None, *, lock_timeout=0):
+        if busy:
+            raise BrowserBusy("x")
+        yield ctx
+    return sess
+
+
+def _ck(url="https://www.linkedin.com", **kw):
+    return {"name": "li_at", "value": SECRET, "url": url, **kw}
+
+
+def test_sites_shape_and_auth(client):
+    assert client.get("/api/live/sites").status_code == 401
+    r = client.get("/api/live/sites", headers=client.h)
+    assert r.status_code == 200
+    data = r.json()
+    assert {s["site"] for s in data} == {"linkedin", "indeed", "kariyernet", "youthall"}
+    for s in data:
+        assert set(s) == {"site", "label", "login_url", "cookie_urls"}
+        assert s["login_url"].startswith("https://") and s["cookie_urls"]
+    assert next(s for s in data if s["site"] == "linkedin")["login_url"] == "https://www.linkedin.com/login"
+
+
+def test_cookies_requires_auth(client):
+    assert client.post("/api/live/cookies", json={"site": "linkedin", "cookies": [_ck()]}).status_code == 401
+
+
+def test_cookies_validation(client):
+    post = lambda b: client.post("/api/live/cookies", json=b, headers=client.h)
+    assert post({"site": "yok", "cookies": [_ck()]}).status_code == 400
+    assert post({"site": "linkedin", "cookies": []}).status_code == 400
+    assert post({"site": "linkedin", "cookies": [_ck("https://evil.example.com")]}).status_code == 400
+    assert post({"site": "linkedin", "cookies": [_ck("http://www.linkedin.com")]}).status_code == 400
+    assert post({"site": "linkedin", "cookies": [{"name": "a", "value": "x" * 9000, "url": "https://www.linkedin.com"}]}).status_code in (400, 422)
+
+
+def test_cookies_busy_409(client, monkeypatch):
+    import app.automation.browser as b
+
+    monkeypatch.setattr(b, "browser_session", _fake_session(None, busy=True))
+    r = client.post("/api/live/cookies", json={"site": "linkedin", "cookies": [_ck()]}, headers=client.h)
+    assert r.status_code == 409 and "meşgul" in r.json()["detail"]
+
+
+def test_cookies_added_with_url_and_no_value_leak(client, monkeypatch, caplog):
+    import app.automation.browser as b
+
+    ctx = FakeCtx()
+    monkeypatch.setattr(b, "browser_session", _fake_session(ctx))
+    caplog.set_level(logging.DEBUG)
+    body = {"site": "linkedin", "user_agent": "UA",
+            "cookies": [_ck(), _ck("https://evil.example.com"), {"name": "JSESSIONID", "value": "v2", "url": "https://www.linkedin.com/"}]}
+    r = client.post("/api/live/cookies", json=body, headers=client.h)
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["ok"] and j["site"] == "linkedin" and j["added"] == 2 and j["logged_in"] is True
+    assert ctx.added == [[{"name": "li_at", "value": SECRET, "url": "https://www.linkedin.com"},
+                          {"name": "JSESSIONID", "value": "v2", "url": "https://www.linkedin.com"}]]
+    assert SECRET not in r.text and SECRET not in caplog.text
+
+
+def test_logged_in_false_on_login_redirect(client, monkeypatch):
+    import app.automation.browser as b
+
+    monkeypatch.setattr(b, "browser_session", _fake_session(FakeCtx("https://www.linkedin.com/login?x=1")))
+    r = client.post("/api/live/cookies", json={"site": "linkedin", "cookies": [_ck()]}, headers=client.h)
+    assert r.json()["logged_in"] is False
+
+
+def test_logged_in_null_when_unchecked(client, monkeypatch):
+    import app.automation.browser as b
+
+    monkeypatch.setattr(b, "browser_session", _fake_session(FakeCtx()))
+    r = client.post("/api/live/cookies", json={"site": "youthall", "cookies": [_ck("https://www.youthall.com")]}, headers=client.h)
+    assert r.json()["logged_in"] is None
+
+
+def test_token_masking(caplog):
+    from app.live.logmask import TokenMaskFilter, mask
+
+    assert mask("GET /a?token=eyJ.a.b&x=1 HTTP/1.1") == "GET /a?token=***&x=1 HTTP/1.1"
+    assert "eyJ" not in mask("GET /api/live/abc?token=eyJ.a.b&x=1") and "x=1" in mask("/a?token=zzz&x=1")
+    from app.live.logmask import install
+
+    install()
+    caplog.set_level(logging.INFO, logger="uvicorn.access")
+    rec = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, '%s - "WebSocket %s" [accepted]',
+                            ("1.2.3.4", "/api/live/abc?token=SECRETTOKEN"), None)
+    f = TokenMaskFilter()
+    f.filter(rec)
+    assert "SECRETTOKEN" not in rec.getMessage() and "token=***" in rec.getMessage()
+    assert any(isinstance(x, TokenMaskFilter) for x in logging.getLogger("uvicorn.access").filters)
+
+
+def test_popup_follow_and_return():
+    from app.live.sessions import LiveSession
+    import app.live.sessions as sm
+
+    async def go():
+        sm.HEADLESS = True
+        s = LiveSession("login", (FIX / "popup.html").as_uri())
+        import app.config as cfg
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            old = cfg.settings.BROWSER_PROFILE_DIR
+            cfg.settings.BROWSER_PROFILE_DIR = d
+            try:
+                await s.start()
+                for _ in range(50):
+                    if s.state == "waiting_user":
+                        break
+                    await asyncio.sleep(0.2)
+                first = s.page
+                await first.click("#b")
+                for _ in range(50):
+                    if s.page is not first:
+                        break
+                    await asyncio.sleep(0.2)
+                assert s.page is not first and "child.html" in (s.page.url or "") or s.page is not first
+                popup = s.page
+                await popup.wait_for_load_state()
+                assert "child.html" in popup.url
+                await popup.close()
+                for _ in range(50):
+                    if s.page is first:
+                        break
+                    await asyncio.sleep(0.2)
+                assert s.page is first
+            finally:
+                await s.close()
+                cfg.settings.BROWSER_PROFILE_DIR = old
+    asyncio.run(go())
