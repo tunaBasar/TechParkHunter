@@ -1,0 +1,342 @@
+{
+  "checked_at": "2026-12-08",
+  "thinking_levels": [
+    "off",
+    "low",
+    "medium",
+    "high"
+  ],
+  "tiers": {
+    "quality": [
+      "cv",
+      "cover_letter"
+    ],
+    "balanced": [
+      "evaluate",
+      "answers",
+      "outreach",
+      "validate",
+      "enrich"
+    ],
+    "volume": [
+      "alerts"
+    ]
+  },
+  "providers": [
+    {
+      "type": "anthropic",
+      "mode": "cli",
+      "label": "Claude (abonelik)",
+      "note": "Abonelik kotası düşünme ile daha hızlı tükenir. Claude Code, 5.5 modellerinde düşünmeyi kapatmaya izin vermez, kapalı seçilen işler en düşük seviyede çalışır.",
+      "sources": [
+        "https://code.claude.com/docs/en/model-config"
+      ],
+      "tasks": {
+        "evaluate": {
+          "model": "sonnet",
+          "thinking": "medium",
+          "reason": "İlanı Arama Profili ve Hayat Belgesine göre puanlar ve karar verir. Dengeli model ve orta düşünme çok sayıda ilanda doğruluk ile hızı birlikte tutar."
+        },
+        "cv": {
+          "model": "opus",
+          "thinking": "high",
+          "reason": "Hayat Belgesinden ilana uygun maddeleri seçip tek sayfalık CV yazar. En güçlü model ve derin düşünme doğru maddeleri seçmeyi ve belgeyi abartmamayı kolaylaştırır."
+        },
+        "cover_letter": {
+          "model": "opus",
+          "thinking": "high",
+          "reason": "Hayat Belgesindeki bilgilerle ilana özel cover letter yazar. Güçlü model ve derin düşünme genel kalıplardan kaçınan, belgeye bağlı metin verir."
+        },
+        "answers": {
+          "model": "sonnet",
+          "thinking": "low",
+          "reason": "Başvuru formundaki serbest soruları Hayat Belgesine göre yanıtlar. Cevaplar kısa olduğundan düşük düşünme yeter, her cevap ayrıca doğrulamadan geçer."
+        },
+        "outreach": {
+          "model": "sonnet",
+          "thinking": "low",
+          "reason": "İnsan kaynaklarına gidecek kısa e-posta ve davet notu taslağı yazar. Kısa metinde düşük düşünme hızlı ve ucuzdur."
+        },
+        "alerts": {
+          "model": "claude-haiku-5-5",
+          "thinking": "off",
+          "reason": "Tanınmayan biçimdeki iş alarmı e-postalarından ilan bilgisi çıkarır. Düzenli bir çıkarma işi olduğundan hızlı model ve kapalı düşünme yeter."
+        },
+        "enrich": {
+          "model": "sonnet",
+          "thinking": "medium",
+          "reason": "Hayat Belgesindeki bağlantıları okuyup belgeye eklenebilecek olguları onaya sunar. Orta düşünme kaynakta olmayan çıkarımı azaltır."
+        },
+        "validate": {
+          "model": "sonnet",
+          "thinking": "medium",
+          "reason": "Üretilen metindeki her iddiayı yalnızca Hayat Belgesine göre denetler, ilana bakmaz. Belgede olmayan ya da abartılan iddiayı yakalamak için orta düşünme yeter."
+        }
+      }
+    },
+    {
+      "type": "anthropic",
+      "mode": "api_key",
+      "label": "Claude (API anahtarı)",
+      "note": "Düşünme derinliği effort parametresiyle ayarlanır. Düşünme token'ları çıktı olarak faturalanır, hacim işlerini ucuz modelde tutmak maliyeti düşürür. 5.5 modellerinde düşünme kapatılamaz, kapalı seçilen işler en düşük effort ile çalışır.",
+      "sources": [
+        "https://platform.claude.com/docs/en/models/overview",
+        "https://platform.claude.com/docs/en/build-with-claude/effort",
+        "https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking"
+      ],
+      "tasks": {
+        "evaluate": {
+          "model": "claude-sonnet-5-5",
+          "thinking": "medium",
+          "reason": "İlanı Arama Profili ve Hayat Belgesine göre puanlar ve karar verir. Dengeli model ve orta düşünme çok sayıda ilanda doğruluk ile hızı birlikte tutar."
+        },
+        "cv": {
+          "model": "claude-opus-5-5",
+          "thinking": "high",
+          "reason": "Hayat Belgesinden ilana uygun maddeleri seçip tek sayfalık CV yazar. En güçlü model ve derin düşünme doğru maddeleri seçmeyi ve belgeyi abartmamayı kolaylaştırır."
+        },
+        "cover_letter": {
+          "model": "claude-opus-5-5",
+          "thinking": "high",
+          "reason": "Hayat Belgesindeki bilgilerle ilana özel cover letter yazar. Güçlü model ve derin düşünme genel kalıplardan kaçınan, belgeye bağlı metin verir."
+        },
+        "answers": {
+          "model": "claude-sonnet-5-5",
+          "thinking": "low",
+          "reason": "Başvuru formundaki serbest soruları Hayat Belgesine göre yanıtlar. Cevaplar kısa olduğundan düşük düşünme yeter, her cevap ayrıca doğrulamadan geçer."
+        },
+        "outreach": {
+          "model": "claude-sonnet-5-5",
+          "thinking": "low",
+          "reason": "İnsan kaynaklarına gidecek kısa e-posta ve davet notu taslağı yazar. Kısa metinde düşük düşünme hızlı ve ucuzdur."
+        },
+        "alerts": {
+          "model": "claude-haiku-5-5",
+          "thinking": "off",
+          "reason": "Tanınmayan biçimdeki iş alarmı e-postalarından ilan bilgisi çıkarır. Düzenli bir çıkarma işi olduğundan hızlı model ve kapalı düşünme yeter."
+        },
+        "enrich": {
+          "model": "claude-sonnet-5-5",
+          "thinking": "medium",
+          "reason": "Hayat Belgesindeki bağlantıları okuyup belgeye eklenebilecek olguları onaya sunar. Orta düşünme kaynakta olmayan çıkarımı azaltır."
+        },
+        "validate": {
+          "model": "claude-sonnet-5-5",
+          "thinking": "medium",
+          "reason": "Üretilen metindeki her iddiayı yalnızca Hayat Belgesine göre denetler, ilana bakmaz. Belgede olmayan ya da abartılan iddiayı yakalamak için orta düşünme yeter."
+        }
+      }
+    },
+    {
+      "type": "openai",
+      "mode": "cli",
+      "label": "ChatGPT (Codex abonelik)",
+      "note": "GPT-6.2 modelleri düşünmeyi tamamen kapatmaya izin vermez, kapalı seçilen işler en düşük seviyede çalışır. Yüksek düşünme yanıtı yavaşlatır ve token maliyetini artırır.",
+      "sources": [
+        "https://developers.openai.com/codex/config-reference",
+        "https://developers.openai.com/api/docs/models"
+      ],
+      "tasks": {
+        "evaluate": {
+          "model": "gpt-6.2-sol",
+          "thinking": "medium",
+          "reason": "İlanı Arama Profili ve Hayat Belgesine göre puanlar ve karar verir. Dengeli model ve orta düşünme çok sayıda ilanda doğruluk ile hızı birlikte tutar."
+        },
+        "cv": {
+          "model": "gpt-6.2-astra",
+          "thinking": "high",
+          "reason": "Hayat Belgesinden ilana uygun maddeleri seçip tek sayfalık CV yazar. En güçlü model ve derin düşünme doğru maddeleri seçmeyi ve belgeyi abartmamayı kolaylaştırır."
+        },
+        "cover_letter": {
+          "model": "gpt-6.2-astra",
+          "thinking": "high",
+          "reason": "Hayat Belgesindeki bilgilerle ilana özel cover letter yazar. Güçlü model ve derin düşünme genel kalıplardan kaçınan, belgeye bağlı metin verir."
+        },
+        "answers": {
+          "model": "gpt-6.2-sol",
+          "thinking": "low",
+          "reason": "Başvuru formundaki serbest soruları Hayat Belgesine göre yanıtlar. Cevaplar kısa olduğundan düşük düşünme yeter, her cevap ayrıca doğrulamadan geçer."
+        },
+        "outreach": {
+          "model": "gpt-6.2-sol",
+          "thinking": "low",
+          "reason": "İnsan kaynaklarına gidecek kısa e-posta ve davet notu taslağı yazar. Kısa metinde düşük düşünme hızlı ve ucuzdur."
+        },
+        "alerts": {
+          "model": "gpt-6-luna",
+          "thinking": "off",
+          "reason": "Tanınmayan biçimdeki iş alarmı e-postalarından ilan bilgisi çıkarır. Düzenli bir çıkarma işi olduğundan hızlı model ve kapalı düşünme yeter."
+        },
+        "enrich": {
+          "model": "gpt-6.2-sol",
+          "thinking": "medium",
+          "reason": "Hayat Belgesindeki bağlantıları okuyup belgeye eklenebilecek olguları onaya sunar. Orta düşünme kaynakta olmayan çıkarımı azaltır."
+        },
+        "validate": {
+          "model": "gpt-6.2-sol",
+          "thinking": "medium",
+          "reason": "Üretilen metindeki her iddiayı yalnızca Hayat Belgesine göre denetler, ilana bakmaz. Belgede olmayan ya da abartılan iddiayı yakalamak için orta düşünme yeter."
+        }
+      }
+    },
+    {
+      "type": "openai",
+      "mode": "api_key",
+      "label": "OpenAI (API anahtarı)",
+      "note": "GPT-6.2 modelleri düşünmeyi tamamen kapatmaya izin vermez, kapalı seçilen işler en düşük seviyede çalışır. Yüksek düşünme yanıtı yavaşlatır ve token maliyetini artırır.",
+      "sources": [
+        "https://developers.openai.com/api/docs/guides/reasoning",
+        "https://developers.openai.com/api/docs/models"
+      ],
+      "tasks": {
+        "evaluate": {
+          "model": "gpt-6.2-sol",
+          "thinking": "medium",
+          "reason": "İlanı Arama Profili ve Hayat Belgesine göre puanlar ve karar verir. Dengeli model ve orta düşünme çok sayıda ilanda doğruluk ile hızı birlikte tutar."
+        },
+        "cv": {
+          "model": "gpt-6.2-astra",
+          "thinking": "high",
+          "reason": "Hayat Belgesinden ilana uygun maddeleri seçip tek sayfalık CV yazar. En güçlü model ve derin düşünme doğru maddeleri seçmeyi ve belgeyi abartmamayı kolaylaştırır."
+        },
+        "cover_letter": {
+          "model": "gpt-6.2-astra",
+          "thinking": "high",
+          "reason": "Hayat Belgesindeki bilgilerle ilana özel cover letter yazar. Güçlü model ve derin düşünme genel kalıplardan kaçınan, belgeye bağlı metin verir."
+        },
+        "answers": {
+          "model": "gpt-6.2-sol",
+          "thinking": "low",
+          "reason": "Başvuru formundaki serbest soruları Hayat Belgesine göre yanıtlar. Cevaplar kısa olduğundan düşük düşünme yeter, her cevap ayrıca doğrulamadan geçer."
+        },
+        "outreach": {
+          "model": "gpt-6.2-sol",
+          "thinking": "low",
+          "reason": "İnsan kaynaklarına gidecek kısa e-posta ve davet notu taslağı yazar. Kısa metinde düşük düşünme hızlı ve ucuzdur."
+        },
+        "alerts": {
+          "model": "gpt-6-luna",
+          "thinking": "off",
+          "reason": "Tanınmayan biçimdeki iş alarmı e-postalarından ilan bilgisi çıkarır. Düzenli bir çıkarma işi olduğundan hızlı model ve kapalı düşünme yeter."
+        },
+        "enrich": {
+          "model": "gpt-6.2-sol",
+          "thinking": "medium",
+          "reason": "Hayat Belgesindeki bağlantıları okuyup belgeye eklenebilecek olguları onaya sunar. Orta düşünme kaynakta olmayan çıkarımı azaltır."
+        },
+        "validate": {
+          "model": "gpt-6.2-sol",
+          "thinking": "medium",
+          "reason": "Üretilen metindeki her iddiayı yalnızca Hayat Belgesine göre denetler, ilana bakmaz. Belgede olmayan ya da abartılan iddiayı yakalamak için orta düşünme yeter."
+        }
+      }
+    },
+    {
+      "type": "gemini",
+      "mode": "api_key",
+      "label": "Gemini (API anahtarı)",
+      "note": "Ücretsiz AI Studio anahtarında gemini-4-carbon yoktur, kullanılabilen modeller gemini-4-hydrogen ve gemini-3.5-flash-lite. Hydrogen'in ücretsiz katmandaki günlük istek sınırı düşüktür, bu yüzden çok sayıda yapılan işler (ilan değerlendirme, doğrulama, cevaplar, taslaklar, alarmlar) flash-lite üzerinde kalır. Güncel sınırlar AI Studio'da görünür. Ücretli hesapta değerlendirme ve doğrulamayı gemini-4-hydrogen'e, CV ve cover letter işlerini gemini-4-carbon'a almak önerilir. Gemini 4 modellerinde düşünme seviyesi zorunludur, kapalı seçilen işler en düşük seviyede çalışır.",
+      "sources": [
+        "https://ai.google.dev/gemini-api/docs/thinking",
+        "https://ai.google.dev/gemini-api/docs/pricing",
+        "https://aistudio.google.com/docs/rate-limits"
+      ],
+      "tasks": {
+        "evaluate": {
+          "model": "gemini-3.5-flash-lite",
+          "thinking": "medium",
+          "reason": "İlanı Arama Profili ve Hayat Belgesine göre puanlar ve karar verir. Dengeli model ve orta düşünme çok sayıda ilanda doğruluk ile hızı birlikte tutar. Ücretsiz katmanda bu modelin günlük sınırı daha yüksektir."
+        },
+        "cv": {
+          "model": "gemini-4-hydrogen",
+          "thinking": "high",
+          "reason": "Hayat Belgesinden ilana uygun maddeleri seçip tek sayfalık CV yazar. En güçlü model ve derin düşünme doğru maddeleri seçmeyi ve belgeyi abartmamayı kolaylaştırır."
+        },
+        "cover_letter": {
+          "model": "gemini-4-hydrogen",
+          "thinking": "high",
+          "reason": "Hayat Belgesindeki bilgilerle ilana özel cover letter yazar. Güçlü model ve derin düşünme genel kalıplardan kaçınan, belgeye bağlı metin verir."
+        },
+        "answers": {
+          "model": "gemini-3.5-flash-lite",
+          "thinking": "low",
+          "reason": "Başvuru formundaki serbest soruları Hayat Belgesine göre yanıtlar. Cevaplar kısa olduğundan düşük düşünme yeter, her cevap ayrıca doğrulamadan geçer. Ücretsiz katmanda bu modelin günlük sınırı daha yüksektir."
+        },
+        "outreach": {
+          "model": "gemini-3.5-flash-lite",
+          "thinking": "low",
+          "reason": "İnsan kaynaklarına gidecek kısa e-posta ve davet notu taslağı yazar. Kısa metinde düşük düşünme hızlı ve ucuzdur. Ücretsiz katmanda bu modelin günlük sınırı daha yüksektir."
+        },
+        "alerts": {
+          "model": "gemini-3.5-flash-lite",
+          "thinking": "off",
+          "reason": "Tanınmayan biçimdeki iş alarmı e-postalarından ilan bilgisi çıkarır. Düzenli bir çıkarma işi olduğundan hızlı model ve kapalı düşünme yeter. Ücretsiz katmanda bu modelin günlük sınırı daha yüksektir."
+        },
+        "enrich": {
+          "model": "gemini-4-hydrogen",
+          "thinking": "medium",
+          "reason": "Hayat Belgesindeki bağlantıları okuyup belgeye eklenebilecek olguları onaya sunar. Orta düşünme kaynakta olmayan çıkarımı azaltır."
+        },
+        "validate": {
+          "model": "gemini-3.5-flash-lite",
+          "thinking": "medium",
+          "reason": "Üretilen metindeki her iddiayı yalnızca Hayat Belgesine göre denetler, ilana bakmaz. Belgede olmayan ya da abartılan iddiayı yakalamak için orta düşünme yeter. Ücretsiz katmanda bu modelin günlük sınırı daha yüksektir."
+        }
+      }
+    },
+    {
+      "type": "gemini",
+      "mode": "cli",
+      "label": "Gemini (CLI)",
+      "note": "Ücretsiz AI Studio anahtarında gemini-4-carbon yoktur, kullanılabilen modeller gemini-4-hydrogen ve gemini-3.5-flash-lite. Hydrogen'in ücretsiz katmandaki günlük istek sınırı düşüktür, bu yüzden çok sayıda yapılan işler (ilan değerlendirme, doğrulama, cevaplar, taslaklar, alarmlar) flash-lite üzerinde kalır. Güncel sınırlar AI Studio'da görünür. Ücretli hesapta değerlendirme ve doğrulamayı gemini-4-hydrogen'e, CV ve cover letter işlerini gemini-4-carbon'a almak önerilir. Gemini 4 modellerinde düşünme seviyesi zorunludur, kapalı seçilen işler en düşük seviyede çalışır. Seviye, geçici bir ayar dosyasıyla Gemini CLI'a iletilir.",
+      "sources": [
+        "https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md",
+        "https://ai.google.dev/gemini-api/docs/thinking",
+        "https://ai.google.dev/gemini-api/docs/pricing",
+        "https://aistudio.google.com/docs/rate-limits"
+      ],
+      "tasks": {
+        "evaluate": {
+          "model": "gemini-3.5-flash-lite",
+          "thinking": "medium",
+          "reason": "İlanı Arama Profili ve Hayat Belgesine göre puanlar ve karar verir. Dengeli model ve orta düşünme çok sayıda ilanda doğruluk ile hızı birlikte tutar. Ücretsiz katmanda bu modelin günlük sınırı daha yüksektir."
+        },
+        "cv": {
+          "model": "gemini-4-hydrogen",
+          "thinking": "high",
+          "reason": "Hayat Belgesinden ilana uygun maddeleri seçip tek sayfalık CV yazar. En güçlü model ve derin düşünme doğru maddeleri seçmeyi ve belgeyi abartmamayı kolaylaştırır."
+        },
+        "cover_letter": {
+          "model": "gemini-4-hydrogen",
+          "thinking": "high",
+          "reason": "Hayat Belgesindeki bilgilerle ilana özel cover letter yazar. Güçlü model ve derin düşünme genel kalıplardan kaçınan, belgeye bağlı metin verir."
+        },
+        "answers": {
+          "model": "gemini-3.5-flash-lite",
+          "thinking": "low",
+          "reason": "Başvuru formundaki serbest soruları Hayat Belgesine göre yanıtlar. Cevaplar kısa olduğundan düşük düşünme yeter, her cevap ayrıca doğrulamadan geçer. Ücretsiz katmanda bu modelin günlük sınırı daha yüksektir."
+        },
+        "outreach": {
+          "model": "gemini-3.5-flash-lite",
+          "thinking": "low",
+          "reason": "İnsan kaynaklarına gidecek kısa e-posta ve davet notu taslağı yazar. Kısa metinde düşük düşünme hızlı ve ucuzdur. Ücretsiz katmanda bu modelin günlük sınırı daha yüksektir."
+        },
+        "alerts": {
+          "model": "gemini-3.5-flash-lite",
+          "thinking": "off",
+          "reason": "Tanınmayan biçimdeki iş alarmı e-postalarından ilan bilgisi çıkarır. Düzenli bir çıkarma işi olduğundan hızlı model ve kapalı düşünme yeter. Ücretsiz katmanda bu modelin günlük sınırı daha yüksektir."
+        },
+        "enrich": {
+          "model": "gemini-4-hydrogen",
+          "thinking": "medium",
+          "reason": "Hayat Belgesindeki bağlantıları okuyup belgeye eklenebilecek olguları onaya sunar. Orta düşünme kaynakta olmayan çıkarımı azaltır."
+        },
+        "validate": {
+          "model": "gemini-3.5-flash-lite",
+          "thinking": "medium",
+          "reason": "Üretilen metindeki her iddiayı yalnızca Hayat Belgesine göre denetler, ilana bakmaz. Belgede olmayan ya da abartılan iddiayı yakalamak için orta düşünme yeter. Ücretsiz katmanda bu modelin günlük sınırı daha yüksektir."
+        }
+      }
+    }
+  ]
+}

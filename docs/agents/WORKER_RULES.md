@@ -37,7 +37,7 @@ Bu projede birden fazla ajan aynı çalışma dizininde paralel çalışır. Ön
 | `core-ai` | `backend/app/ai/` (yeni alt paketler), `backend/app/knowledge/`, `backend/app/ats/` (kural motorunu sinyale çevirme), ilgili route dosyaları |
 | `sources` | `backend/app/jobs/`, `backend/app/scraping/`, `backend/app/automation/browser.py`, `backend/app/alerts/`, `docs/teknokentler.md` |
 | `platform` | `backend/app/platform/` (auth, secrets, settings, push, scheduler, retention, import/export, applications), `deploy/`, `README.md` kurulum bölümü |
-| `ui` | `frontend/` tamamı |
+| `ui` | `mobile/` tamamı (web + Android) |
 
 ## Hatlar arası arayüzler
 
@@ -65,8 +65,7 @@ Bu projede birden fazla ajan aynı çalışma dizininde paralel çalışır. Ön
 | `mcp` | `backend/app/mcp/`, README'nin MCP bölümü; arayüzde yeni `McpConnect.jsx` sayfası |
 
 Paylaşılan (küçük hedefli edit, önce yeniden oku): `main.py`, `config.py`,
-`frontend/src/lib/api.js`, `frontend/src/lib/mock.js`, `frontend/src/App.jsx`,
-`frontend/src/lib/nav.js`, `frontend/src/pages/More.jsx`, `Settings.jsx`,
+`mobile/src/api/`, `mobile/app/_layout.tsx`, `mobile/src/ui/Sidebar.tsx`,
 `docs/api_contract.md` (her hat kendi bölümünü günceller),
 `backend/app/platform/retention.py` (yalnızca `apply`, küçük edit).
 Arayüz değişikliklerinde mevcut tasarım sistemine (`index.css`, `components/ui.jsx`)
@@ -103,20 +102,20 @@ sonra tekrar dener. Canlı oturum boşta kalınca (varsayılan 15 dk) kapanır.
 
 ## Faz 5: Expo mobil uygulama ve kalan işler
 
-Asıl istemci artık `mobile/` altındaki Expo (React Native) uygulaması. Web
-arayüzü (`frontend/`) masaüstü ve iPhone yedeği olarak kalır, yeni özellik
-önce mobile gelir.
+Tek istemci `mobile/` altındaki Expo (React Native) uygulaması: Android APK
+ve web (masaüstü, iPhone Safari) aynı koddan derlenir. Eski Vite arayüzü
+(`frontend/`) kaldırıldı; geniş ekran düzeni `mobile/src/lib/layout.ts`
+(`useWide`) ve `mobile/src/ui/Sidebar.tsx` ile gelir.
 
 | Hat | Sahip olduğu yerler |
 |---|---|
 | `mobile-core` | `mobile/` tamamı (iskelet, tasarım sistemi, API istemcisi, ekranlar); `mobile-live` başlayınca `mobile/src/features/live/` ve `mobile/src/features/push/` hariç |
 | `mobile-live` | `mobile/src/features/live/`, `mobile/src/features/push/`, bunları bağlayan rota dosyaları (`mobile/app/canli/`) |
-| `backend-f5` | `backend/app/platform/` (push, applications, backup), `backend/app/apply/live*` yalnızca oturum türü alanı için, `deploy/`, `frontend/src/pages/Live.jsx` şerit düzeltmesi |
+| `backend-f5` | `backend/app/platform/` (push, applications, backup), `backend/app/apply/live*` yalnızca oturum türü alanı için, `deploy/` |
 
 **Sözleşme backend'dir.** Mobil istemci her yanıtı Zod ile doğrular; biçimi
 `docs/api_contract.md` ve gerçek backend belirler, mock değil. Mobil ekranlar
-gerçek backend'e karşı denenir (scratch DB kopyası, `frontend/scripts/ui_smoke_real.py`
-yaklaşımı).
+gerçek backend'e karşı denenir (scratch DB kopyası, `mobile/scripts/smoke_real.py`).
 
 **Bildirim (backend-f5 yazar, mobile-live tüketir):**
 - `POST /api/push/devices {token, platform: "android"|"ios", app_version}`,
@@ -151,7 +150,7 @@ ve `site`. "Başvur'a sen bas" şeridi yalnızca `apply` için gösterilir.
 
 ## Bitirirken
 
-- `cd backend && uv run pytest -q` tamamen geçmeli (frontend için
-  `npx oxlint` ve `npm run build`).
+- `cd backend && uv run pytest -q` tamamen geçmeli (arayüz için
+  `cd mobile && npx tsc --noEmit && npx jest`).
 - Koordinatöre rapor: değişen/eklenen dosyalar, uç noktalar, testler, bilinen
   eksikler, kullanıcının yapması gerekenler.

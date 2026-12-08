@@ -50,14 +50,15 @@ Ayar anahtarları (varsayılanlar): `ai_eval_threshold` (40),
 | POST | `/api/knowledge/docs` | multipart .md/.txt/.pdf yükleme |
 | DELETE | `/api/knowledge/docs/{id}` | siler |
 | POST | `/api/knowledge/enrich` | linkleri okuyup öneri üretir (arka plan) |
-| GET | `/api/knowledge/suggestions` | `[{id, source_url, text, status}]` |
-| POST | `/api/knowledge/suggestions/{id}/accept` / `reject` | onay/ret |
+| GET | `/api/knowledge/suggestions` | düz dizi `[{id, source_url, text, evidence, status, created_at}]`, `?status=pending\|accepted\|rejected`. `status` pending/accepted/rejected |
+| POST | `/api/knowledge/suggestions/{id}/accept` / `reject` | karar verilen öneriyi aynı biçimde tek nesne döner: `{id, source_url, text, evidence, status, created_at}` (`status` accepted ya da rejected). Kabul, metni "Onaylanan eklemeler" belgesine kaynak adresiyle ekler. Bilinmeyen id 404, zaten karara bağlanmış 409 (`detail` Türkçe metin) |
 | GET | `/api/ai/providers` | `[{id, type, mode, label, status}]` (anahtar dönmez) |
 | POST | `/api/ai/providers` | `{"type": "anthropic"\|"openai"\|"gemini", "mode": "api_key"\|"cli", "label", "secret": "..."}` |
 | POST | `/api/ai/providers/{id}/test` | bağlantı denemesi |
 | DELETE | `/api/ai/providers/{id}` | siler |
-| GET/PUT | `/api/ai/routing` | GET: `{"evaluate": id\|null, "cv": ..., "cover_letter": ..., "answers": ..., "outreach": ..., "alerts": ..., "enrich": ..., "validate": ..., "models": {"evaluate": model\|null, ... aynı 8 görev}}`. PUT gövdesi `{görev: id\|null}` (eski biçim) ve isteğe bağlı `"models": {görev: model\|null}`; GET yanıtı olduğu gibi PUT'a verilebilir. Yanıt GET ile aynı biçimdedir. Bkz. "Görev bazlı model" |
-| POST | `/api/ai/routing/preset` | `{"provider_id": id, "tasks": [...]?}` önerilen model dağılımını uygular, GET biçiminde döner. Bilinmeyen sağlayıcı 404, bilinmeyen görev 400 |
+| GET/PUT | `/api/ai/routing` | GET: `{"evaluate": id\|null, "cv": ..., "cover_letter": ..., "answers": ..., "outreach": ..., "alerts": ..., "enrich": ..., "validate": ..., "models": {görev: model\|null, 8 görev}, "thinking": {görev: "off"\|"low"\|"medium"\|"high"\|null, 8 görev}}`. PUT gövdesi `{görev: id\|null}` (eski biçim) ve isteğe bağlı `"models"` ile `"thinking"`; GET yanıtı olduğu gibi PUT'a verilebilir. Yanıt GET ile aynı biçimdedir. Bkz. "Görev bazlı model" ve "Düşünme seviyesi" |
+| POST | `/api/ai/routing/preset` | `{"provider_id": id, "tasks": [...]?}` önerilen model ve düşünme seviyesini uygular, GET biçiminde döner. Bilinmeyen sağlayıcı 404, bilinmeyen görev 400 |
+| GET | `/api/ai/recommendations` | sağlayıcı başına görev bazlı model + düşünme önerisi (giriş ister). Bkz. "Düşünme seviyesi" |
 | POST | `/api/jobs/{id}/evaluate` | yapay zeka değerlendirmesi (puan, gerekçe, riskler, karar) |
 | POST | `/api/jobs/evaluate` | toplu değerlendirme `{force, limit}`: `ai_eval_threshold` üstündeki ilanlar |
 | GET | `/api/knowledge/enrich` | zenginleştirme işinin durumu |
@@ -77,21 +78,64 @@ aynıysa korunur. Model boşluksuz en çok 100 karakter; sağlayıcısız görev
 {"evaluate": null, "cv": "a1b2c3d4e5f6", "cover_letter": null, "answers": null,
  "outreach": null, "alerts": "a1b2c3d4e5f6", "enrich": null, "validate": null,
  "models": {"evaluate": null, "cv": "opus", "cover_letter": null, "answers": null,
-            "outreach": null, "alerts": "claude-haiku-5-5", "enrich": null, "validate": null}}
+            "outreach": null, "alerts": "claude-haiku-5-5", "enrich": null, "validate": null},
+ "thinking": {"evaluate": null, "cv": "high", "cover_letter": null, "answers": null,
+              "outreach": null, "alerts": "off", "enrich": null, "validate": null}}
 ```
 
-Katmanlar (kod: `backend/app/ai/providers/presets.py`): kalite = cv, cover_letter; orta = evaluate,
-answers, outreach, validate, enrich; hacim = alerts.
+### Düşünme seviyesi
 
-| type + mode | kalite | orta | hacim |
+Öneri bir tavsiyedir, dayatma değildir: arayüz her sağlayıcı için "bu iş için şu modeli, şu düşünme
+seviyesiyle öneriyoruz, çünkü ..." metnini gösterir, kullanıcı tek dokunuşla uygular ya da görev
+bazında değiştirir. Veri tek dosyadadır: `backend/app/ai/providers/recommendations.json` (kod
+değişmeden güncellenir, `presets.py` okur).
+
+`GET /api/ai/recommendations`:
+
+```json
+{"checked_at": "2026-12-08", "thinking_levels": ["off", "low", "medium", "high"],
+ "providers": [{"type": "anthropic", "mode": "cli", "label": "Claude (abonelik)",
+   "note": "...", "sources": ["https://code.claude.com/docs/en/model-config"],
+   "tasks": {"cv": {"model": "opus", "thinking": "high", "reason": "..."},
+             "...": "8 görevin hepsi"}}]}
+```
+
+`providers` altı kayıttır: `type` anthropic/openai/gemini, `mode` `cli` ya da `api_key`. Katmanlar:
+kalite = cv, cover_letter (high); orta = evaluate, validate, enrich (medium), answers, outreach (low);
+hacim = alerts (off). Modeller: anthropic cli `opus`/`sonnet`/`claude-haiku-5-5`, api
+`claude-opus-5-5`/`claude-sonnet-5-5`/`claude-haiku-5-5`; openai `gpt-6.2-astra`/`gpt-6.2-sol`/`gpt-6-luna`;
+gemini (api ve cli) ücretsiz katman hacmine göre ayrılır: cv, cover_letter, enrich `gemini-4-hydrogen`;
+evaluate, validate, answers, outreach, alerts `gemini-3.5-flash-lite`. Hydrogen'in ücretsiz günlük
+istek sınırı düşüktür, çok sayıda yapılan işler flash-lite'tadır. Not ücretli hesapta değerlendirme ve
+doğrulamanın hydrogen'e, CV ve cover letter'ın `gemini-4-carbon`'a alınmasını önerir, sınırlar AI
+Studio'da görünür (kaynaklar: ai.google.dev/gemini-api/docs/pricing ve .../rate-limits).
+Gerekçeler görevin gerçek işini anlatır: validate yalnızca Hayat Belgesine göre denetler, enrich
+Hayat Belgesindeki bağlantıları okuyup onaya düşen olgu önerileri üretir, evaluate ilanı Arama
+Profili ve Hayat Belgesine göre puanlar, alerts tanınmayan alarm e-postalarından ilan çıkarır.
+
+**`alerts` görevi (yapay zeka ile alarm okuma):** Gmail alarm toplamada ayrıştırıcı tanınan
+gönderenden gelen bir e-postadan 0 ilan çıkarırsa `run_task("alerts")` ile `[{title, company,
+location, url}]` çıkarılır (`app/alerts/ai_extract.py`). `url` e-posta metninde birebir geçmiyorsa
+ilan atılır. Sağlayıcı atanmamışsa sessizce atlanır. Çıkan ilanlar `tags: ["gmail-alarm",
+"ai-cikarim"]` taşır.
+
+`ai_routing.thinking` görev başına `off|low|medium|high|null` tutar (null: sağlayıcının varsayılanı).
+PUT kuralları `models` ile aynıdır: görevin sağlayıcısı değişir ve `thinking` verilmezse sıfırlanır,
+aynıysa korunur, sağlayıcısız göreve verilemez, geçersiz seviye 400. Preset hem modeli hem seviyeyi
+uygular. Sağlayıcı seviyeyi desteklemiyorsa (bilinmeyen model, eski model) parametre sessizce atlanır.
+
+| type + mode | Gönderilen | off | Kaynak |
 |---|---|---|---|
-| anthropic + api_key | claude-opus-5-5 | claude-sonnet-5-5 | claude-haiku-5-5 |
-| anthropic + cli | opus | sonnet | claude-haiku-5-5 (`claude --help` takma ad olarak yalnızca opus/sonnet sayar) |
-| openai + api_key / cli | gpt-6.2-astra | gpt-6.2-sol | gpt-6-luna |
-| gemini + api_key / cli | gemini-4-hydrogen (ücretsiz anahtarda carbon çalışmaz; ücretli hesapta elle `gemini-4-carbon`) | gemini-4-hydrogen | gemini-3.5-flash-lite |
+| anthropic api_key | `output_config={"effort": low\|medium\|high}` | low (5.5 modellerinde düşünme kapatılamaz) | platform.claude.com/docs/en/build-with-claude/effort, .../adaptive-thinking |
+| anthropic cli | `claude --effort low\|medium\|high` (`claude --help` ile doğrulandı) | low | code.claude.com/docs/en/model-config |
+| openai api_key | Chat Completions `reasoning_effort` | low (GPT-6.2 `none` değerini 400 ile reddeder) | developers.openai.com/api/docs/guides/reasoning |
+| openai cli | `codex exec -c model_reasoning_effort="..."` | low | developers.openai.com/codex/config-reference |
+| gemini api_key | `ThinkingConfig(thinking_level=LOW\|MEDIUM\|HIGH)` | gemini-4: LOW, gemini-3.5-flash-lite: MINIMAL | ai.google.dev/gemini-api/docs/thinking |
+| gemini cli | geçici sistem ayarı `modelConfigs.overrides[].modelConfig.generateContentConfig.thinkingConfig.thinkingLevel` | gemini-4: LOW, 3.5-flash-lite: MINIMAL | github.com/google-gemini/gemini-cli docs/reference/configuration.md (sunucuda denenmeli) |
 
-Kaynaklar: platform.claude.com/docs/en/models/overview, developers.openai.com/api/docs/models,
-aistudio.google.com/docs/latest-model. API varsayılanları: openai `gpt-6.2-sol`, gemini `gemini-4-hydrogen`.
+Eşleme kodu: `backend/app/ai/providers/thinking.py`. Sağlayıcı nesnelerinde `thinking_supported`
+seçili modelin seviyeyi iletip iletemeyeceğini söyler. API varsayılanları: openai `gpt-6.2-sol`,
+gemini `gemini-4-hydrogen`.
 
 `ai_eval` biçimi: `{score, decision: apply|maybe|skip, reasons[], reason, risks[], evaluated_at}`.
 Sağlayıcı atanmamışsa 409, sağlayıcı hatasında 502. Routing anahtarlarına `validate`
@@ -104,12 +148,12 @@ eklenmiştir. İlan özetinde `ats.signals` (bilgi amaçlı işaretler) vardır;
 |---|---|---|
 | GET | `/api/jobs` | mevcut; ek filtre `decision` (apply/maybe/skip) |
 | POST | `/api/jobs/manual` | `{"url"?, "text"?, "title"?, "company"?, "location"?}`: kullanıcının bulduğu ilanı ekler; URL verilirse sayfayı okur, metin verilirse onu kullanır; puanlayıp `{"id"}` döner |
-| GET/PATCH | `/api/jobs/{id}` | mevcut |
+| GET/PATCH | `/api/jobs/{id}` | mevcut. GET yanıtında `ats` ham alanları (`base`, `tailored`, `lang`) korur ve listedeki özet alanlarını (`base_score`, `score`, `signals`, `knockouts`, `flags`, `matched`, `missing`) aynı adlarla ekler, istemci liste ve detayı tek biçimde okuyabilir. `description` detayda tam, listede ilk 400 karakterdir |
 | POST | `/api/jobs/collect` | mevcut, girişli kaynaklar dahil |
 | GET | `/api/jobs/sources` | kaynak listesi ve durumu (oturum var mı) |
 | PUT | `/api/jobs/sources/{id}` | aç/kapat, sorgular |
 | GET | `/api/alerts` | önerilen ve aktif iş alarmları |
-| POST | `/api/alerts/{id}/approve` / `reject` | alarmı kur / reddet |
+| POST | `/api/alerts/{id}/approve` / `reject` | alarmı kur / reddet. Yanıt güncel alarm satırı, tek nesne: `{id, site, query, location, status, reason, last_error, created_at, updated_at}`. `approve` sitede kurmayı dener: başarılıysa `status` `active`, kurulamazsa `approved` kalır ve `last_error` dolar (`needs_login: ...`, `kurulamadı: ...` ya da kurulum kapalıysa açıklama), yani HTTP 200 olsa da `status`'a bakılmalı. `reject` `rejected` yapar. Bilinmeyen id 404, uygun olmayan durum 409 (`active` alarm reddedilemez, `rejected`/`active` olan onaylanamaz). Tutarsızlık notu: `GET /api/alerts` `{"alerts": [...]}` sarmalıyıcı döner, `GET /api/knowledge/suggestions` ise düz dizi |
 | GET | `/api/companies...` | mevcut teknokent uç noktaları |
 
 ## Başvuru paketi ve canlı görünüm (`apply`, Faz 3)

@@ -3,14 +3,14 @@
 install:
 	cd backend && uv sync
 	cd backend && uv run playwright install chromium
-	cd frontend && npm install
+	cd mobile && npm install
 	@echo "✅ Kurulum tamamlandı!"
 
 backend:
 	cd backend && uv run uvicorn app.main:app --reload --port 8000
 
 frontend:
-	cd frontend && npm run dev
+	cd mobile && npx expo start --web
 
 dev:
 	$(MAKE) backend & $(MAKE) frontend & wait

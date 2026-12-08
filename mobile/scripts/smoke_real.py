@@ -3,7 +3,7 @@
 Çalıştırma (repo kökünden):
     cd backend && uv run python ../mobile/scripts/smoke_real.py
 
-Ne yapar (frontend/scripts/ui_smoke_real.py yaklaşımı):
+Ne yapar (eski Vite arayüzünün duman testi yaklaşımı):
 - backend/data ve backend/techpark_hunter.db'yi scratch dizine KOPYALAR
   (~/.jcode/scratch/mobile_real/; browser_profile kopyalanmaz), giriş tablolarını kopyada sıfırlar.
 - Backend'i AUTH_REQUIRED=true ile scratch DATA_DIR/DATABASE_URL üzerinde başlatır, ilk kurulumu

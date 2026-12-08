@@ -54,6 +54,23 @@ async def fetch_alert_jobs(links: list[AlertLink], max_details: int = 20,
 
 async def collect_gmail_alerts(src: dict, cfg: dict) -> list[JobPosting]:
     address, password = gmail_credentials()
+    unparsed: list = []
     links = await asyncio.to_thread(read_alert_links, address, password,
-                                    int(src.get("days", 7)), int(src.get("max_messages", 60)))
-    return await fetch_alert_jobs(links, int(src.get("max_details", 20)))
+                                    int(src.get("days", 7)), int(src.get("max_messages", 60)),
+                                    unparsed=unparsed)
+    jobs = await fetch_alert_jobs(links, int(src.get("max_details", 20)))
+    return jobs + await ai_jobs(unparsed, {j.url for j in jobs})
+
+
+async def ai_jobs(messages: list, known_urls: set[str], limit: int = 10) -> list[JobPosting]:
+    """Ayrıştırıcının tanımadığı alarm iletilerinden yapay zekayla ilan çıkarır (sağlayıcı
+    yoksa sessizce boş döner)."""
+    from app.alerts.ai_extract import extract_jobs
+
+    out: list[JobPosting] = []
+    for msg in messages[:limit]:
+        for job in await extract_jobs(msg):
+            if job.url not in known_urls:
+                known_urls.add(job.url)
+                out.append(job)
+    return out

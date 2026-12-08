@@ -1,4 +1,4 @@
-"""frontend/public/favicon.svg simgesinden Expo ikon/splash PNG'lerini üretir (Pillow).
+"""mobile/assets/favicon.svg simgesinden Expo ikon/splash PNG'lerini üretir (Pillow).
 
 Çalıştırma: python3 mobile/scripts/make_icons.py
 Simge: teal zemin, beyaz büyüteç ve onay işareti (favicon.svg ile aynı geometri, 512 birim).

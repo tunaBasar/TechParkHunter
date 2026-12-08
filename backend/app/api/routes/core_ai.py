@@ -102,17 +102,27 @@ async def get_routing():
 
 @providers_router.put("/routing")
 async def put_routing(body: dict[str, Any]):
-    """Gövde: {görev: provider_id|null} ve isteğe bağlı "models": {görev: model|null}.
-    GET yanıtı olduğu gibi geri gönderilebilir."""
+    """Gövde: {görev: provider_id|null} ve isteğe bağlı "models": {görev: model|null},
+    "thinking": {görev: off|low|medium|high|null}. GET yanıtı olduğu gibi geri gönderilebilir."""
     body = dict(body)
     models = body.pop("models", None)
-    if models is not None and not isinstance(models, dict):
-        raise HTTPException(400, "models bir nesne olmalı")
+    thinking = body.pop("thinking", None)
+    for name, val in (("models", models), ("thinking", thinking)):
+        if val is not None and not isinstance(val, dict):
+            raise HTTPException(400, f"{name} bir nesne olmalı")
     try:
-        get_registry().set_routing(body, models)
+        get_registry().set_routing(body, models, thinking)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
     return get_registry().routing_view()
+
+
+@providers_router.get("/recommendations")
+async def get_recommendations():
+    """Sağlayıcı başına görev bazlı model + düşünme önerileri (tavsiye, dayatma değil)."""
+    from app.ai.providers.presets import catalog
+
+    return catalog()
 
 
 class PresetBody(BaseModel):

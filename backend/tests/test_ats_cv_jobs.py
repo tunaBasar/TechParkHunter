@@ -239,3 +239,31 @@ def test_ats_check_endpoint(tmp_path):
     missing = Settings(_env_file=None, DATA_DIR=str(tmp_path), CV_INVENTORY_PATH=str(tmp_path / "yok.yaml"))
     app.dependency_overrides[get_settings] = lambda: missing
     assert client.post("/api/ats/check", json={"text": GO_JD}).status_code == 400
+
+
+def test_job_detail_has_list_summary_fields(tmp_path):
+    from app.api.deps import get_job_store
+    from app.api.routes import jobs
+
+    store = JobStore(str(tmp_path / "d.db"))
+    ats = {"lang": "en", "base": {"score": 61},
+           "tailored": {"score": 72, "signals": ["s"], "flags": ["f"],
+                        "matched_labels": ["Java"], "missing_entirely_labels": ["Go"]}}
+    job = JobPosting(source="remoteok", external_id="9", url="https://x", title="Backend",
+                     description="d" * 900, ats_score=72, ats=ats)
+    asyncio.run(store.init())
+    asyncio.run(store.upsert([job]))
+    app = FastAPI()
+    app.include_router(jobs.router, prefix="/api/jobs")
+    app.dependency_overrides[get_job_store] = lambda: store
+    c = TestClient(app)
+    detail = c.get(f"/api/jobs/{job.id}").json()
+    listed = c.get("/api/jobs/").json()["jobs"][0]
+    # ham alanlar aynen durur
+    assert detail["ats"]["base"] == {"score": 61} and detail["ats"]["tailored"]["score"] == 72
+    assert len(detail["description"]) == 900
+    # listedeki özet ats alanları aynı adlarla detayda da var
+    for key, val in listed["ats"].items():
+        assert detail["ats"][key] == val
+    assert detail["ats"]["score"] == 72 and detail["ats"]["matched"] == ["Java"]
+    assert {k for k in listed if k != "ats"} <= set(detail)

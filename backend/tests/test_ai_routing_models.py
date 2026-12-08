@@ -9,7 +9,7 @@ import pytest
 
 from app.ai.providers import registry as reg_mod
 from app.ai.providers.fake import FakeProvider
-from app.ai.providers.presets import PRESET_MODELS, TASK_TIER
+from app.ai.providers.presets import catalog
 from tests.test_core_ai import FakeSecrets, client, env  # noqa: F401  (fixtures)
 
 TASKS = reg_mod.TASKS
@@ -72,13 +72,13 @@ def test_preset_every_type_mode(client, ptype, mode, secret):
     r = client.post("/api/ai/routing/preset", json={"provider_id": pid})
     assert r.status_code == 200
     data = r.json()
-    table = PRESET_MODELS[(ptype, mode)]
+    entry = next(p for p in catalog()["providers"] if (p["type"], p["mode"]) == (ptype, mode))
     for t in TASKS:
         assert data[t] == pid
-        assert data["models"][t] == table[TASK_TIER[t]]
-    assert data["models"]["cv"] == table["quality"] and data["models"]["alerts"] == table["volume"]
-    if ptype == "gemini":  # ücretsiz anahtar: kalite = orta = hydrogen
-        assert table["quality"] == table["balanced"] == "gemini-4-hydrogen"
+        assert data["models"][t] == entry["tasks"][t]["model"]
+    if ptype == "gemini":  # ücretsiz katman: hydrogen yalnız cv, cover_letter, enrich
+        assert data["models"]["cv"] == "gemini-4-hydrogen"
+        assert data["models"]["evaluate"] == "gemini-3.5-flash-lite"
         assert "gemini-4-carbon" not in data["models"].values()
     else:
         assert len(set(data["models"].values())) == 3

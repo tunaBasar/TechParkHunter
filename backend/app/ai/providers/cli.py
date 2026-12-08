@@ -16,6 +16,8 @@ Bayraklar:
   `codex login` ile ~/.codex altında; isteğe bağlı sır CODEX_API_KEY).
   gemini: `gemini -p <istem> --output-format json` (JSON `response` alanı);
   giriş Google hesabıyla ~/.gemini altında ya da sır GEMINI_API_KEY.
+- Düşünme seviyesi eşlemeleri ve kaynakları: `app/ai/providers/thinking.py`.
+  claude `--effort` bayrağı `claude --help` ile doğrulandı.
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from app.ai.providers import thinking as th
 from app.ai.providers.base import Provider, ProviderError, schema_instruction
 
 _BASE_ENV_KEYS = ("PATH", "HOME", "LANG", "LC_ALL", "USER", "TMPDIR", "XDG_CONFIG_HOME")
@@ -59,6 +62,10 @@ async def run_cli(args: list[str], stdin: str, env: dict[str, str], cwd: str,
 class ClaudeCLIProvider(Provider):
     type, mode = "anthropic", "cli"
 
+    @property
+    def thinking_supported(self) -> bool:
+        return th.claude_cli_effort(self.model, "medium") is not None
+
     async def _generate_text(self, system, prompt, schema, max_tokens):
         if not self._secret:
             raise ProviderError("Claude abonelik token'ı yok (claude setup-token)")
@@ -67,6 +74,9 @@ class ClaudeCLIProvider(Provider):
                 "--strict-mcp-config", "--setting-sources", ""]
         if self.model:
             args += ["--model", self.model]
+        effort = th.claude_cli_effort(self.model, self.thinking)
+        if effort:
+            args += ["--effort", effort]
         if schema:
             args += ["--json-schema", json.dumps(schema)]
         with tempfile.TemporaryDirectory() as cwd:
@@ -86,6 +96,10 @@ class ClaudeCLIProvider(Provider):
 class CodexCLIProvider(Provider):
     type, mode = "openai", "cli"
 
+    @property
+    def thinking_supported(self) -> bool:
+        return th.openai_effort(self.model, "medium") is not None
+
     async def _generate_text(self, system, prompt, schema, max_tokens):
         with tempfile.TemporaryDirectory() as cwd:
             out_file = Path(cwd) / "last.txt"
@@ -93,6 +107,9 @@ class CodexCLIProvider(Provider):
                     "--output-last-message", str(out_file)]
             if self.model:
                 args += ["--model", self.model]
+            effort = th.openai_effort(self.model, self.thinking)
+            if effort:
+                args += ["-c", f'model_reasoning_effort="{effort}"']
             if schema:
                 schema_file = Path(cwd) / "schema.json"
                 schema_file.write_text(json.dumps(schema))
@@ -107,6 +124,10 @@ class CodexCLIProvider(Provider):
 class GeminiCLIProvider(Provider):
     type, mode = "gemini", "cli"
 
+    @property
+    def thinking_supported(self) -> bool:
+        return th.gemini_level(self.model, "medium") is not None
+
     async def _generate_text(self, system, prompt, schema, max_tokens):
         full = f"{system}\n\n---\n\n{prompt}" + (schema_instruction(schema) if schema else "")
         args = ["gemini", "--output-format", "json"]
@@ -114,9 +135,18 @@ class GeminiCLIProvider(Provider):
             args += ["--model", self.model]
         # İstem stdin'den gelir; -p boş bırakılınca stdin'e eklenir.
         args += ["-p", " "]
+        extra = {"GEMINI_API_KEY": self._secret or ""}
+        level = th.gemini_level(self.model, self.thinking)
         with tempfile.TemporaryDirectory() as cwd:
-            raw = await run_cli(args, full, _clean_env({"GEMINI_API_KEY": self._secret or ""}),
-                                cwd, self.timeout)
+            if level:
+                # Bayrak yok: modelConfigs geçersiz kılması geçici sistem ayar dosyasıyla verilir.
+                settings = Path(cwd) / "gemini-settings.json"
+                settings.write_text(json.dumps({"modelConfigs": {"overrides": [{
+                    "match": {"model": self.model},
+                    "modelConfig": {"generateContentConfig": {
+                        "thinkingConfig": {"thinkingLevel": level}}}}]}}))
+                extra["GEMINI_CLI_SYSTEM_SETTINGS_PATH"] = str(settings)
+            raw = await run_cli(args, full, _clean_env(extra), cwd, self.timeout)
         try:
             data = json.loads(raw)
         except json.JSONDecodeError:

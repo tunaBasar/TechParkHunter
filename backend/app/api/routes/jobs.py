@@ -26,11 +26,9 @@ def _ctx(settings: Settings):
         raise HTTPException(400, str(exc)) from exc
 
 
-def _summary(job) -> dict:
-    d = job.model_dump(mode="json")
-    d["description"] = (job.description or "")[:400]
+def _ats_summary(job) -> dict:
     tailored = (job.ats or {}).get("tailored", {})
-    d["ats"] = {
+    return {
         "base_score": (job.ats or {}).get("base", {}).get("score"),
         "score": tailored.get("score"),
         "signals": tailored.get("signals", tailored.get("knockouts", [])),
@@ -40,6 +38,12 @@ def _summary(job) -> dict:
         "missing": tailored.get("missing_entirely_labels", []),
         "lang": (job.ats or {}).get("lang"),
     }
+
+
+def _summary(job) -> dict:
+    d = job.model_dump(mode="json")
+    d["description"] = (job.description or "")[:400]
+    d["ats"] = _ats_summary(job)
     return d
 
 
@@ -144,7 +148,11 @@ async def get_job(job_id: str, store: JobStore = Depends(get_job_store)):
     job = await store.get(job_id)
     if not job:
         raise HTTPException(404, "İlan bulunamadı")
-    return job.model_dump(mode="json")
+    d = job.model_dump(mode="json")
+    # Yalnızca ekleme: ham `ats` (base, tailored, ...) aynen kalır, listedeki özet alanları
+    # (score, base_score, signals, flags, matched, missing, ...) aynı adlarla yanına eklenir.
+    d["ats"] = {**_ats_summary(job), **(d.get("ats") or {})}
+    return d
 
 
 @router.patch("/{job_id}")

@@ -1,0 +1,11 @@
+From: Alarm <jobalerts-noreply@linkedin.com>
+To: kisi@example.test
+Subject: 3 yeni ilan: Python Developer
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+
+<html><body><h1>Yeni ilanlar</h1>
+<p><a href="https://example.test/p/abc?x=1&amp;y=2">Python Developer</a><br>Orman Dijital - Ankara</p>
+<p><a href="https://example.test/p/def">Backend Engineer</a><br>Deniz Yazilim - Istanbul</p>
+<p><a href="https://example.test/unsubscribe">Abonelikten cik</a></p>
+</body></html>

@@ -36,10 +36,17 @@ class Provider(ABC):
     type: str = ""
     mode: str = ""
 
-    def __init__(self, secret: str | None = None, model: str | None = None, timeout: float = 180):
+    def __init__(self, secret: str | None = None, model: str | None = None, timeout: float = 180,
+                 thinking: str | None = None):
         self._secret = secret
         self.model = model
         self.timeout = timeout
+        self.thinking = thinking  # off/low/medium/high ya da None (sağlayıcı varsayılanı)
+
+    @property
+    def thinking_supported(self) -> bool:
+        """Seçili model için `thinking` seviyesi sağlayıcıya iletilebiliyor mu?"""
+        return False
 
     @abstractmethod
     async def _generate_text(self, system: str, prompt: str, schema: dict | None,

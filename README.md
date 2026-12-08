@@ -53,13 +53,13 @@ Bu komut:
 make dev
 ```
 
-Bu, backend'i (`localhost:8000`) ve frontend'i (`localhost:5173`) aynı anda başlatır. Tarayıcıda **http://localhost:5173** adresini açın.
+Bu, backend'i (`localhost:8000`) ve Expo web arayüzünü aynı anda başlatır. Terminalde yazan adresi (genelde http://localhost:8081) açın.
 
-Sadece backend veya frontend'i ayrı ayrı çalıştırmak için:
+Sadece backend veya arayüzü ayrı ayrı çalıştırmak için:
 
 ```bash
 make backend   # sadece FastAPI (localhost:8000)
-make frontend  # sadece Vite dev server (localhost:5173)
+make frontend  # sadece Expo web (mobile/)
 ```
 
 ## 🖥️ Kurulum (kendi sunucunda)
@@ -131,7 +131,7 @@ Arayüzü açınca ilk kez şifre belirlemeni ister (en az 8 karakter). Kurulumu
 
 ### 7. Arayüz (Netlify)
 1. Netlify'da *Add new site > Import from Git*, bu repoyu seç.
-2. **Base directory:** `frontend`, build command `npm run build`, publish directory `frontend/dist`.
+2. **Base directory:** `mobile`, build command `npx expo export -p web --output-dir dist`, publish directory `mobile/dist`.
 3. *Environment variables*: `VITE_API_BASE=https://benim.duckdns.org`.
 4. Yayınlanan adresi `backend/.env` içindeki `ALLOWED_ORIGINS` değerine ekle ve `docker compose up -d` ile API'yi yeniden başlat.
 5. Telefonda siteyi aç, "Ana ekrana ekle" ile uygulama olarak kur (iPhone'da Web Push için bu şarttır).
@@ -193,18 +193,18 @@ TechPark Hunter, claude.ai'ye (telefondaki Claude uygulaması dahil) **özel ba�
 - *Araç "henüz hazır değil" diyor:* ilgili modül (başvuru paketi ya da onay kuyruğu) sunucuda yüklü değil, güncelle.
 
 ### Lokal geliştirme
-`cd backend && AUTH_REQUIRED=false uv run uvicorn app.main:app --reload` ve `cd frontend && npm run dev`.
+`cd backend && AUTH_REQUIRED=false uv run uvicorn app.main:app --reload` ve `cd mobile && npx expo start --web`.
 
-Arayüz duman testi (gerçek backend, kopya veriyle; masaüstü+mobil ekran görüntüleri `~/.jcode/scratch/ui_real/shots/`): `cd backend && uv run python ../frontend/scripts/ui_smoke_real.py`.
+Arayüz duman testi (gerçek backend, kopya veriyle; masaüstü+mobil ekran görüntüleri `~/.jcode/scratch/ui_real/shots/`): `cd backend && uv run python ../mobile/scripts/smoke_real.py`.
 
 ## 🛠️ CLI Komutları
 
 | Komut | Açıklama |
 |-------|----------|
-| `make install` | Tüm bağımlılıkları kurar (backend + frontend + Playwright) |
-| `make dev` | Backend + frontend'i birlikte başlatır |
+| `make install` | Tüm bağımlılıkları kurar (backend + mobile + Playwright) |
+| `make dev` | Backend + web arayüzünü birlikte başlatır |
 | `make backend` | Sadece FastAPI backend'i başlatır |
-| `make frontend` | Sadece Vite frontend'i başlatır |
+| `make frontend` | Sadece Expo web arayüzünü başlatır |
 | `make scrape SITE=<slug>` | Belirtilen tek bir siteyi scrape eder (örn. `make scrape SITE=itu_ari`) |
 | `make scrape-all` | Tanımlı tüm siteleri sırayla scrape eder |
 | `make clean` | `__pycache__`, SQLite DB ve scraped JSON dosyalarını temizler |
@@ -233,7 +233,7 @@ Detaylı format için `architecture_plan.md` Bölüm 4'e bakın.
 | Frontend | Vite 6, React 19, React Router |
 | UI | Vanilla CSS (tasarım sistemi), Lucide Icons |
 | Başvuru İçeriği | Brief Template (LLM yok) + Claude Cowork (manuel, backend dışı) |
-| Paket Yönetimi | uv (backend), npm (frontend) |
+| Paket Yönetimi | uv (backend), npm (mobile) |
 
 ## 📁 Proje Yapısı
 
@@ -251,7 +251,7 @@ techparkhunter/
 │   └── data/
 │       ├── companies/               # Scrape edilmiş JSON dosyaları
 │       └── applications/            # Üretilen brief'ler ({company_id}/brief.md)
-├── frontend/
+├── mobile/
 │   └── src/
 │       ├── pages/                   # Dashboard, Companies, CompanyDetail, ScrapingPanel
 │       ├── components/              # CompanyCard, FilterBar, AIGeneratorPanel, Toast, ...
@@ -263,3 +263,8 @@ techparkhunter/
 ## 📄 Lisans
 
 MIT
+
+
+## Tek arayüz
+
+Web (masaüstü/iPhone) ve Android aynı Expo kod tabanından (`mobile/`) gelir. Geniş ekranda yan menü ve yan yana paneller açılır; tarayıcıdan "Uygulamayı yükle" ile masaüstü uygulaması olarak kurulabilir. `deploy/sync.sh` web derlemesini sunucuya gönderir.
