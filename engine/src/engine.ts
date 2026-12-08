@@ -1,9 +1,9 @@
 import { ADAPTERS, detectAdapter, type Adapter } from "./adapters/index";
-import { AnswerBook, localize, matchOption } from "./answers";
-import { markMissing, unmark, writeFiles, writeValue } from "./dom";
-import { describe, fieldValue, scan, type Field, type Scan } from "./fields";
+import { AnswerBook, localize, matchOption, matchOptionStrict } from "./answers";
+import { byId, deepAll, isVisible, markMissing, unmark, writeFiles, writeValue } from "./dom";
+import { describe, fieldValue, isPressed, scan, type Field, type Scan } from "./fields";
 import { isMarketing, isOpenButton, isSensitive, isSuccessText, matchKey } from "./rules";
-import { clickNext, easyApplySubmit, toggleChoice, UnsafeAction, type EasyApplyApproval, type EasyApplyGate } from "./safe";
+import { clickNext, closeCombo, easyApplySubmit, openCombo, pickOption, pressChoice, toggleChoice, UnsafeAction, type EasyApplyApproval, type EasyApplyGate } from "./safe";
 import { canonicalJson, sha256 } from "./sha256";
 import { textOf } from "./text";
 import type { Transport } from "./transport";
@@ -66,6 +66,15 @@ export class Engine {
   gate: EasyApplyGate;
   private lastScan: Scan | null = null;
   private observer: MutationObserver | null = null;
+  private observedRoots = new WeakSet<Node>();
+  private comboBusy = false;
+  private lastUserInput = 0;
+  private comboOptions = new Map<string, string[]>();
+  private comboTried = new Map<string, string>();
+  private pressTried = new Map<string, string>();
+  private pressSource = new Map<string, Source>();
+  /** Testler için: açılır liste işleri bitince çözülür. */
+  idle: Promise<void> = Promise.resolve();
 
   constructor(win: Window, transport: Transport, opts: EngineOptions = {}) {
     this.win = win;
@@ -112,7 +121,8 @@ export class Engine {
       clearTimeout(this.debounce);
       this.debounce = setTimeout(() => this.refresh(false), this.opts.debounceMs);
     });
-    this.observer.observe(this.doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden", "open", "aria-hidden"] });
+    this.observer.observe(this.doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden", "open", "aria-hidden", "aria-pressed", "aria-checked"] });
+    this.watchShadowRoots();
   }
 
   /** DOM değişiminde: form tara, hello (en fazla saniyede bir), bağlam varsa doldur, gönderim izlerini denetle. */
@@ -129,10 +139,28 @@ export class Engine {
     this.adapter = detectAdapter(this.doc, this.win.location.href);
     const pref = this.adapter?.scope?.(this.doc) ?? null;
     const s = scan(this.doc, pref);
-    for (const f of s.fields) this.remember(f);
+    for (const f of s.fields) {
+      if (f.combo && this.comboOptions.has(f.key)) f.options = this.comboOptions.get(f.key);
+      this.remember(f);
+    }
+    this.watchShadowRoots();
     if (s.present) this.formSeen = true;
     this.lastScan = s;
     return s;
+  }
+
+  /** Açık shadow root'lar belge gözlemcisine görünmez: her birini ayrıca izle, olaylarını dinle. */
+  private watchShadowRoots() {
+    if (!this.observer) return;
+    for (const host of deepAll(this.doc, "*")) {
+      const sr = (host as any).shadowRoot as ShadowRoot | null;
+      if (!sr || this.observedRoots.has(sr)) continue;
+      this.observedRoots.add(sr);
+      this.observer.observe(sr, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden", "open", "aria-hidden"] });
+      sr.addEventListener("submit", (e) => this.onSubmit(e), true);
+      sr.addEventListener("input", (e) => this.onInput(e), true);
+      sr.addEventListener("change", (e) => this.onInput(e), true);
+    }
   }
 
   private helloMaybe(s: Scan, force: boolean) {
@@ -223,6 +251,7 @@ export class Engine {
     const g = (k: string) => (p[k] || "").toString().trim();
     switch (key) {
       case "full_name": return g("cv_display_name") || g("full_name") || [g("first_name"), g("middle_name"), g("last_name")].filter(Boolean).join(" ") || null;
+      case "preferred_name": return g("preferred_name") || g("first_name") || null;
       case "first_name": {
         const hasMiddle = s.fields.some((f) => (this.adapter?.keyFor?.(f) || matchKey(f)) === "middle_name");
         return (hasMiddle ? g("first_name") : [g("first_name"), g("middle_name")].filter(Boolean).join(" ")) || null;
@@ -352,6 +381,7 @@ export class Engine {
     if (!this.ctx) return;
     const before = JSON.stringify([...this.filled.keys(), ...this.missing.keys(), ...this.skipped.keys(), ...this.files.values()]);
     const newQuestions: Field[] = [];
+    const comboJobs: { f: Field; r: { value: string; source: Source } | null }[] = [];
     for (const f of s.fields) {
       if (this.sensitive(f)) { this.skipped.set(f.key, { key: f.key, label: f.label, reason: "sensitive" }); continue; }
       if (f.type === "file") { this.handleFile(f, s); continue; }
@@ -378,10 +408,46 @@ export class Engine {
         else { this.missing.delete(f.key); unmark(f.markEl); }
         continue;
       }
-      if ((f as any).combo) {
-        if (fieldValue(f)) continue;
-        if (f.required) { this.addMissing(f); if (!this.asked.has(f.key) && f.label) newQuestions.push(f); }
-        else this.skipped.set(f.key, { key: f.key, label: f.label, reason: "unknown" });
+      if (f.combo) {
+        if (this.comboBusy) continue;
+        const cv = fieldValue(f);
+        if (cv) {
+          if (!this.filled.has(f.key)) this.filled.set(f.key, { key: f.key, label: f.label, source: this.seen.get(f.key)?.engine !== undefined ? "profile" : "page" });
+          this.missing.delete(f.key); unmark(f.markEl);
+          continue;
+        }
+        const r = this.resolve(f, s);
+        const sig = r ? r.value : "";
+        if (this.comboTried.get(f.key) === sig) { this.addMissing(f); continue; }
+        comboJobs.push({ f, r });
+        continue;
+      }
+      if (f.buttons) {
+        const cur = fieldValue(f);
+        if (cur) {
+          // Çatı basışı bir sonraki karede işleyebilir: motorun bastığı değerse kaynağı koru.
+          const mine = this.pressTried.get(f.key) && matchOption([cur], this.pressTried.get(f.key)!) === 0;
+          if (mine && this.seen.get(f.key)!.engine === undefined) this.seen.get(f.key)!.engine = cur;
+          if (!this.filled.has(f.key)) this.filled.set(f.key, { key: f.key, label: f.label, source: mine ? this.pressSource.get(f.key)! : "page" });
+          this.missing.delete(f.key); unmark(f.markEl);
+          continue;
+        }
+        const r = this.resolve(f, s);
+        const i = r ? matchOption(f.options || [], r.value) : -1;
+        if (r && i >= 0 && this.pressTried.get(f.key) !== r.value) {
+          this.pressTried.set(f.key, r.value);
+          this.pressSource.set(f.key, r.source);
+          this.writing++;
+          try { pressChoice(f.buttons[i], f.buttons); } catch { /* reddedildi */ } finally { this.writing--; }
+          if (isPressed(f.buttons[i])) {
+            this.seen.get(f.key)!.engine = fieldValue(f);
+            this.filled.set(f.key, { key: f.key, label: f.label, source: r.source });
+            this.missing.delete(f.key); unmark(f.markEl);
+            continue;
+          }
+        }
+        this.addMissing(f);
+        if (!r && !this.asked.has(f.key) && f.label) newQuestions.push(f);
         continue;
       }
       const cur = fieldValue(f);
@@ -412,7 +478,123 @@ export class Engine {
       this.waitingAnswers = true;
       this.send("questions", { items: items.map(describe) });
     }
+    if (comboJobs.length) {
+      if (!(forceResult || after !== before)) this.sendResult();
+      this.idle = this.runCombos(comboJobs).catch((e) => this.send("error", { message: String(e && e.message || e).slice(0, 300) }));
+      return;
+    }
+    this.releaseFocus();
     this.stepLogic(s);
+  }
+
+  // ---------- açılır listeler (react-select, ARIA combobox) ----------
+  private findListbox(el: HTMLElement): HTMLElement | null {
+    if (el.hasAttribute("aria-expanded") && el.getAttribute("aria-expanded") !== "true") return null;
+    for (const a of ["aria-controls", "aria-owns"]) {
+      const id = el.getAttribute(a);
+      const n = id ? byId(el, id) : null;
+      if (n) return n as HTMLElement;
+    }
+    if (el.id) { const n = byId(el, `react-select-${el.id}-listbox`); if (n) return n as HTMLElement; }
+    // react-select: yalnız bu bileşenin kapsayıcısında ara (başka bir açık menü karışmasın)
+    let p: Element | null = el;
+    for (let i = 0; i < 6 && p; i++, p = p.parentElement) {
+      if (/(^|\s)[\w-]*(-container|__container)(\s|$)/.test((p as HTMLElement).className || "")) {
+        const m = p.querySelector('[role=listbox], [class*="menu-list"], [class*="MenuList"]');
+        return (m as HTMLElement) || null;
+      }
+    }
+    const all = deepAll(this.doc, "[role=listbox]").filter((x) => isVisible(x));
+    return all.length === 1 ? (all[0] as HTMLElement) : null;
+  }
+
+  private optionEls(lb: HTMLElement): HTMLElement[] {
+    let o = Array.from(lb.querySelectorAll("[role=option]"));
+    if (!o.length) o = Array.from(lb.querySelectorAll('[class*="__option"], [class*="-option"]'));
+    return o.filter((x) => x.getAttribute("aria-disabled") !== "true") as HTMLElement[];
+  }
+
+  private async waitFor<T>(fn: () => T | null, ms = 800): Promise<T | null> {
+    const end = Date.now() + ms;
+    for (;;) {
+      const v = fn();
+      if (v) return v;
+      if (Date.now() > end) return null;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+
+  private async runCombos(jobs: { f: Field; r: { value: string; source: Source } | null }[]) {
+    this.comboBusy = true;
+    const ask: Field[] = [];
+    let deadOpens = 0;
+    try {
+      for (const { f, r } of jobs) {
+        const el = f.el as unknown as HTMLElement;
+        if (deadOpens >= 2) { this.comboTried.set(f.key, r ? r.value : ""); this.addMissing(f); continue; } // açılmayan listeler: boşa bekleme
+        this.comboTried.set(f.key, r ? r.value : "");
+        this.writing++;
+        try { openCombo(el); } catch { this.writing--; this.addMissing(f); continue; }
+        this.writing--;
+        const probe = () => { const lb = this.findListbox(el); const o = lb ? this.optionEls(lb) : []; return o.length ? o : null; };
+        let opts = await this.waitFor(probe, 600);
+        for (const attempt of [0, 1, 0]) {
+          if (opts || el.getAttribute("aria-expanded") === "true") break;
+          // Önceki listenin odağı/kapanışı oturmamış olabilir: odağı bırak, bekle, yeniden dene.
+          const a = this.doc.activeElement as HTMLElement | null;
+          if (a && a !== this.doc.body) a.blur();
+          await new Promise((res) => setTimeout(res, 200));
+          this.writing++;
+          try { openCombo(el, attempt); } catch { /* yok */ } finally { this.writing--; }
+          opts = await this.waitFor(probe, 900);
+        }
+        let picked = false;
+        deadOpens = opts ? 0 : deadOpens + 1;
+        if (opts) {
+          const texts = opts.map((o) => (o.textContent || "").replace(/\s+/g, " ").trim());
+          this.comboOptions.set(f.key, texts);
+          f.options = texts;
+          const i = r ? matchOptionStrict(texts, r.value) : -1;
+          if (i >= 0) {
+            this.writing++;
+            try { pickOption(opts[i]); picked = true; } catch { /* reddedildi */ } finally { this.writing--; }
+          }
+        }
+        if (!picked) { this.writing++; try { closeCombo(el); } finally { this.writing--; } }
+        await new Promise((res) => setTimeout(res, 150)); // menü kapanışı ve odak geri dönüşü otursun (odak sonda releaseFocus ile bırakılır)
+        const v = fieldValue(f);
+        if (picked && v) {
+          this.seen.get(f.key)!.engine = v;
+          this.filled.set(f.key, { key: f.key, label: f.label, source: r!.source });
+          this.missing.delete(f.key); unmark(f.markEl);
+        } else {
+          this.addMissing(f);
+          if (!this.asked.has(f.key) && f.label && f.options?.length) ask.push(f);
+        }
+      }
+    } finally {
+      this.comboBusy = false;
+    }
+    if (ask.length) {
+      for (const f of ask) this.asked.add(f.key);
+      this.waitingAnswers = true;
+      this.send("questions", { items: ask.slice(0, MAX_QUESTIONS).map(describe) });
+    }
+    const s = this.scanNow();
+    if (s.present) this.fillPass(s, true); else { this.sendResult(); this.stepLogic(s); }
+  }
+
+  /** Doldurma bitince odak motorun yazdığı alanda kalmasın (telefonda klavye açılmasın). Kullanıcı yazıyorsa dokunma. */
+  releaseFocus() {
+    if (this.comboBusy) return; // açılır liste işi sürerken odağı bırakmak menüyü kapatır
+    if (Date.now() - this.lastUserInput < 1000) return;
+    let a: Element | null = this.doc.activeElement;
+    while (a && (a as any).shadowRoot && (a as any).shadowRoot.activeElement) a = (a as any).shadowRoot.activeElement;
+    if (!a || a === this.doc.body) return;
+    const key = a.getAttribute("data-tph-key") || a.closest("[data-tph-key]")?.getAttribute("data-tph-key");
+    const touched = key && (this.filled.has(key) || this.missing.has(key) || this.seen.get(key)?.engine !== undefined);
+    const comboInput = a.getAttribute("role") === "combobox";
+    if (touched || comboInput) { try { (a as HTMLElement).blur(); } catch { /* yok */ } }
   }
 
   private sendResult() {
@@ -507,6 +689,7 @@ export class Engine {
   // ---------- gönderim gözlemi ----------
   private onInput(e: Event) {
     if (this.writing) return;
+    if (e.isTrusted) this.lastUserInput = Date.now();
     if (this.gate.readyHash && !this.gate.dirty && !this.gate.used) {
       this.gate.dirty = true;
       this.send("easy_apply_invalidated", { reason: "changed" });

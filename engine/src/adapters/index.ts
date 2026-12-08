@@ -26,7 +26,7 @@ export const greenhouse: Adapter = {
     || !!d.querySelector('input[name="job_application[first_name]"]'),
   keyFor: byName({
     first_name: "first_name", last_name: "last_name", email: "email", phone: "phone",
-    preferred_name: "first_name",
+    preferred_name: "preferred_name",
     "job_application[first_name]": "first_name", "job_application[last_name]": "last_name",
     "job_application[email]": "email", "job_application[phone]": "phone",
     "job_application[location]": "location", candidate_location: "location", "auto_complete_input": "location",

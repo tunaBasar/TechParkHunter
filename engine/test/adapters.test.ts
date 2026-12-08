@@ -1,18 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { fillMsg, fixture, settle, setup } from "./helpers";
+import { drain, fillMsg, fixture, settle, setup } from "./helpers";
 
 const val = (doc: Document, sel: string) => (doc.querySelector(sel) as HTMLInputElement).value;
 const files = (doc: Document, sel: string) => Array.from((doc.querySelector(sel) as HTMLInputElement).files || []).map((f) => f.name);
 
-function run(name: string, url = "http://localhost/f", over = {}) {
+async function run(name: string, url = "http://localhost/f", over = {}) {
   const ctx = setup(fixture(name), url);
   ctx.t.deliver(fillMsg(over));
+  await drain(ctx.e);
   return { ...ctx, r: ctx.t.last("fill_result"), hello: ctx.t.of("hello").filter((h) => h.form).pop() };
 }
 
 describe("gerçek fixture'lar", () => {
-  it("Greenhouse (gitlab)", () => {
-    const { doc, r, hello } = run("greenhouse_gitlab.html");
+  it("Greenhouse (gitlab)", async () => {
+    const { doc, r, hello } = await run("greenhouse_gitlab.html");
     expect(hello.ats).toBe("greenhouse");
     expect(val(doc, "#first_name")).toBe("Deniz");
     expect(val(doc, "#last_name")).toBe("Yılmaz");
@@ -23,8 +24,8 @@ describe("gerçek fixture'lar", () => {
     expect(val(doc, "#country")).toBe(""); // react-select: yazılmaz
     expect(r.missing.length).toBeGreaterThan(3);
   });
-  it("Lever (spotify)", () => {
-    const { doc, r, hello } = run("lever_spotify.html");
+  it("Lever (spotify)", async () => {
+    const { doc, r, hello } = await run("lever_spotify.html");
     expect(hello.ats).toBe("lever");
     expect(val(doc, "input[name=name]")).toBe("Deniz Yılmaz");
     expect(val(doc, "input[name=email]")).toBe("deniz.yilmaz@example.com");
@@ -34,16 +35,16 @@ describe("gerçek fixture'lar", () => {
     expect(files(doc, "input[name=resume]")).toEqual(["Deniz_Yilmaz_CV.pdf"]);
     expect(r.skipped.find((s: any) => s.reason === "marketing")).toBeTruthy();
   });
-  it("Ashby (linear)", () => {
-    const { doc, r, hello } = run("ashby_linear.html");
+  it("Ashby (linear)", async () => {
+    const { doc, r, hello } = await run("ashby_linear.html");
     expect(hello.ats).toBe("ashby");
     expect(val(doc, '[name="_systemfield_name"]')).toBe("Deniz Yılmaz");
     expect(val(doc, '[name="_systemfield_email"]')).toBe("deniz.yilmaz@example.com");
     expect(r.files.filter((f: any) => f.ok)).toHaveLength(1); // "CV'den doldur" alanına yüklenmez
     expect(r.filled.find((f: any) => f.label === "Cover letter").source).toBe("packet");
   });
-  it("Workable (skroutz)", () => {
-    const { doc, r, hello } = run("workable_skroutz.html");
+  it("Workable (skroutz)", async () => {
+    const { doc, r, hello } = await run("workable_skroutz.html");
     expect(hello.ats).toBe("workable");
     expect(val(doc, "input[name=firstname]")).toBe("Deniz");
     expect(val(doc, "input[name=lastname]")).toBe("Yılmaz");
@@ -56,16 +57,16 @@ describe("gerçek fixture'lar", () => {
     ["tr_dabnet.html", "Ad", "Deniz"],
     ["tr_ngmacro.html", "Adınız Soyadınız", "Deniz Yılmaz"],
     ["tr_solutech.html", "Soyad", "Yılmaz"],
-  ])("Türk firma CV formu %s (genel eşleme)", (name, label, want) => {
-    const { doc, r, hello } = run(name, "http://localhost/f", { packet: { lang: "tr", cover_letter: "Merhaba.", answers: [] } });
+  ])("Türk firma CV formu %s (genel eşleme)", async (name, label, want) => {
+    const { doc, r, hello } = await run(name, "http://localhost/f", { packet: { lang: "tr", cover_letter: "Merhaba.", answers: [] } });
     expect(hello.ats).toBeNull();
     const f = r.filled.find((x: any) => x.label === label);
     expect(f).toBeTruthy();
     expect((doc.querySelector(`[data-tph-key="${f.key}"]`) as HTMLInputElement).value).toBe(want);
     expect(r.files.some((x: any) => x.kind === "cv" && x.ok)).toBe(true);
   });
-  it("kodrob: bal küpü (gizli Website) doldurulmaz, KVKK onayı kullanıcıya kalır", () => {
-    const { doc, r } = run("tr_kodrob.html");
+  it("kodrob: bal küpü (gizli Website) doldurulmaz, KVKK onayı kullanıcıya kalır", async () => {
+    const { doc, r } = await run("tr_kodrob.html");
     expect(val(doc, "#Website")).toBe("");
     const kvkk = r.missing.find((m: any) => /Aydınlatma/.test(m.label));
     expect(kvkk.type).toBe("checkbox");

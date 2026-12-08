@@ -51,6 +51,7 @@ export function isMarketing(text: string): boolean {
 // (anahtar, katlanmış etiket kalıbı); filler.py FIELD_RULES. İlk eşleşen kazanır.
 const FIELD_RULES: [string, string][] = [
   ["cover_letter", "cover letter|on yazi|onyazi|motivation letter|motivasyon mektubu|ust yazi"],
+  ["preferred_name", "preferred (first )?name|name you.?d prefer|prefer(red)? us to (use|call)|what should we call you|tercih ettiginiz (ad|isim)|size nasil hitap"],
   ["why_company", "why .*(us|company|join|work|interested)|neden .*(sirket|biz|calismak|basvur)|motivation|motivasyon"],
   ["salary", "salary|maas|ucret|compensation|pay expectation"],
   ["notice_period", "notice period|ihbar"],

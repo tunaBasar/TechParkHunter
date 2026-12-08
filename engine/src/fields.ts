@@ -1,4 +1,4 @@
-import { buttonText, isRenderedLoose, isVisible } from "./dom";
+import { buttonText, byId, deepAll, isRenderedLoose, isVisible, parentOf } from "./dom";
 import { classifyButton, type ButtonKind } from "./rules";
 import { norm, textOf } from "./text";
 
@@ -9,6 +9,10 @@ export interface Field {
   type: FieldType;
   el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
   group?: HTMLInputElement[]; // radio grubu
+  /** Özel açılır liste (react-select, ARIA combobox): dışarıya "select" olarak gider. */
+  combo?: boolean;
+  /** Evet/Hayır gibi buton grubu (aria-pressed, role=radio): dışarıya "radio" olarak gider. */
+  buttons?: HTMLElement[];
   label: string;
   name: string;
   id: string;
@@ -83,9 +87,9 @@ export function tidyLabel(l: string): string {
   return t;
 }
 
-function byIds(doc: Document, ids: string | null): string {
+function byIds(ctx: Node, ids: string | null): string {
   if (!ids) return "";
-  return ids.split(/\s+/).map((id) => doc.getElementById(id)).filter(Boolean).map((n) => cleanLabel(n!)).join(" ").trim();
+  return ids.split(/\s+/).map((id) => byId(ctx, id)).filter(Boolean).map((n) => cleanLabel(n!)).join(" ").trim();
 }
 
 function labelsOf(el: HTMLElement): string {
@@ -93,20 +97,21 @@ function labelsOf(el: HTMLElement): string {
   const labels = (el as HTMLInputElement).labels;
   if (labels) for (const l of Array.from(labels)) out.push(cleanLabel(l));
   if (!out.length && el.id) {
-    const l = el.ownerDocument.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+    const root = el.getRootNode() as Document | ShadowRoot;
+    const l = (root as ParentNode).querySelector ? (root as ParentNode).querySelector(`label[for="${CSS.escape(el.id)}"]`) : null;
     if (l) out.push(cleanLabel(l));
   }
   const wrap = el.closest("label");
   if (wrap && !out.length) out.push(cleanLabel(wrap));
-  const by = byIds(el.ownerDocument, el.getAttribute("aria-labelledby"));
+  const by = byIds(el, el.getAttribute("aria-labelledby"));
   if (by) out.push(by);
   return Array.from(new Set(out.filter(Boolean))).join(" ").trim();
 }
 
 function contextText(el: Element, scope: Element): string {
-  let n = el.parentElement;
+  let n = parentOf(el);
   let out = "";
-  for (let i = 0; i < 4 && n && n !== scope; i++, n = n.parentElement) {
+  for (let i = 0; i < 4 && n && n !== scope; i++, n = parentOf(n)) {
     const t = cleanLabel(n);
     if (t && t.length < 300) out = t;
     if (n.tagName === "FIELDSET" || n.tagName === "LABEL") break;
@@ -123,15 +128,44 @@ function legendOf(el: Element): string {
   }
   const rg = el.closest("[role=radiogroup],[role=group]");
   if (rg) {
-    const by = byIds(el.ownerDocument, rg.getAttribute("aria-labelledby"));
+    const by = byIds(el, rg.getAttribute("aria-labelledby"));
     return by || rg.getAttribute("aria-label") || "";
   }
   return "";
 }
 
+const GENERIC_FILE = /^(attach|upload|choose file|browse|select file|dosya sec|dosya yukle|gozat|yukle|ekle|attach file)\b/;
+
+/** Dosya alanının başlığı ("Attach" yerine "Resume/CV"). */
+function fileHeading(el: Element, scope: Element): string {
+  let n: Element | null = parentOf(el);
+  for (let i = 0; i < 5 && n && n !== scope; i++, n = parentOf(n)) {
+    for (const h of Array.from(n.querySelectorAll('label, legend, [class*="label"], [id*="label"], h3, h4'))) {
+      const t = cleanLabel(h);
+      if (t && t.length < 80 && !GENERIC_FILE.test(norm(t)) && !/enter manually|elle gir/i.test(t)) return t;
+    }
+  }
+  return "";
+}
+
+/** Sarı işaret için görünür kontrol kapsayıcısı (react-select control) ya da combobox'un kendisi. */
+function comboBox(el: Element): Element {
+  let n: Element | null = el;
+  for (let i = 0; i < 6 && n; i++, n = parentOf(n)) {
+    if (/(^|\s)[\w-]*(__control|-control)(\s|$)/.test((n as HTMLElement).className || "")) return n;
+  }
+  return el;
+}
+
+function isComboEl(el: Element): boolean {
+  return el.getAttribute("role") === "combobox" && el.tagName !== "SELECT" && el.tagName !== "TEXTAREA";
+}
+
 function typeOf(el: Element): FieldType | null {
   const tag = el.tagName;
   if (tag === "TEXTAREA") return "textarea";
+  if (isComboEl(el)) return "select";
+  if (tag !== "INPUT" && tag !== "SELECT") return null;
   if (tag === "SELECT") return "select";
   const t = ((el as HTMLInputElement).type || "text").toLowerCase();
   if (["hidden", "submit", "button", "image", "reset", "password", "range", "color", "search"].includes(t)) {
@@ -149,7 +183,7 @@ function isRequired(el: Element, label: string): boolean {
 
 function fillableCount(root: Element): number {
   let n = 0;
-  for (const el of Array.from(root.querySelectorAll("input,textarea,select"))) {
+  for (const el of deepAll(root, "input,textarea,select,[role=combobox]")) {
     const t = ((el as HTMLInputElement).type || "").toLowerCase();
     if (el.tagName === "INPUT" && ["hidden", "checkbox", "submit", "button", "image", "reset", "search"].includes(t)) continue;
     if (t === "file" || t === "radio" ? isRenderedLoose(el) : isVisible(el)) n++;
@@ -159,12 +193,12 @@ function fillableCount(root: Element): number {
 
 export function pickScope(doc: Document, preferred?: Element | null): { scope: Element; scoped: boolean } {
   if (preferred && isVisible(preferred)) return { scope: preferred, scoped: true };
-  const dialogs = Array.from(doc.querySelectorAll("[role=dialog], dialog[open], [aria-modal=true]"))
+  const dialogs = deepAll(doc, "[role=dialog], dialog[open], [aria-modal=true]")
     .filter((d) => isVisible(d) && fillableCount(d) >= 2);
   if (dialogs.length) return { scope: dialogs[dialogs.length - 1], scoped: true };
   let best: Element | null = null;
   let n = 0;
-  for (const f of Array.from(doc.querySelectorAll("form"))) {
+  for (const f of deepAll(doc, "form")) {
     if (!isVisible(f)) continue;
     const c = fillableCount(f);
     if (c > n) { n = c; best = f; }
@@ -201,15 +235,19 @@ export function scan(doc: Document, preferredScope?: Element | null): Scan {
   const fields: Field[] = [];
   const groups = new Map<string, HTMLInputElement[]>();
   const cbCount = new Map<string, number>();
-  for (const c of Array.from(scope.querySelectorAll("input[type=checkbox][name]"))) {
+  const bgroups = buttonGroups(scope);
+  const inGroup = (el: Element) => bgroups.some((g) => g.box.contains(el));
+  for (const c of deepAll(scope, "input[type=checkbox][name]")) {
     const n = c.getAttribute("name")!;
     cbCount.set(n, (cbCount.get(n) || 0) + 1);
   }
-  for (const node of Array.from(scope.querySelectorAll("input,textarea,select"))) {
+  for (const node of deepAll(scope, "input,textarea,select,[role=combobox]")) {
     const el = node as HTMLInputElement;
     const type = typeOf(el);
     if (!type) continue;
     if (el.closest("[aria-hidden=true]")) continue; // bal küpü / gizli kopya
+    if (el.getAttribute("aria-disabled") === "true") continue;
+    if ((type === "checkbox" || type === "radio") && inGroup(el)) continue; // buton grubunun gizli kopyası (Ashby)
     if (type === "file" && /autofill|parse/i.test((el.closest("[class]")?.className || "") + " " + labelsOf(el) + " " + (el.parentElement?.textContent || "").slice(0, 80))) continue;
     if (type === "file") { if (!isRenderedLoose(el) || el.disabled) continue; }
     else if (type === "radio" || type === "checkbox") { if (!isRenderedLoose(el) || el.disabled) continue; }
@@ -234,16 +272,21 @@ export function scan(doc: Document, preferredScope?: Element | null): Scan {
     };
     (f as any).password = isPwd;
     (f as any).groupKey = groupKey;
-    // Özel açılır listeler (react-select vb.): yazmak seçim yapmaz, kullanıcıya bırakılır.
-    (f as any).combo = el.tagName === "INPUT" && el.getAttribute("role") === "combobox" && !!el.getAttribute("aria-autocomplete");
+    // Özel açılır listeler (react-select, ARIA combobox): safe.ts combobox yoluyla seçilir.
+    f.combo = isComboEl(el);
+    (f as any).combo = f.combo;
+    if (f.combo) f.markEl = comboBox(el);
     if (type === "checkbox" && legend && !label) label = legend;
     const raw = label || aria || legend || f.placeholder || "";
     f.required = isRequired(el, raw);
     f.label = tidyLabel(raw || context || f.name || "").slice(0, 300);
-    if (type === "select") {
+    if (type === "select" && !f.combo) {
       f.options = Array.from((el as unknown as HTMLSelectElement).options).map((o) => (o.label || o.text || "").trim()).filter(Boolean);
     }
-    if (type === "file") f.accept = el.getAttribute("accept") || "";
+    if (type === "file") {
+      f.accept = el.getAttribute("accept") || "";
+      if (!f.label || GENERIC_FILE.test(norm(f.label))) f.label = tidyLabel(fileHeading(el, scope) || f.label);
+    }
     fields.push(f);
   }
   // Radio ve çoklu onay kutusu grupları: seçenekler ve işaret kutusu.
@@ -262,9 +305,16 @@ export function scan(doc: Document, preferredScope?: Element | null): Scan {
     }
     f.required = f.required || g.some((r) => r.required || r.getAttribute("aria-required") === "true");
   }
+  for (const g of bgroups) {
+    const f: Field = {
+      key: fieldKey(g.box), type: "radio", el: g.box as any, label: tidyLabel(g.label).slice(0, 300), name: "", id: g.box.id || "",
+      placeholder: "", aria: g.box.getAttribute("aria-label") || "", autocomplete: "", context: g.label,
+      required: g.required, markEl: g.box, buttons: g.buttons, options: g.buttons.map((b) => buttonText(b)),
+    };
+    fields.push(f);
+  }
   const buttons: Button[] = [];
-  const btnRoot = scoped ? scope : scope;
-  for (const b of Array.from(btnRoot.querySelectorAll("button, input[type=submit], input[type=button], [role=button]"))) {
+  for (const b of deepAll(scope, "button, input[type=submit], input[type=button], [role=button]")) {
     if (!isVisible(b) || (b as HTMLButtonElement).disabled) continue;
     const text = buttonText(b);
     buttons.push({ el: b as HTMLElement, text, kind: classifyButton(text) });
@@ -274,7 +324,77 @@ export function scan(doc: Document, preferredScope?: Element | null): Scan {
   return { scope, scoped, fields, buttons, present, step: stepInfo(scope) };
 }
 
+const YESNO = /^(yes|no|evet|hayir|true|false|var|yok|maybe|belki|not sure|emin degilim|prefer not to say)$/;
+
+function isPressable(b: Element): boolean {
+  return b.hasAttribute("aria-pressed") || b.getAttribute("role") === "radio" || b.hasAttribute("aria-checked");
+}
+
+export function isPressed(b: Element): boolean {
+  return b.getAttribute("aria-pressed") === "true" || b.getAttribute("aria-checked") === "true" ||
+    /(^|[\s_-])(selected|active|checked|is-selected|pressed)($|[\s_-])/i.test((b as HTMLElement).className || "");
+}
+
+/**
+ * Evet/Hayır gibi buton grupları: aynı kapsayıcıda 2-4 buton (aria-pressed, role=radio ya da evet/hayır metinleri),
+ * hiçbiri gönderim/ileri kelimesi değil.
+ */
+function buttonGroups(scope: Element): { box: Element; buttons: HTMLElement[]; label: string; required: boolean }[] {
+  const byParent = new Map<Element, HTMLElement[]>();
+  for (const b of deepAll(scope, "button, [role=radio], [aria-pressed]")) {
+    if (b.tagName === "INPUT" || !isVisible(b) || b.closest("[role=listbox],[role=combobox]")) continue;
+    const p = parentOf(b);
+    if (!p) continue;
+    if (!byParent.has(p)) byParent.set(p, []);
+    byParent.get(p)!.push(b as HTMLElement);
+  }
+  const out: { box: Element; buttons: HTMLElement[]; label: string; required: boolean }[] = [];
+  for (const [box, bs] of byParent) {
+    if (bs.length < 2 || bs.length > 4) continue;
+    const texts = bs.map((b) => buttonText(b));
+    if (texts.some((t) => !t || t.length > 30 || classifyButton(t) !== "other")) continue;
+    if (!(bs.every(isPressable) || texts.every((t) => YESNO.test(norm(t))))) continue;
+    let label = "";
+    let required = false;
+    let n: Element | null = box;
+    const rg = box.getAttribute("role") === "radiogroup" ? byIds(box, box.getAttribute("aria-labelledby")) || box.getAttribute("aria-label") : "";
+    if (rg) label = rg;
+    for (let i = 0; i < 4 && n && n !== scope && !label; i++) {
+      n = parentOf(n);
+      if (!n) break;
+      const h = Array.from(n.querySelectorAll("label, legend, [class*=title], [class*=heading], [class*=question]")).find((x) => !x.contains(box) && !box.contains(x) && cleanLabel(x));
+      if (h) { label = cleanLabel(h); required = /required/i.test((h as HTMLElement).className || "") || /\*/.test(h.textContent || ""); }
+    }
+    if (!label) label = contextText(box, scope);
+    if (!label) continue;
+    out.push({ box, buttons: bs, label, required });
+  }
+  return out;
+}
+
+const PLACEHOLDER_RX = /^(select|seciniz|secin|choose|lutfen|please|search|ara|--|-)/;
+
+/** react-select / ARIA combobox'un görünen seçili değeri. */
+export function comboValue(el: Element): string {
+  let n: Element | null = el;
+  for (let i = 0; i < 6 && n; i++) {
+    n = parentOf(n);
+    if (!n) break;
+    const sv = n.querySelector('[class*="singleValue"],[class*="single-value"],[class*="multiValue__label"],[class*="multi-value__label"]');
+    if (sv) return (sv.textContent || "").trim();
+    if (n.querySelector('[class*="placeholder"]') && n.querySelector('[class*="control"],[class*="Control"]')) return "";
+  }
+  if (el.tagName === "INPUT") return "";
+  const t = (el.textContent || "").replace(/\s+/g, " ").trim();
+  return PLACEHOLDER_RX.test(norm(t)) ? "" : t;
+}
+
 export function fieldValue(f: Field): string {
+  if (f.buttons) {
+    const b = f.buttons.find(isPressed);
+    return b ? buttonText(b) : "";
+  }
+  if (f.combo) return comboValue(f.el);
   if (f.type === "radio") {
     const r = (f.group || []).find((x) => x.checked);
     return r ? (f.options![(f.group || []).indexOf(r)] || r.value) : "";

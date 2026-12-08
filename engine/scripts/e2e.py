@@ -67,6 +67,8 @@ CASES = {
     "youthall_synthetic.html": ("youthall", 2, None),
     "linkedin_easyapply_desktop.html": ("linkedin", 4, None),
     "linkedin_easyapply_mobile.html": ("linkedin", 2, None),
+    "react_select_synthetic.html": ("greenhouse", 6, None),
+    "shadow_synthetic.html": (None, 4, None),
 }
 
 
@@ -143,21 +145,42 @@ async def run_case(browser, name, ats, min_filled, file_sel):
         {"question": "How many years of work experience do you have with Python?", "value": "3"},
         {"question": "Are you legally authorized to work in Turkey?", "value": "Yes"},
         {"question": "Do you require visa sponsorship?", "value": "No"},
+        {"question": "Will you now or in the future require sponsorship?", "value": "No"},
+        {"question": "Seniority level", "value": "Senior"},
+        {"question": "Are you based in a EU or equivalent timezone?", "value": "Yes"},
     ]))
-    await page.wait_for_timeout(2500)
+    await page.wait_for_timeout(2500 if not name.startswith("react") else 5000)
     msgs = await out(page.main_frame)
     results = [m for m in msgs if m["type"] == "fill_result"]
     check(bool(results), "fill_result geldi")
     filled = {f["key"] for r in results for f in r["filled"]}
-    check(len(filled) >= min_filled, f"dolan alan {len(filled)} >= {min_filled}")
+    labels = sorted({f["label"] for f in results[-1]["filled"]}) if results else []
+    check(len(filled) >= min_filled, f"dolan alan {len(filled)} >= {min_filled} {labels if len(filled) < min_filled else ''}")
     if file_sel:
         info = await page.evaluate("s => { const e = document.querySelector(s); return e && e.files && e.files.length ? [e.files[0].name, e.files[0].size, e.files[0].type] : null }", file_sel)
         check(bool(info) and info[0] == "Deniz_Yilmaz_CV.pdf" and info[1] > 10, f"DataTransfer ile CV eklendi: {info}")
+    active = await page.evaluate("""keys => { let a = document.activeElement;
+      while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+      if (!a || a === document.body) return 'body';
+      const k = a.getAttribute('data-tph-key'); return k && keys.includes(k) ? 'filled:' + k : 'other:' + a.tagName; }""", sorted(filled))
+    check(not active.startswith("filled:"), f"odak doldurulan alanda değil ({active})")
     check(await page.evaluate("window.__submits") == 0, "hiç submit olayı yok")
     check(await page.evaluate("window.__submitted || 0") == 0, "Gönder butonuna basılmadı")
     check(len(navs) == n_before, f"gezinme yok ({navs[n_before:]})")
     check(not posts, f"POST isteği yok ({posts})")
     check(not [m for m in msgs if m["type"] in ("submit_observed", "error")], "submit_observed/error yok")
+    if name == "react_select_synthetic.html":
+        sv = await page.evaluate("Array.from(document.querySelectorAll('.select__single-value')).map(x => x.textContent)")
+        check(sv == ["Turkey", "No"], f"react-select seçimleri {sv}")
+        check((await page.text_content("#level")).strip() == "Senior", "ARIA combobox seçimi")
+        check(await page.evaluate("document.querySelector('button[aria-pressed=true]')?.textContent") == "Yes", "evet/hayır butonu")
+        qs = [i for m in msgs if m["type"] == "questions" for i in m["items"]]
+        mark = await page.evaluate("() => { const i = document.getElementById('question_pets'); return [!!i.closest('.select__control').getAttribute('data-tph-missing') !== null && i.closest('.select__control').hasAttribute('data-tph-missing'), i.hasAttribute('data-tph-missing')]; }")
+        check(mark == [True, False], f"sarı işaret react-select kontrolünde {mark}")
+        check(any(q["label"] == "Favourite office pet?" and q.get("options") == ["Cat", "Dog"] for q in qs), "eşleşmeyen açılır liste seçenekleriyle soruldu")
+    if name == "shadow_synthetic.html":
+        info = await page.evaluate("() => { const r = document.querySelector('apply-form').shadowRoot; return [r.getElementById('fn').value, r.getElementById('cv').files.length ? r.getElementById('cv').files[0].name : null, window.__closedInput.value]; }")
+        check(info == ["Deniz", "Deniz_Yilmaz_CV.pdf", ""], f"shadow DOM doldurma + dosya, kapalı kök dokunulmadı {info}")
     if name.startswith("linkedin"):
         ready = [m for m in msgs if m["type"] == "easy_apply_ready"]
         check(len(ready) == 1, "easy_apply_ready bir kez")

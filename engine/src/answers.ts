@@ -57,3 +57,16 @@ export class AnswerBook {
   }
   get size() { return this.list.length; }
 }
+
+/** Açılır liste için katı eşleme: normalize birebir ya da aynı eş anlamlı küme (evet/hayır, Türkiye). */
+export function matchOptionStrict(options: string[], value: string): number {
+  const v = norm(value);
+  if (!v) return -1;
+  const opts = options.map((o) => norm(o));
+  const i = opts.indexOf(v);
+  if (i >= 0) return i;
+  for (const set of [YES, NO, COUNTRY_TR]) {
+    if (set.includes(v)) { const j = opts.findIndex((o) => set.includes(o)); if (j >= 0) return j; }
+  }
+  return -1;
+}

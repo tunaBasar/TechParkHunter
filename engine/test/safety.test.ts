@@ -27,10 +27,25 @@ describe("statik tarama", () => {
     }
     expect(bad).toEqual([]);
   });
-  it("safe.ts'te .click( yalnız üç denetimli fonksiyonda", () => {
+  it("safe.ts'te tıklama/olay üretimi yalnız izinli fonksiyonlarda", () => {
     const code = readFileSync(join(SRC, "safe.ts"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
-    expect((code.match(/\.click\(\)/g) || []).length).toBe(3); // clickNext, toggleChoice, easyApplySubmit
     expect(code).not.toMatch(/requestSubmit|\.submit\(/);
+    const ALLOWED = new Set(["guardedClick", "mouse", "key", "clickNext", "toggleChoice", "easyApplySubmit"]);
+    // Ham .click() yalnız bu fonksiyonlarda; olay kurucuları yalnız mouse/key yardımcılarında.
+    const chunks = code.split(/\n(?=(?:export )?function )/);
+    const bad: string[] = [];
+    for (const c of chunks) {
+      const name = /function (\w+)/.exec(c)?.[1] || "(üst düzey)";
+      if (/\.click\(\)|MouseEvent|KeyboardEvent|PointerEvent/.test(c) && !ALLOWED.has(name)) bad.push(name);
+      if (/MouseEvent|KeyboardEvent/.test(c) && !["mouse", "key"].includes(name)) bad.push(name + " (olay)");
+    }
+    expect(bad).toEqual([]);
+    // Yeni yollar (açılır liste, buton grubu) tıklamayı guardedClick üzerinden yapar ve gönderimi engeller.
+    for (const fn of ["openCombo", "pickOption", "pressChoice"]) {
+      const c = chunks.find((x) => x.includes(`function ${fn}(`))!;
+      expect(c, fn).not.toMatch(/\.click\(/);
+      expect(c, fn).toMatch(/UnsafeAction/);
+    }
   });
 });
 

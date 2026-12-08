@@ -28,8 +28,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const b = await bundle();
   mkdirSync(resolve(root, "dist"), { recursive: true });
   writeFileSync(resolve(root, "dist/engine.js"), b.code);
-  mkdirSync(dirname(GENERATED), { recursive: true });
-  writeFileSync(GENERATED, generatedSource(b));
-  console.log(`engine ${b.version}: ${(b.code.length / 1024).toFixed(1)} KB -> dist/engine.js, ${GENERATED}`);
+  if (process.env.TPH_NO_GENERATED) console.log("TPH_NO_GENERATED: generated dosya yazılmadı");
+  else { mkdirSync(dirname(GENERATED), { recursive: true }); writeFileSync(GENERATED, generatedSource(b)); }
+  console.log(`engine ${b.version}: ${(b.code.length / 1024).toFixed(1)} KB -> dist/engine.js` + (process.env.TPH_NO_GENERATED ? "" : `, ${GENERATED}`));
   void readFileSync;
 }

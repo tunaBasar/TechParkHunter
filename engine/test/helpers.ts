@@ -62,3 +62,8 @@ export function setup(html: string, url = "https://example.com/apply", scripts =
 export const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 /** Motor adım değiştirip yeniden doldurana kadar bekler. */
 export async function settle(n = 12) { for (let i = 0; i < n; i++) await tick(5); }
+
+/** Açılır liste işleri (zincirlenebilir) bitene kadar bekler. */
+export async function drain(e: { idle: Promise<void> }) {
+  for (let i = 0; i < 20; i++) { const p = e.idle; await p; await tick(40); if (p === e.idle) return; }
+}

@@ -6,6 +6,8 @@ tarayıcıda `tphBridge` (WebMessageListener), testlerde `MemoryTransport`, Faz 
 ```
 npm test          # vitest + jsdom (fixture'lar, güvenlik, Easy Apply, statik tarama, paket güncelliği)
 npm run build     # dist/engine.js (IIFE, küçültülmüş) + mobile/src/features/browser/engine.generated.ts
+TPH_NO_GENERATED=1 npm run build   # yalnız dist (mobil derleme sürerken generated dosyaya dokunma)
+node scripts/make-fixtures.mjs     # fixtures/react_select_synthetic.html (fixtures-src/react_app.tsx, gerçek react-select)
 cd ../backend && uv run python ../engine/scripts/e2e.py   # gerçek Chromium, iki port, iframe, DataTransfer
 cd ../backend && uv run python ../engine/scripts/capture.py <ad> <url>   # herkese açık formu fixture olarak kaydet
 ```
@@ -26,8 +28,15 @@ cd ../backend && uv run python ../engine/scripts/capture.py <ad> <url>   # herke
 
 Kaynak sırası: adaptör/profil alanı -> kayıtlı cevap -> paket cevabı -> sunucu (`questions` -> `answers`). Hiçbiri yoksa
 alan boş kalır, sarı çerçeve alır ve `missing`'e düşer. Şifre/TC alanları `skipped: sensitive`, pazarlama kutuları
-işaretlenmez ve işaretliyse kaldırılır (`skipped: marketing`). Özel açılır listeler (react-select gibi `role=combobox`)
-yazılmaz, kullanıcıya bırakılır.
+işaretlenmez ve işaretliyse kaldırılır (`skipped: marketing`). KVKK/onay kutuları kullanıcıya bırakılır.
+
+- Özel açılır listeler (react-select, ARIA `role=combobox` + `role=listbox/option`): `safe.openCombo` / `pickOption` /
+  `closeCombo` ile açılır, seçenekler okunur, değer yalnız seçeneklerden biriyle birebir (normalize, evet/hayır,
+  Türkiye/Turkey) eşleşirse seçilir; yoksa `missing` ve seçenekleriyle `questions`. Dışarıya `type: "select"`.
+- Evet/Hayır buton grupları (Ashby `aria-pressed`, `role=radio`): `safe.pressChoice`, dışarıya `type: "radio"`.
+- Bu tıklamalar `guardedClick` ile yapılır: tıklama sırasında doğabilecek form gönderimi pencere düzeyinde iptal edilir.
+- Açık shadow root'lar taranır, izlenir (MutationObserver + olaylar); kapalılar kapsam dışı.
+- Doldurma bitince odak motorun yazdığı alandaysa `blur()` (son kullanıcı girdisinden 1 sn içindeyse dokunulmaz).
 
 ## Protokol
 Mesajlar JSON `{v: 1, type, ...}`. Ayrıntı: `docs/agents/WORKER_RULES.md` "Motor protokolü".
