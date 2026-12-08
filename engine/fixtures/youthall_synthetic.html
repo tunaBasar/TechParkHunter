@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- tph-fixture: synthetic=yes login=required gerçek sitede doğrulanmadı. Youthall giriş sonrası çok adımlı başvuru sorularını taklit eder. -->
+<html lang="tr"><head><meta charset="utf-8"><title>Başvuru | Youthall</title><link rel="canonical" href="https://www.youthall.com/tr/ornek/stajyer-yazilim/"></head>
+<body>
+<div class="yh-apply-form">
+  <form>
+  <div data-step="1">
+    <div class="yh-steps">Adım 1/2</div>
+    <label for="yh-uni">Üniversite</label><input id="yh-uni" name="university" type="text" required>
+    <label for="yh-grad">Mezuniyet yılı</label><input id="yh-grad" name="graduationYear" type="text" required>
+    <label for="yh-why">Neden bu şirkette çalışmak istiyorsunuz?</label><textarea id="yh-why" name="why" required></textarea>
+    <button type="button" data-go="2">Devam</button>
+  </div>
+  <div data-step="2">
+    <div class="yh-steps">Adım 2/2</div>
+    <label for="yh-cv">Özgeçmiş (PDF)</label><input id="yh-cv" type="file" accept=".pdf">
+    <label><input type="checkbox" name="newsletter"> Youthall bültenine abone olmak istiyorum</label>
+    <button type="submit" data-final="1">Başvuruyu Tamamla</button>
+  </div>
+  </form>
+</div>
+<script>
+(function(){
+  function show(i){document.querySelectorAll("[data-step]").forEach(function(s){s.hidden = +s.getAttribute("data-step")!==i;}); window.__step=i;}
+  document.addEventListener("click",function(e){var b=e.target.closest("[data-go]"); if(b){e.preventDefault(); show(+b.getAttribute("data-go"));} var f=e.target.closest("[data-final]"); if(f){e.preventDefault(); window.__submitted=(window.__submitted||0)+1;}});
+  document.addEventListener("submit",function(e){e.preventDefault(); window.__submitted=(window.__submitted||0)+1;});
+  show(1);
+})();
+</script>
+</body></html>

@@ -1,0 +1,585 @@
+import { ADAPTERS, detectAdapter, type Adapter } from "./adapters/index";
+import { AnswerBook, localize, matchOption } from "./answers";
+import { markMissing, unmark, writeFiles, writeValue } from "./dom";
+import { describe, fieldValue, scan, type Field, type Scan } from "./fields";
+import { isMarketing, isOpenButton, isSensitive, isSuccessText, matchKey } from "./rules";
+import { clickNext, easyApplySubmit, toggleChoice, UnsafeAction, type EasyApplyApproval, type EasyApplyGate } from "./safe";
+import { canonicalJson, sha256 } from "./sha256";
+import { textOf } from "./text";
+import type { Transport } from "./transport";
+
+export const PROTOCOL_VERSION = 1;
+const MAX_STEPS = 12;
+const MAX_QUESTIONS = 30;
+
+export interface FileSpec { kind: "cv" | "cover_letter"; name: string; mime: string; base64: string }
+export interface FillCtx {
+  profile: Record<string, string>;
+  packet: { lang?: string; cover_letter?: string; answers?: { question?: string; answer?: string; key?: string }[] } | null;
+  files: FileSpec[];
+  saved_answers: { id?: unknown; question: string; value: string }[];
+  options: { easy_apply: boolean };
+}
+
+type Source = "profile" | "saved" | "packet" | "server" | "page";
+interface Seen { label: string; type: string; sensitive: boolean; engine?: string; initial: string; last: string }
+
+const TEXTY = new Set(["text", "email", "tel", "url", "number", "textarea", "select", "radio", "date"]);
+const SUCCESS_URL = /thank|confirm|success|submitted|complete|tesekkur|basari/i;
+
+export interface EngineOptions { helloThrottleMs?: number; debounceMs?: number }
+
+export class Engine {
+  readonly doc: Document;
+  readonly win: Window;
+  private t: Transport;
+  private opts: Required<EngineOptions>;
+  ctx: FillCtx | null = null;
+  adapter: Adapter | null = null;
+  private saved = new AnswerBook();
+  private packetBook = new AnswerBook();
+  private server = new Map<string, string | null>();
+  private filled = new Map<string, { key: string; label: string; source: Source }>();
+  private missing = new Map<string, Record<string, unknown>>();
+  private skipped = new Map<string, { key: string; label: string; reason: string }>();
+  private files = new Map<string, { key: string; kind: string; ok: boolean }>();
+  private seen = new Map<string, Seen>();
+  private asked = new Set<string>();
+  private waitingAnswers = false;
+  private writing = 0;
+  private lastHelloSig = "";
+  private lastHelloAt = 0;
+  private helloTimer: any = null;
+  private debounce: any = null;
+  private stepSigs: string[] = [];
+  private stepValues = new Map<string, Record<string, string>>();
+  private lastSig = "";
+  private lastAdvanced = "";
+  private advances = 0;
+  private lastStepMsg = "";
+  private formSeen = false;
+  private submitted = false;
+  private lastSubmitClick = 0;
+  private lastUrl = "";
+  private successAtLoad = false;
+  private fileCache = new Map<string, File>();
+  gate: EasyApplyGate;
+  private lastScan: Scan | null = null;
+  private observer: MutationObserver | null = null;
+
+  constructor(win: Window, transport: Transport, opts: EngineOptions = {}) {
+    this.win = win;
+    this.doc = win.document;
+    this.t = transport;
+    this.opts = { helloThrottleMs: opts.helloThrottleMs ?? 1000, debounceMs: opts.debounceMs ?? 250 };
+    const self = this;
+    this.gate = {
+      enabled: false, readyHash: null, dirty: false, used: false,
+      recompute: () => self.snapshotHash(true),
+      submitButton: () => {
+        const s = self.scanNow();
+        const b = s.buttons.filter((x) => x.kind === "submit");
+        return b.length ? b[b.length - 1].el : null;
+      },
+    };
+    transport.onMessage((m) => this.handle(m));
+  }
+
+  // ---------- yaşam döngüsü ----------
+  start() {
+    const go = () => {
+      this.lastUrl = this.win.location.href;
+      this.successAtLoad = isSuccessText(textOf(this.doc.body));
+      this.refresh(true);
+      this.observe();
+    };
+    if (this.doc.readyState === "loading") this.doc.addEventListener("DOMContentLoaded", go, { once: true });
+    else go();
+    this.doc.addEventListener("submit", (e) => this.onSubmit(e), true);
+    this.doc.addEventListener("click", (e) => this.onClick(e), true);
+    const track = (e: Event) => this.onInput(e);
+    this.doc.addEventListener("input", track, true);
+    this.doc.addEventListener("change", track, true);
+    this.win.addEventListener("popstate", () => this.checkUrl());
+    this.win.addEventListener("hashchange", () => this.checkUrl());
+  }
+
+  private observe() {
+    if (this.observer || !this.doc.documentElement) return;
+    const MO = (this.win as any).MutationObserver as typeof MutationObserver;
+    this.observer = new MO(() => {
+      if (this.writing) return;
+      clearTimeout(this.debounce);
+      this.debounce = setTimeout(() => this.refresh(false), this.opts.debounceMs);
+    });
+    this.observer.observe(this.doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden", "open", "aria-hidden"] });
+  }
+
+  /** DOM değişiminde: form tara, hello (en fazla saniyede bir), bağlam varsa doldur, gönderim izlerini denetle. */
+  refresh(initial: boolean) {
+    const s = this.scanNow();
+    this.helloMaybe(s, initial);
+    if (this.ctx && s.present) this.fillPass(s);
+    else if (this.ctx && this.formSeen && s.buttons.length) this.stepLogic(s); // alanı olmayan son/özet adımı
+    this.checkUrl();
+    this.checkSuccess();
+  }
+
+  scanNow(): Scan {
+    this.adapter = detectAdapter(this.doc, this.win.location.href);
+    const pref = this.adapter?.scope?.(this.doc) ?? null;
+    const s = scan(this.doc, pref);
+    for (const f of s.fields) this.remember(f);
+    if (s.present) this.formSeen = true;
+    this.lastScan = s;
+    return s;
+  }
+
+  private helloMaybe(s: Scan, force: boolean) {
+    const sig = (this.adapter?.id || "") + "|" + (s.present ? s.fields.map((f) => f.key).join(",") : "-");
+    if (!force && sig === this.lastHelloSig) return;
+    const now = Date.now();
+    const wait = this.lastHelloAt + this.opts.helloThrottleMs - now;
+    if (!force && wait > 0) {
+      clearTimeout(this.helloTimer);
+      this.helloTimer = setTimeout(() => this.helloMaybe(this.scanNow(), false), wait + 5);
+      return;
+    }
+    this.lastHelloSig = sig;
+    this.lastHelloAt = now;
+    this.send("hello", {
+      frame: { url: this.win.location.href, top: this.isTop() },
+      ats: this.adapter?.id ?? null,
+      form: s.present ? {
+        fields: s.fields.filter((f) => f.type !== "file" && !this.sensitive(f)).map(describe),
+        file_inputs: s.fields.filter((f) => f.type === "file").map((f) => ({ key: f.key, label: f.label, accept: f.accept || "" })),
+      } : null,
+    });
+  }
+
+  private isTop() { try { return this.win.top === this.win; } catch { return false; } }
+
+  private send(type: string, body: Record<string, unknown> = {}) {
+    try { this.t.send({ type, ...body }); } catch { /* taşıyıcı hatası sayfayı bozmasın */ }
+  }
+
+  // ---------- host mesajları ----------
+  handle(m: any) {
+    try {
+      if (!m || typeof m !== "object") return;
+      if (m.type === "fill") this.onFill(m);
+      else if (m.type === "answers") this.onAnswers(m);
+      else if (m.type === "easy_apply_submit") this.onEasyApplySubmit(m);
+    } catch (e: any) {
+      this.send("error", { message: String(e && e.message || e).slice(0, 300) });
+    }
+  }
+
+  private onFill(m: any) {
+    this.ctx = {
+      profile: m.profile || {}, packet: m.packet || null, files: Array.isArray(m.files) ? m.files : [],
+      saved_answers: Array.isArray(m.saved_answers) ? m.saved_answers : [],
+      options: { easy_apply: !!(m.options && m.options.easy_apply === true) },
+    };
+    this.gate.enabled = this.ctx.options.easy_apply;
+    this.saved = new AnswerBook();
+    for (const a of this.ctx.saved_answers) this.saved.add(a.question, a.value);
+    this.packetBook = new AnswerBook();
+    for (const a of this.ctx.packet?.answers || []) this.packetBook.add(a.question || a.key, a.answer);
+    this.fileCache.clear();
+    const s = this.scanNow();
+    if (s.present) this.fillPass(s, true);
+    else this.sendResult();
+  }
+
+  private onAnswers(m: any) {
+    for (const it of (m.items || []) as { key: string; value: unknown }[]) {
+      if (!it || typeof it.key !== "string") continue;
+      this.server.set(it.key, it.value == null || it.value === "" ? null : String(it.value));
+    }
+    this.waitingAnswers = false;
+    const s = this.scanNow();
+    if (this.ctx && s.present) this.fillPass(s, true);
+  }
+
+  // ---------- doldurma ----------
+  private sensitive(f: Field) {
+    return isSensitive({ type: (f as any).password ? "password" : f.type, name: f.name, id: f.id, label: f.label,
+      placeholder: f.placeholder, autocomplete: f.autocomplete, aria: f.aria });
+  }
+
+  private remember(f: Field) {
+    const v = fieldValue(f);
+    const s = this.seen.get(f.key);
+    if (!s) this.seen.set(f.key, { label: f.label, type: f.type, sensitive: this.sensitive(f), initial: v, last: v });
+    else { s.last = v; if (f.label) s.label = f.label; }
+  }
+
+  private lang() { return this.ctx?.packet?.lang || "tr"; }
+
+  private profileValue(key: string | null, s: Scan): string | null {
+    if (!key || !this.ctx) return null;
+    const p = this.ctx.profile || {};
+    const g = (k: string) => (p[k] || "").toString().trim();
+    switch (key) {
+      case "full_name": return g("cv_display_name") || g("full_name") || [g("first_name"), g("middle_name"), g("last_name")].filter(Boolean).join(" ") || null;
+      case "first_name": {
+        const hasMiddle = s.fields.some((f) => (this.adapter?.keyFor?.(f) || matchKey(f)) === "middle_name");
+        return (hasMiddle ? g("first_name") : [g("first_name"), g("middle_name")].filter(Boolean).join(" ")) || null;
+      }
+      case "location": return [g("city"), g("country")].filter(Boolean).join(", ") || null;
+      case "phone_country":
+      case "country": return g("country") ? localize(g("country"), this.lang()) : null;
+      case "cover_letter": return null; // paket kaynağı
+      default: return g(key) || null;
+    }
+  }
+
+  private resolve(f: Field, s: Scan): { value: string; source: Source } | null {
+    const ak = this.adapter?.keyFor?.(f);
+    const key = ak ? (ak === "-" ? null : ak) : matchKey(f);
+    const pv = this.profileValue(key, s);
+    if (pv) return { value: pv, source: "profile" };
+    const q = f.label;
+    const sv = this.saved.find(q);
+    if (sv) return { value: sv, source: "saved" };
+    let pk = this.packetBook.find(q);
+    if (!pk && key) pk = this.packetBook.find(key);
+    if (!pk && key === "cover_letter" && this.ctx?.packet?.cover_letter) {
+      const cl = this.ctx.packet.cover_letter;
+      if (f.type === "textarea" || cl.length <= 300) pk = cl;
+    }
+    if (pk) return { value: pk, source: "packet" };
+    const srv = this.server.get(f.key);
+    if (srv) return { value: srv, source: "server" };
+    return null;
+  }
+
+  private apply(f: Field, value: string): boolean {
+    this.writing++;
+    try {
+      if (f.type === "select") {
+        const sel = f.el as HTMLSelectElement;
+        const opts = Array.from(sel.options);
+        const i = matchOption(opts.map((o) => (o.label || o.text || "").trim()), value);
+        if (i < 0) return false;
+        writeValue(sel, opts[i].value);
+        return sel.selectedIndex === i;
+      }
+      if (f.type === "radio") {
+        const i = matchOption(f.options || [], value);
+        if (i < 0 || !f.group) return false;
+        toggleChoice(f.group[i], true, f.label);
+        return f.group[i].checked;
+      }
+      if (f.type === "checkbox" || f.type === "file") return false;
+      let v = value;
+      if (f.type === "date" && (f.el as HTMLInputElement).type === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+      if (f.type === "number") { const m = /-?\d+(\.\d+)?/.exec(v); if (!m) return false; v = m[0]; }
+      if (f.type !== "textarea" && f.type !== "date" && f.type !== "number") v = localize(v, this.lang());
+      const max = (f.el as HTMLInputElement).maxLength;
+      if (max > 0 && v.length > max) v = v.slice(0, max);
+      writeValue(f.el, v);
+      return fieldValue(f) === v || ((f.el as HTMLInputElement).value || "").length > 0;
+    } catch (e) {
+      if (e instanceof UnsafeAction) return false;
+      return false;
+    } finally {
+      this.writing--;
+    }
+  }
+
+  private fileFor(spec: FileSpec): File | null {
+    const k = spec.kind + ":" + spec.name;
+    let f = this.fileCache.get(k);
+    if (f) return f;
+    try {
+      const bin = atob(spec.base64 || "");
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const W = this.win as any;
+      f = new W.File([bytes], spec.name || (spec.kind === "cv" ? "cv.pdf" : "on_yazi.pdf"), { type: spec.mime || "application/pdf" }) as File;
+      this.fileCache.set(k, f);
+      return f;
+    } catch { return null; }
+  }
+
+  private fileKind(f: Field): "cv" | "cover_letter" | null {
+    const blob = [f.label, f.aria, f.name, f.id].join(" ").toLowerCase();
+    const pick = (b: string) => /resume|\bcv\b|cv|ozgecmis|özgeçmiş|curriculum/.test(b) ? "cv" : /cover|on yazi|ön yazı|motivation|motivasyon/.test(b) ? "cover_letter" : null;
+    return pick(blob) as any || pick((f.context || "").toLowerCase()) as any || null;
+  }
+
+  private accepts(accept: string, file: File): boolean {
+    const toks = (accept || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
+    if (!toks.length) return true;
+    const name = file.name.toLowerCase();
+    const mime = (file.type || "").toLowerCase();
+    return toks.some((t) => t.startsWith(".") ? name.endsWith(t) : t.endsWith("/*") ? mime.startsWith(t.slice(0, -1)) : t === mime);
+  }
+
+  private handleFile(f: Field, s: Scan) {
+    const input = f.el as HTMLInputElement;
+    if (input.files && input.files.length) { this.files.set(f.key, { key: f.key, kind: this.fileKind(f) || "cv", ok: true }); return; }
+    let kind = this.fileKind(f);
+    const fileInputs = s.fields.filter((x) => x.type === "file");
+    if (!kind) {
+      const cvTaken = fileInputs.some((x) => x !== f && this.fileKind(x) === "cv");
+      kind = cvTaken || fileInputs.indexOf(f) > 0 ? null : "cv";
+    }
+    const spec = kind ? this.ctx!.files.find((x) => x.kind === kind) : undefined;
+    if (!kind || !spec) {
+      if (f.required || kind) this.addMissing(f);
+      else this.skipped.set(f.key, { key: f.key, label: f.label, reason: "unknown" });
+      return;
+    }
+    const file = this.fileFor(spec);
+    let ok = !!file && this.accepts(f.accept || "", file);
+    if (ok) { this.writing++; try { ok = writeFiles(input, [file!]); } finally { this.writing--; } }
+    this.files.set(f.key, { key: f.key, kind, ok });
+    if (ok) { this.filled.set(f.key, { key: f.key, label: f.label, source: "profile" }); this.missing.delete(f.key); unmark(f.markEl); }
+    else this.addMissing(f);
+  }
+
+  private addMissing(f: Field) {
+    this.filled.delete(f.key);
+    this.missing.set(f.key, describe(f));
+    markMissing(f.markEl);
+  }
+
+  /** Bir adımı doldurur. Gönder'e basmaz; yalnız ileri butonu (safe.clickNext). */
+  fillPass(s: Scan, forceResult = false) {
+    if (!this.ctx) return;
+    const before = JSON.stringify([...this.filled.keys(), ...this.missing.keys(), ...this.skipped.keys(), ...this.files.values()]);
+    const newQuestions: Field[] = [];
+    for (const f of s.fields) {
+      if (this.sensitive(f)) { this.skipped.set(f.key, { key: f.key, label: f.label, reason: "sensitive" }); continue; }
+      if (f.type === "file") { this.handleFile(f, s); continue; }
+      if (f.type === "checkbox" && f.group && f.group.length > 1) {
+        let any = false;
+        for (const [i, el] of f.group.entries()) {
+          if (el.checked && isMarketing((f.options?.[i] || "") + " " + f.label)) {
+            this.writing++; try { toggleChoice(el, false, f.label); } catch { /* yut */ } finally { this.writing--; }
+          }
+          any = any || el.checked;
+        }
+        if (any) { this.missing.delete(f.key); unmark(f.markEl); }
+        else if (f.required) this.addMissing(f);
+        else this.skipped.set(f.key, { key: f.key, label: f.label, reason: isMarketing(f.label) ? "marketing" : "unknown" });
+        continue;
+      }
+      if (f.type === "checkbox") {
+        const el = f.el as HTMLInputElement;
+        if (isMarketing(f.label + " " + f.name + " " + f.id)) {
+          if (el.checked) { this.writing++; try { toggleChoice(el, false, f.label); } catch { /* yut */ } finally { this.writing--; } }
+          this.skipped.set(f.key, { key: f.key, label: f.label, reason: "marketing" });
+        } else if (!el.checked && f.required) this.addMissing(f);
+        else if (!el.checked) this.skipped.set(f.key, { key: f.key, label: f.label, reason: "unknown" });
+        else { this.missing.delete(f.key); unmark(f.markEl); }
+        continue;
+      }
+      if ((f as any).combo) {
+        if (fieldValue(f)) continue;
+        if (f.required) { this.addMissing(f); if (!this.asked.has(f.key) && f.label) newQuestions.push(f); }
+        else this.skipped.set(f.key, { key: f.key, label: f.label, reason: "unknown" });
+        continue;
+      }
+      const cur = fieldValue(f);
+      const seen = this.seen.get(f.key)!;
+      if (cur) {
+        if (!this.filled.has(f.key)) this.filled.set(f.key, { key: f.key, label: f.label, source: seen.engine !== undefined ? "profile" : "page" });
+        this.missing.delete(f.key);
+        unmark(f.markEl);
+        continue;
+      }
+      const r = this.resolve(f, s);
+      if (r && this.apply(f, r.value)) {
+        seen.engine = fieldValue(f);
+        seen.last = seen.engine;
+        this.filled.set(f.key, { key: f.key, label: f.label, source: r.source });
+        this.missing.delete(f.key);
+        unmark(f.markEl);
+        continue;
+      }
+      this.addMissing(f);
+      if (!this.asked.has(f.key) && f.label) newQuestions.push(f);
+    }
+    const after = JSON.stringify([...this.filled.keys(), ...this.missing.keys(), ...this.skipped.keys(), ...this.files.values()]);
+    if (forceResult || after !== before) this.sendResult();
+    if (newQuestions.length) {
+      const items = newQuestions.slice(0, MAX_QUESTIONS);
+      for (const f of items) this.asked.add(f.key);
+      this.waitingAnswers = true;
+      this.send("questions", { items: items.map(describe) });
+    }
+    this.stepLogic(s);
+  }
+
+  private sendResult() {
+    this.send("fill_result", {
+      filled: [...this.filled.values()],
+      missing: [...this.missing.values()],
+      skipped: [...this.skipped.values()],
+      files: [...this.files.values()],
+    });
+  }
+
+  private stepKey(f: Field) { return `${f.name || f.id || ""}|${f.label}`; }
+
+  private stepSnapshot(s: Scan): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const f of s.fields) {
+      if (this.sensitive(f)) continue;
+      out[this.stepKey(f)] = fieldValue(f);
+    }
+    return out;
+  }
+
+  private stepLogic(s: Scan) {
+    const sig = s.fields.map((f) => this.stepKey(f)).join("¦");
+    if (sig !== this.lastSig) { this.lastSig = sig; if (!this.stepSigs.includes(sig)) this.stepSigs.push(sig); }
+    this.stepValues.set(sig, this.stepSnapshot(s));
+    const hasSubmit = s.buttons.some((b) => b.kind === "submit" && !isOpenButton(b.text));
+    const nexts = s.buttons.filter((b) => b.kind === "next");
+    const multi = s.step.stepped || nexts.length > 0 || this.stepSigs.length > 1;
+    const final = hasSubmit;
+    if (multi) {
+      const index = s.step.current ?? this.stepSigs.indexOf(sig) + 1;
+      const body: Record<string, unknown> = { index, final };
+      if (s.step.total) body.total = s.step.total;
+      const k = canonicalJson(body);
+      if (k !== this.lastStepMsg) { this.lastStepMsg = k; this.send("step", body); }
+    }
+    const requiredMissing = s.fields.some((f) => this.missing.has(f.key) && (f.required || f.type === "file" && this.files.get(f.key)?.ok === false));
+    const isLI = !!this.adapter?.easyApply;
+    if (final) {
+      if (isLI && this.ctx?.options.easy_apply && !requiredMissing && !this.waitingAnswers) this.readyEasyApply(s);
+      return;
+    }
+    if (!nexts.length || requiredMissing || this.waitingAnswers) return;
+    const allowed = this.adapter?.autoAdvance ? this.adapter.autoAdvance(this.ctx!.options) : true;
+    if (!allowed || this.advances >= MAX_STEPS || this.lastAdvanced === sig) return;
+    this.lastAdvanced = sig;
+    try {
+      clickNext(nexts[0].el, s.step);
+      this.advances++;
+    } catch (e) {
+      if (!(e instanceof UnsafeAction)) throw e;
+    }
+  }
+
+  // ---------- Easy Apply ----------
+  snapshotHash(live: boolean): string {
+    if (live) {
+      const s = this.scanNow();
+      this.stepValues.set(this.lastSig, this.stepSnapshot(s));
+    }
+    const steps = this.stepSigs.map((sig) => this.stepValues.get(sig) || {});
+    return sha256(canonicalJson({ url: this.win.location.href, steps }));
+  }
+
+  private readyEasyApply(s: Scan) {
+    const hash = this.snapshotHash(false);
+    if (this.gate.readyHash === hash && !this.gate.dirty) return;
+    if (this.gate.used) return;
+    this.gate.readyHash = hash;
+    this.gate.dirty = false;
+    const cv = [...this.files.values()].find((f) => f.kind === "cv" && f.ok);
+    const cvName = this.ctx?.files.find((f) => f.kind === "cv")?.name;
+    const summary: Record<string, unknown> = { steps: this.stepSigs.length, fields_filled: this.filled.size };
+    const title = textOf(this.doc.querySelector(".job-details-jobs-unified-top-card__job-title, .jobs-unified-top-card__job-title, h1, [data-tph-title]")) || "";
+    const company = textOf(this.doc.querySelector(".job-details-jobs-unified-top-card__company-name, .jobs-unified-top-card__company-name, [data-tph-company]")) || "";
+    if (title) summary.title = title.slice(0, 120);
+    if (company) summary.company = company.slice(0, 120);
+    if (cv && cvName) summary.cv_file = cvName;
+    void s;
+    this.send("easy_apply_ready", { snapshot_hash: hash, summary });
+  }
+
+  private onEasyApplySubmit(m: any) {
+    const reason = this.adapter?.easyApply
+      ? easyApplySubmit(m as EasyApplyApproval, this.gate)
+      : "not_easy_apply";
+    if (reason === null) this.submitted = true;
+    this.send("easy_apply_result", reason === null ? { ok: true } : { ok: false, reason });
+  }
+
+  // ---------- gönderim gözlemi ----------
+  private onInput(e: Event) {
+    if (this.writing) return;
+    if (this.gate.readyHash && !this.gate.dirty && !this.gate.used) {
+      this.gate.dirty = true;
+      this.send("easy_apply_invalidated", { reason: "changed" });
+    }
+    const el = e.target as HTMLElement;
+    if (!el || !el.getAttribute) return;
+    const key = el.getAttribute("data-tph-key");
+    if (key) {
+      unmark(el);
+      const box = el.closest("[data-tph-missing]");
+      if (box && (el as HTMLInputElement).type === "radio") unmark(box);
+      const s = this.seen.get(key);
+      if (s && (el as HTMLInputElement).type !== "radio") s.last = (el as HTMLInputElement).value ?? s.last;
+      if (s && (el as HTMLInputElement).type === "radio" && this.lastScan) {
+        const f = this.lastScan.fields.find((x) => x.group?.includes(el as HTMLInputElement));
+        if (f) this.seen.get(f.key)!.last = fieldValue(f);
+      }
+    }
+  }
+
+  private editedAnswers() {
+    if (this.lastScan) for (const f of this.lastScan.fields) if (f.el.isConnected) this.remember(f);
+    const out: { question: string; value: string }[] = [];
+    for (const [, s] of this.seen) {
+      if (s.sensitive || !TEXTY.has(s.type) || !s.label) continue;
+      const v = (s.last || "").trim();
+      if (!v) continue;
+      if (s.engine !== undefined ? v === s.engine.trim() : v === (s.initial || "").trim()) continue;
+      out.push({ question: s.label.slice(0, 300), value: v.slice(0, 4000) });
+    }
+    return out;
+  }
+
+  private observed(evidence: string) {
+    if (this.submitted) return;
+    this.submitted = true;
+    this.send("submit_observed", { url: this.win.location.href, ats: this.adapter?.id ?? null, evidence, edited: this.editedAnswers() });
+  }
+
+  private onSubmit(e: Event) {
+    if (!this.formSeen) return;
+    const form = e.target as HTMLFormElement;
+    if (form && form.querySelectorAll && form.querySelectorAll("input:not([type=hidden]),textarea,select").length < 2) return;
+    this.observed("form_submit");
+  }
+
+  private onClick(e: Event) {
+    if (!e.isTrusted || !this.formSeen) return;
+    const t = (e.target as Element | null)?.closest?.("button, input[type=submit], [role=button], a") as HTMLElement | null;
+    if (!t) return;
+    const s = this.lastScan;
+    if (!s || !s.present) return;
+    const b = s.buttons.find((x) => x.el === t);
+    if (!b || b.kind !== "submit" || isOpenButton(b.text)) return;
+    const form = (t as HTMLButtonElement).form || t.closest("form");
+    if (form && typeof form.checkValidity === "function" && !form.checkValidity()) return;
+    this.lastSubmitClick = Date.now();
+    this.observed("submit_click");
+  }
+
+  private checkUrl() {
+    const href = this.win.location.href;
+    if (href === this.lastUrl) return;
+    const prev = this.lastUrl;
+    this.lastUrl = href;
+    if (!prev || !this.formSeen) return;
+    if (Date.now() - this.lastSubmitClick < 30000 || SUCCESS_URL.test(href)) this.observed("url_change");
+  }
+
+  private checkSuccess() {
+    if (this.submitted || !this.formSeen || this.successAtLoad) return;
+    if (isSuccessText(textOf(this.doc.body))) this.observed("success_text");
+  }
+}
+
+export { ADAPTERS };

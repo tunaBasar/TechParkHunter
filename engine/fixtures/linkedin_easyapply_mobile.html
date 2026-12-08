@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- tph-fixture: synthetic=yes login=required gerçek sitede doğrulanmadı. LinkedIn mobil web düzeni varsayımı: modal yok, tam sayfa form (jobs-easy-apply-form), aynı buton metinleri; adres linkedin.com (canonical). -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Easy Apply | LinkedIn</title><link rel="canonical" href="https://www.linkedin.com/jobs/view/4000000002/apply/"></head>
+<body>
+<header><h1 data-tph-title>Backend Developer</h1><span data-tph-company>Örnek Yazılım</span></header>
+<main>
+<form class="jobs-easy-apply-form">
+  <progress value="0" max="100"></progress>
+  <section data-step="1">
+    <label for="m-phone">Mobile phone number</label><input id="m-phone" name="phoneNumber" type="tel" required>
+    <label for="m-email">Email address</label><input id="m-email" type="email" required>
+    <button type="button" data-go="2">Continue</button>
+  </section>
+  <section data-step="2">
+    <label for="m-cv">Resume</label><input id="m-cv" type="file" accept="application/pdf">
+    <label for="m-city">City</label><input id="m-city" type="text">
+    <button type="button" data-go="1">Back</button><button type="button" data-go="3">Review</button>
+  </section>
+  <section data-step="3">
+    <p>Review your application</p>
+    <button type="button" data-final="1">Submit application</button>
+  </section>
+</form>
+</main>
+<script>
+(function(){
+  function show(i){document.querySelectorAll("[data-step]").forEach(function(s){s.hidden = +s.getAttribute("data-step")!==i;}); window.__step=i;}
+  document.addEventListener("click",function(e){var b=e.target.closest("[data-go]"); if(b){e.preventDefault(); show(+b.getAttribute("data-go"));} var f=e.target.closest("[data-final]"); if(f){e.preventDefault(); window.__submitted=(window.__submitted||0)+1;}});
+  document.addEventListener("submit",function(e){e.preventDefault(); window.__submitted=(window.__submitted||0)+1;});
+  show(1);
+})();
+</script>
+</body></html>
