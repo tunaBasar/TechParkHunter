@@ -17,10 +17,10 @@ Rakiplerden farkı: Türkiye'yi kapsıyor (rakiplerin ilan eşleştirmesi kapsam
 
 Bu ilkeler koda gömülür, ayarla kapatılamaz.
 
-- **Gönderen kullanıcıdır.** Form doldurulur, mail hazırlanır, son tıklama kullanıcınındır.
+- **Gönderen kullanıcıdır.** Form doldurulur, mail hazırlanır, son tıklama kullanıcınındır. Tek istisna LinkedIn Easy Apply modudur (bölüm 9, karar 3): orada da her başvuru için kullanıcının açık onayı gerekir.
 - **Uydurma yok.** Her cümle kullanıcının Hayat Belgesi'ne dayanır. Kaynağı olmayan soru boş kalır ve işaretlenir.
 - **Az ama doğru.** Eşleşme eşiği ve günlük öneri sınırı var. Ürün kullanıcıyı toplu başvuruya itmez.
-- **Platform kurallarına uyum.** Oturum açarak kazıma yok. LinkedIn'de otomatik gezinme ve gönderme yok. Herkese açık API'ler, kullanıcının kendi e-postaları ve kullanıcının kendi tarayıcısı kullanılır.
+- **Platform kurallarına uyum.** Oturum açarak kazıma yok. LinkedIn'de yalnızca kullanıcının açtığı Easy Apply modu çalışır, her başvuru onayla gönderilir. Herkese açık API'ler, kullanıcının kendi e-postaları ve kullanıcının kendi tarayıcısı kullanılır.
 - **Veri kullanıcınındır.** Dışa aktarma ve hesabı tamamen silme her zaman mümkün. Sırlar şifreli tutulur ve yapay zekaya gitmez.
 
 ## 3. Mimari
@@ -186,13 +186,20 @@ Sıralama gerekçesi: Bugünkü en büyük acı başvuru anı (A ve B). Masaüst
 - **Yapay zeka maliyeti.** Önlem: üç aşamalı eşleştirme, görev bazlı ucuz modeller, kullanıcının kendi hesabını bağlaması.
 - **Tek sunucu.** Beta için Oracle yeter. Kullanıcı sayısı artınca ücretli bir sunucuya taşıma planlanır.
 
-## 9. Onay bekleyen kararlar
+## 9. Kararlar (kullanıcı, 8 Aralık 2026)
 
-1. **Hedef kitle.** Türkiye'deki yazılım ve mühendislik adayları, Türk şirketleri ve uzaktan global işler. Öneri: evet. Diğer meslekler sonra.
-2. **Gönder kuralı.** Gönder'e her zaman kullanıcı basar ve ürün hiçbir koşulda göndermez. Öneri: evet.
-3. **LinkedIn Easy Apply.** Kullanıcı başlatırsa doldur, gönderme, kazıma ve gezinme yapma. Öneri: evet, ayardan kapatılabilir olarak.
-4. **Platform sırası.** Önce Android ve web, sonra masaüstü eklentisi, en son iPhone. Öneri: evet.
-5. **Yapay zeka maliyeti.** Kullanıcı kendi hesabını bağlar. Ayrıca beta boyunca bizim karşıladığımız küçük bir ücretsiz kota olur. Ödeme alma sonraya kalır. Öneri: evet.
-6. **Alan adı ve isim.** Gerçek bir alan adı gerekiyor. İsim "TechPark Hunter" mı kalsın, yoksa yeni bir isim mi?
-7. **Mevcut sistem.** Tuna'nın kurulumu Faz A'da ilk hesap olarak taşınır. Sunucu tarayıcısı Faz B bitince kalkar. O zamana kadar bugünkü sistem çalışmaya devam eder. Öneri: evet.
-8. **Veri konumu.** Beta Oracle'da (Avrupa) kalsın. KVKK gereği verinin Türkiye'de tutulması gerekirse yerli sağlayıcıya geçilir. Öneri: hukukçu görüşüne göre karar.
+1. **Hedef kitle:** yazılım ve mühendislik adayları.
+2. **Gönder:** Gönder'e her zaman kullanıcı basar.
+3. **LinkedIn Easy Apply:** Ayarla açılan bir mod. Açıkken motor bütün adımları doldurur ve "Bu haliyle başvuruyorum" diye bir onay ister: uygulama içinde bildirim kartı ya da toast, masaüstünde tarayıcı bildirimi. Kullanıcı onaylarsa motor Gönder'e basar. Onay tek başvuru içindir. Onaydan sonra formda bir şey değişirse onay geçersiz olur. Toplu onay yoktur. Hız ve günlük sınır uygulanır, çünkü LinkedIn sözleşmesi otomasyonu yasaklıyor ve hesap kısıtlanabilir.
+4. **Platformlar:** Android ve masaüstü. Web paneli ve iPhone yok. Masaüstünde yönetim ekranları eklentinin yan panelinde yer alır. Bugünkü web arayüzü, eklenti onun yerini alana kadar dokunulmadan kalır.
+5. **Yapay zeka:** Her kullanıcı kendi ücretli hesabını bağlar. Ortak kota ve ödeme sistemi yok.
+6. **İsim:** TechPark Hunter.
+7. **Mevcut sistem:** Tuna'nın kurulumu ilk hesap olarak taşınır. Sunucu tarayıcısı, Android uygulama içi tarayıcı hazır olunca kalkar.
+8. **Kullanıcılar:** Yalnızca Tuna ve arkadaşları kullanır.
+
+### Bu kararların tasarıma etkisi
+- **Kayıt:** Davetle olur. Yönetici davet kodu üretir. Mağaza yayını yok. APK bugünkü gibi sunucudan indirilir. Masaüstü eklentisi listelenmemiş (unlisted) mağaza kaydıyla dağıtılır.
+- **Veritabanı:** Bu ölçekte Postgres gerekmiyor. Her kullanıcının ayrı bir SQLite dosyası ve veri dizini olur. Yalıtım dosya düzeyinde sağlanır, unutulmuş bir süzgeç veri sızdıramaz. Hesap silmek dizini silmek demek. Kullanıcı sayısı büyürse Postgres'e geçilir.
+- **Hukuk:** Ticari yayın olmadığı için KVKK süreci ve mağaza politikaları şimdilik gerekmiyor. Her kullanıcının verisi yine ayrı ve şifreli tutulur. Dışa aktarma ve hesap silme yine sunulur.
+- **Faz F (iPhone) ve Faz G (mağaza) yol haritasından çıktı.**
+- **E-posta:** Davetli küçük bir grupta uygulama şifresiyle IMAP/SMTP kabul edilebilir. Her kullanıcı kendi şifresini girer, şifre kullanıcı başına şifreli tutulur. Gmail OAuth ve kişisel gelen adresi Faz E'de yeniden değerlendirilir.

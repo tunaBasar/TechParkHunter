@@ -137,6 +137,57 @@ eder, yeni sürüm varsa indirme bağlantısı gösterir.
 **Canlı oturum türü:** `GET /api/live/{id}` yanıtında `kind: "apply"|"login"`
 ve `site`. "Başvur'a sen bas" şeridi yalnızca `apply` için gösterilir.
 
+## Faz A: çok kullanıcılı çekirdek (arkadaş grubu)
+
+Kararlar (kullanıcı, 2026-12-08): uygulamayı yalnızca Tuna ve arkadaşları kullanır, kayıt
+davetle olur. Platformlar Android ve masaüstü eklentisi (web paneli yok, mevcut web
+Faz C'ye kadar dokunulmadan kalır). Her kullanıcı kendi ücretli yapay zeka hesabını
+bağlar, ortak kota yok. Ad "TechPark Hunter" kalır. Ayrıntı: docs/research/2026-12-urun-tasarimi.md.
+
+Sahiplik: `tenancy` (backend/, docs/api_contract.md), `mobile-auth` (mobile/).
+
+### Veri yerleşimi
+- Kullanıcı başına ayrı SQLite dosyası ve veri dizini: `DATA_DIR/users/<user_id>/`
+  (`tph.db`, profil, Hayat Belgesi, başvuran bilgileri, CV envanteri, paketler, outbox,
+  tarayıcı profili). Bütün mevcut tablolar bu dosyada kalır; sorgular `user_id`
+  süzgecine muhtaç değildir, yalıtım dosya düzeyindedir.
+- Ortak dosya `DATA_DIR/shared.db`: kullanıcılar, davetler, oturum belirteçleri,
+  MCP OAuth kayıtları, ortak ilan dizini ve ana firma listesi.
+- İstek bağlamı: belirteçten çözülen kullanıcı bir ContextVar'a yazılır; DB ve veri
+  dizini çözücüleri (`app/platform/db.py` ve `settings` kullanan her yer) bu bağlamı
+  izler. Bağlamsız çalışan kod (zamanlayıcı, betik) kullanıcıları dolaşıp bağlamı
+  kendisi kurar. Bağlam yokken kullanıcıya ait veriye erişim hata verir, sessizce
+  ortak dizine düşmez.
+- Ortak toplayıcılar (teknokent, RemoteOK, WWR ve diğer herkese açık kaynaklar) bir kez
+  çalışır, ortak dizine yazar, sonra her kullanıcının veritabanına mevcut upsert
+  kurallarıyla (kullanıcı alanları korunur) dağıtılır. Kişisel kaynaklar (iş alarmı
+  maili, oturumlu toplayıcılar) doğrudan kullanıcının veritabanına yazar.
+
+### Kimlik sözleşmesi
+- `GET /api/auth/status` -> `{"initialized": bool, "setup_code_required": bool, "registration": "invite"}`
+- `POST /api/auth/setup {setup_code, email, name, password}` -> `{token, expires_at, user}`; ilk yönetici.
+- `POST /api/auth/login {email, password}` -> `{token, expires_at, user}`. Geçiş dönemi: `email`
+  verilmezse yalnızca yönetici (ilk kullanıcı) için şifreyle giriş kabul edilir (1.0.x uygulamaları).
+- `POST /api/auth/register {invite_code, email, name, password}` -> `{token, expires_at, user}`;
+  davet tek kullanımlık, 7 gün geçerli; e-posta benzersiz, küçük harfe çevrilir.
+- `GET /api/auth/me` -> `{"id", "email", "name", "is_admin", "created_at"}`
+- `POST /api/auth/logout` (aynen), `POST /api/auth/password {current_password, new_password}`.
+- `user` nesnesi her yerde `GET /api/auth/me` biçimindedir.
+- Yönetici: `POST /api/admin/invites {note?}` -> `{code, note, created_at, expires_at, used_by: null}`,
+  `GET /api/admin/invites` -> liste, `DELETE /api/admin/invites/{code}`,
+  `GET /api/admin/users` -> `[{id, email, name, is_admin, created_at, last_seen}]`,
+  `DELETE /api/admin/users/{id}` (kendini silemez). Yönetici olmayan 403.
+- Hesap: `DELETE /api/account {password}` -> kullanıcının dizini ve hesabı silinir (yönetici kendini
+  silemez). Mevcut dışa/içe aktarma uçları aynen kalır, yalnızca isteği yapan kullanıcının verisini kapsar.
+- Diğer bütün uçların istek/yanıt biçimi DEĞİŞMEZ; yalnızca belirtecin sahibi olan kullanıcının
+  verisini görür. WebSocket canlı görünüm ve MCP belirteçleri de kullanıcıya bağlıdır.
+
+### Taşıma
+- `scripts/migrate_to_multiuser.py --email ... --name ... [--apply]` (varsayılan kuru çalışma):
+  mevcut tek kullanıcılı kurulumu 1 numaralı yönetici hesabına taşır. Mevcut şifre özeti korunur
+  (Tuna aynı şifreyle girer), veritabanı ve veri dosyaları `users/1/` altına taşınır, ortak dizin
+  oluşturulur. İdempotent; ikinci çalıştırma bir şey değiştirmez. Önce yedek alır.
+
 ## Kod ilkeleri
 
 - Kullanıcı tercihleri (şehir, maaş, başlangıç, hariç şirketler, yazım tarzı)
