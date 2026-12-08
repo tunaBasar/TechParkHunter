@@ -676,3 +676,9 @@ def test_applicant_portability_roundtrip(env, monkeypatch):
     assert after["first_name"] == "Deniz" and "password" not in after and "tckn" not in after
     stored = json.loads(applicant.path().read_text(encoding="utf-8"))
     assert "password" not in stored and "tckn" not in stored
+
+
+def test_live_info_kind_mapped_to_apply():
+    from app.live.sessions import LiveSession
+    assert LiveSession("fill", "https://x", site="y").info()["kind"] == "apply"
+    assert LiveSession("login", "https://x", site="linkedin").info()["kind"] == "login"

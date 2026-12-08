@@ -12,6 +12,7 @@ services:
     volumes:
       - data:/app/data
       - db:/db
+      - ./apk:/app/apk:ro
     shm_size: "1gb"
     expose:
       - "8000"
@@ -28,6 +29,7 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./pwa:/srv/pwa:ro
+      - ./apk:/srv/apk:ro
       - caddy_data:/data
       - caddy_config:/config
 

@@ -15,6 +15,16 @@
 		respond 404
 	}
 
+	# APK indirme (uygulama güncellemesi)
+	handle /indir/* {
+		uri strip_prefix /indir
+		root * /srv/apk
+		@apk path *.apk
+		header @apk Content-Type "application/vnd.android.package-archive"
+		header X-Content-Type-Options "nosniff"
+		file_server
+	}
+
 	# Geri kalan her şey: PWA
 	handle {
 		root * /srv/pwa

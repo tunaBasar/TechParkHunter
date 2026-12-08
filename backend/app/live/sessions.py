@@ -86,7 +86,7 @@ class LiveSession:
 
     # --- dışa açık bilgi ---
     def info(self) -> dict:
-        return {"id": self.id, "kind": self.kind, "site": self.site, "packet_id": self.packet_id,
+        return {"id": self.id, "kind": "apply" if self.kind == "fill" else self.kind, "site": self.site, "packet_id": self.packet_id,
                 "state": self.state, "reason": self.reason, "url": self.page.url if self.page else self.url,
                 "report": self.report, "viewers": len(self.viewers),
                 "created_at": self.created_at, "last_active": self.last_active,

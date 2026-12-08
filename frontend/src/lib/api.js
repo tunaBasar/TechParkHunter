@@ -96,6 +96,7 @@ export const api = {
     return request('POST', '/import', fd, { form: true });
   },
   applications: () => get('/applications'),
+  applicationsGrouped: () => get('/applications?grouped=1'),
   push: {
     vapidKey: () => get('/push/vapid-key'),
     subscribe: (sub) => send('POST', '/push/subscribe', sub),

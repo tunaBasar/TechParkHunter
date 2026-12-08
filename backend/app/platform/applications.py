@@ -56,11 +56,96 @@ def insert_records(records: list[dict], db_path: str | None = None) -> int:
     return n
 
 
+_LEGAL = {"as", "a", "s", "ltd", "sti", "inc", "bv", "llc", "gmbh", "co", "corp", "limited", "anonim", "sirketi",
+          "san", "tic", "ve"}
+
+
+def normalize_company(name: str) -> str:
+    from app.ats.engine import fold
+
+    s = re.sub(r"[^\w\s]", " ", fold(name or "").lower())
+    toks = [t for t in s.split() if t not in _LEGAL]
+    return " ".join(toks) or (name or "").strip().lower()
+
+
+def _packet_index(c) -> dict[str, list[dict]]:
+    try:
+        rows = c.execute("SELECT id, job_id, company, title, applied_at, created_at FROM packets").fetchall()
+    except sqlite3.OperationalError:
+        return {}
+    idx: dict[str, list[dict]] = {}
+    for r in rows:
+        idx.setdefault(normalize_company(r["company"]), []).append(dict(r))
+    return idx
+
+
+def _match_packet(app: dict, idx: dict[str, list[dict]]) -> str | None:
+    from app.ats.engine import fold
+
+    cands = idx.get(normalize_company(app.get("company", "")))
+    if not cands:
+        return None
+    pos = fold(app.get("position", "") or "").lower().strip()
+    cands = sorted(cands, key=lambda p: (
+        bool(pos) and fold(p.get("title") or "").lower().strip() == pos,
+        bool(p.get("applied_at")), p.get("created_at") or ""), reverse=True)
+    return cands[0]["id"]
+
+
 def list_applications(db_path: str | None = None) -> list[dict]:
     init(db_path)
     with connect(db_path) as c:
-        rows = c.execute("SELECT * FROM applications ORDER BY applied_at DESC, id DESC").fetchall()
-    return [dict(r) for r in rows]
+        rows = [dict(r) for r in c.execute("SELECT * FROM applications ORDER BY applied_at DESC, id DESC")]
+        idx = _packet_index(c)
+    for r in rows:
+        r["packet_id"] = _match_packet(r, idx)
+    return rows
+
+
+def _status_rank(status: str) -> int:
+    s = (status or "").lower()
+    if re.search(r"mülakat|mulakat|interview|teklif|offer", s):
+        return 5
+    if re.search(r"red|reject", s):
+        return 4
+    if re.search(r"gönderil|gonderil|başvuruldu|basvuruldu|applied|sent|replied|yanıt", s):
+        return 3
+    if "packet_ready" in s or "paket" in s:
+        return 2
+    if "shortlist" in s or "liste" in s:
+        return 1
+    return 1 if s and s not in ("skipped", "geçildi") else 0
+
+
+def group_applications(rows: list[dict]) -> list[dict]:
+    groups: dict[str, dict] = {}
+    for r in rows:
+        key = normalize_company(r.get("company", ""))
+        g = groups.setdefault(key, {"company": r.get("company", ""), "positions": [], "channels": [],
+                                    "status": "", "first_applied_at": "", "last_applied_at": "",
+                                    "count": 0, "items": [], "_rank": -1})
+        g["items"].append(r)
+        g["count"] += 1
+        pos = (r.get("position") or "").strip()
+        if pos and pos not in g["positions"]:
+            g["positions"].append(pos)
+        ch = (r.get("channel") or "").strip()
+        if ch and ch not in g["channels"]:
+            g["channels"].append(ch)
+        rk = _status_rank(r.get("status", ""))
+        if rk > g["_rank"]:
+            g["_rank"], g["status"] = rk, r.get("status", "")
+        d = r.get("applied_at") or ""
+        if d:
+            if not g["first_applied_at"] or d < g["first_applied_at"]:
+                g["first_applied_at"] = d
+            if d > g["last_applied_at"]:
+                g["last_applied_at"] = d
+    out = list(groups.values())
+    for g in out:
+        g.pop("_rank")
+    out.sort(key=lambda g: g["last_applied_at"], reverse=True)
+    return out
 
 
 # ---- ayrıştırıcılar ----
@@ -103,6 +188,16 @@ def parse_company_status_table(text: str) -> list[dict]:
     return out
 
 
+def _channel_of(durum: str) -> str:
+    """'ATS' sütunu puandır, kanal değil; kanal Durum metninden çıkarılır."""
+    d = (durum or "").lower()
+    if "linkedin" in d or "kolay başvuru" in d:
+        return "linkedin"
+    if "e-posta" in d or "eposta" in d or "mail" in d:
+        return "email"
+    return ""
+
+
 def parse_basvuru_kaydi(text: str) -> list[dict]:
     """(b) '| Tarih | Şirket | Pozisyon | Yer | ATS | Gönderilen CV | Durum |'."""
     rows = _table_rows(text)
@@ -127,8 +222,9 @@ def parse_basvuru_kaydi(text: str) -> list[dict]:
             continue
         out.append({
             "company": company, "position": cell(r, "pozisyon"), "location": cell(r, "yer"),
-            "applied_at": cell(r, "tarih"), "channel": cell(r, "ats"),
+            "applied_at": cell(r, "tarih"), "channel": _channel_of(cell(r, "durum")) or ("" if cell(r, "ats").isdigit() else cell(r, "ats")),
             "cv_path": cell(r, "gönderilen cv"), "status": cell(r, "durum"),
+            "notes": f"ATS: {cell(r, 'ats')}" if cell(r, "ats").isdigit() else "",
             "source_ref": _ref("kayit", cell(r, "tarih"), company, cell(r, "pozisyon")),
         })
     return out

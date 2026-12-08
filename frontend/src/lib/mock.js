@@ -117,7 +117,11 @@ export async function mockRequest(method, fullPath, body, blob) {
   if (path === '/secrets') return [];
   if (path === '/export') return new Blob(['{}'], { type: 'application/zip' });
   if (path === '/import') return { imported: { applications: 3, docs: 1 } };
-  if (path === '/applications') return db.applications;
+  if (path === '/applications') {
+    if (!q.get('grouped')) return db.applications;
+    return db.applications.map((a) => ({ company: a.company, positions: [a.position], channels: [a.channel], status: a.status,
+      first_applied_at: a.applied_at, last_applied_at: a.applied_at, count: 1, items: [a] }));
+  }
   if (path === '/push/vapid-key') return { key: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U' };
   if (path === '/push/subscribe') return { ok: true };
   if (path === '/profile/prompt') {
@@ -248,7 +252,7 @@ export async function mockRequest(method, fullPath, body, blob) {
   }
   if (path === '/live/sessions') return [];
   if (path === '/live/login') return { session_id: 'ornek', state: 'starting' };
-  if ((m = path.match(/^\/live\/([^/]+)$/))) return method === 'DELETE' ? { ok: true } : { id: m[1], kind: 'fill', state: 'ready', reason: 'Son adımdasın: kontrol edip Başvur\'a sen bas.', report: {} };
+  if ((m = path.match(/^\/live\/([^/]+)$/))) return method === 'DELETE' ? { ok: true } : { id: m[1], kind: 'apply', state: 'ready', reason: 'Son adımdasın: kontrol edip Başvur\'a sen bas.', report: {} };
   if ((m = path.match(/^\/queue\/(.+)$/))) {
     if (method === 'DELETE') { db.queue = db.queue.filter((x) => x.id !== m[1]); return { ok: true }; }
     Object.assign(find(db.queue, m[1]) || {}, body);

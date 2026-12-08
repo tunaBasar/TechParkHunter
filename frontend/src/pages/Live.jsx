@@ -23,6 +23,7 @@ export default function Live() {
   const { id } = useParams();
   const nav = useNavigate();
   const [src, setSrc] = useState(USE_MOCKS || id === 'ornek' ? SAMPLE : '');
+  const [kind, setKind] = useState(USE_MOCKS || id === 'ornek' ? 'apply' : '');
   const [dots, setDots] = useState([]);
   const [text, setText] = useState('');
   const [status, setStatus] = useState(USE_MOCKS ? 'Örnek görüntü (Faz 3 önizlemesi)' : 'Bağlanıyor…');
@@ -56,7 +57,7 @@ export default function Live() {
     };
     }
     // Önce oturumu doğrula: yoksa WebSocket'i hiç açma (403/konsol hatası olmasın).
-    api.live.info(id).then(() => { if (!gone) open(); })
+    api.live.info(id).then((i) => { if (gone) return; if (i?.kind) setKind(i.kind); open(); })
       .catch((e) => { if (!gone) setStatus(e?.status === 404 ? 'Oturum bulunamadı ya da kapandı.' : (e?.message || 'Canlı görünüme bağlanılamadı.')); });
     return () => { gone = true; ws?.close(); if (objUrl.current) URL.revokeObjectURL(objUrl.current); };
   }, [id]);
@@ -83,10 +84,12 @@ export default function Live() {
 
   return (
     <div className="live">
-      <div className="live-warn" role="alert">
+      {kind && <div className="live-warn" role="alert">
         <HandMetal size={22} aria-hidden="true" />
-        <div><strong>“Başvur”a sen bas.</strong> Otomasyon son adımda durdu, göndermeyi yalnızca sen yaparsın.</div>
-      </div>
+        {kind === 'login'
+          ? <div><strong>Giriş yap.</strong> Google/Apple ile giriş bu tarayıcıda çalışmaz, e-posta ve şifre kullan. Bitince oturumu kapat.</div>
+          : <div><strong>“Başvur”a sen bas.</strong> Otomasyon son adımda durdu, göndermeyi yalnızca sen yaparsın.</div>}
+      </div>}
       <p className="tiny" style={{ background: '#111a19', padding: '4px 16px', margin: 0 }} role="status">{status}</p>
       <div className="live-stage" ref={stageRef} onClick={onTap} onWheel={onWheel}>
         {src ? <img src={src} alt="Sunucudaki tarayıcının canlı görüntüsü" draggable="false" /> : <p className="muted small" style={{ padding: 24 }}>{status}</p>}

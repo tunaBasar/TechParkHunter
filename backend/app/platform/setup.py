@@ -26,6 +26,8 @@ async def startup() -> None:
     applications.init()
     push.init()
     scheduler.register_job("cv_retention", retention_job, times=["03:30"])
+    from app.platform.backup import backup_job
+    scheduler.register_job("auto_backup", backup_job, times=["04:00"])
 
     async def collect():
         from app.api.deps import get_job_store, get_settings

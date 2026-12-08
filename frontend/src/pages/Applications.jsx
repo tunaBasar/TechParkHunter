@@ -12,12 +12,12 @@ const STATUS = {
 };
 
 export default function Applications() {
-  const { data, error, loading, reload } = useAsync(api.applications, []);
+  const { data, error, loading, reload } = useAsync(api.applicationsGrouped, []);
   const toast = useToast();
   const [busy, setBusy] = useState('');
 
-  async function openCv(a) {
-    setBusy(a.id);
+  async function openCv(a, key) {
+    setBusy(key);
     try {
       const { blob, cached } = await getCv(a.packet_id, `${a.company} - ${a.title || a.position}`);
       if (cached) toast('CV telefondaki önbellekten açıldı.');
@@ -33,18 +33,23 @@ export default function Applications() {
         <Empty icon={Briefcase} title="Henüz başvuru yok">Başvurduğun ya da içe aktardığın başvurular burada listelenir.</Empty>
       ) : (
         <ul className="stack two-col" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-          {rows.map((a) => {
-            const [label, cls] = STATUS[a.status] || [a.status, 'pill-skip'];
+          {rows.map((g) => {
+            const [label, cls] = STATUS[g.status] || [g.status, 'pill-skip'];
+            const withCv = g.items.find((i) => i.packet_id);
             return (
-              <li key={a.id} className="card stack" style={{ gap: 8 }}>
+              <li key={g.company} className="card stack" style={{ gap: 8 }}>
                 <div className="row" style={{ alignItems: 'flex-start' }}>
-                  <div className="grow"><div className="card-title">{a.title || a.position}</div><div className="small muted">{a.company}</div></div>
+                  <div className="grow">
+                    <div className="card-title">{g.company}</div>
+                    <div className="small muted">{g.positions.join(' · ')}</div>
+                  </div>
                   <span className={`pill ${cls}`}>{label}</span>
                 </div>
-                <div className="row tiny muted"><span className="grow">{a.source || a.channel}{a.applied_at ? ` · ${fmtDate(a.applied_at)}` : ''}</span>
-                  {a.packet_id && (
-                    <button className="btn btn-sm" onClick={() => openCv(a)} disabled={busy === a.id}>
-                      {busy === a.id ? <Spinner /> : <FileDown size={18} aria-hidden="true" />} CV
+                <div className="row tiny muted"><span className="grow">
+                  {g.channels.join(', ')}{g.last_applied_at ? ` · ${fmtDate(g.last_applied_at)}` : ''}{g.count > 1 ? ` · ${g.count} kayıt` : ''}</span>
+                  {withCv && (
+                    <button className="btn btn-sm" onClick={() => openCv(withCv, g.company)} disabled={busy === g.company}>
+                      {busy === g.company ? <Spinner /> : <FileDown size={18} aria-hidden="true" />} CV
                     </button>
                   )}
                 </div>

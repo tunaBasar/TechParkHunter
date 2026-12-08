@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
+import json
+from pathlib import Path
+from typing import Any, Literal
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import Response
@@ -67,9 +69,80 @@ async def subscribe(sub: dict[str, Any]):
     return {"ok": True}
 
 
+class DeviceBody(BaseModel):
+    token: str
+    platform: Literal["android", "ios"]
+    app_version: str = ""
+
+
+@router.post("/push/devices")
+async def push_device_add(body: DeviceBody):
+    if not body.token.strip():
+        raise HTTPException(400, "Token boş olamaz.")
+    push.save_device(body.token.strip(), body.platform, body.app_version)
+    return {"ok": True}
+
+
+@router.delete("/push/devices/{token:path}")
+async def push_device_del(token: str):
+    push.delete_device(token)
+    return {"ok": True}
+
+
+@router.put("/push/fcm")
+async def push_fcm_put(body: dict[str, Any]):
+    try:
+        info = push.validate_service_account(body)
+    except ValueError as e:
+        raise HTTPException(400, f"Geçersiz hizmet hesabı: {e}")
+    get_secret_store().set(push.FCM_SECRET, json.dumps(info))
+    return {"ok": True, "fcm_configured": True, "fcm_project_id": info["project_id"]}
+
+
+@router.delete("/push/fcm")
+async def push_fcm_del():
+    get_secret_store().delete(push.FCM_SECRET)
+    return {"ok": True}
+
+
+@router.get("/push/status")
+async def push_status():
+    return {"web_push": True, **push.fcm_status(), "devices": push.list_devices()}
+
+
+@router.get("/notifications")
+async def notifications(since: str | None = None, limit: int = 50):
+    return push.list_notifications(since, limit)
+
+
+class ReadBody(BaseModel):
+    ids: list[str]
+
+
+@router.post("/notifications/read")
+async def notifications_read(body: ReadBody):
+    return {"updated": push.mark_read(body.ids)}
+
+
+@router.get("/app/version")
+async def app_version():
+    from app.config import settings
+
+    p = Path(settings.APK_DIR) / "latest.json"
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(d, dict) or not d.get("version"):
+            raise ValueError
+    except (OSError, ValueError):
+        return {"version": None}
+    return {"version": str(d["version"]), "apk_url": d.get("apk_url", ""),
+            "notes": d.get("notes", ""), "published_at": d.get("published_at", "")}
+
+
 @router.get("/applications")
-async def applications():
-    return apps.list_applications()
+async def applications(grouped: int = 0):
+    rows = apps.list_applications()
+    return apps.group_applications(rows) if grouped else rows
 
 
 @router.get("/export")

@@ -17,18 +17,24 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 
 echo "==> Arayüz derleniyor (VITE_API_BASE ve VITE_USE_MOCKS boş)"
+# Çalışma ağacından değil HEAD'den derlenir (commit'siz değişiklikler yayına girmez).
+[ -d frontend/node_modules ] || (cd frontend && npm ci)
+BUILD_TMP="$(mktemp -d)"
+trap 'rm -rf "$BUILD_TMP"' EXIT
+git archive --format=tar HEAD frontend | tar -x -C "$BUILD_TMP"
+ln -s "$ROOT/frontend/node_modules" "$BUILD_TMP/frontend/node_modules"
 (
-  cd frontend
-  [ -d node_modules ] || npm ci
+  cd "$BUILD_TMP/frontend"
   VITE_API_BASE= VITE_USE_MOCKS= npm run build
 )
+DIST="$BUILD_TMP/frontend/dist"
 
 echo "==> Kaynak gönderiliyor (git archive HEAD)"
 git archive --format=tar HEAD | "${SSH[@]}" "$TPH_SSH" 'mkdir -p ~/techparkhunter && tar -x -C ~/techparkhunter'
 
 echo "==> PWA gönderiliyor (rsync)"
 "${SSH[@]}" "$TPH_SSH" 'mkdir -p ~/techparkhunter/deploy/pwa'
-rsync -az --delete -e "${SSH[*]}" frontend/dist/ "$TPH_SSH:techparkhunter/deploy/pwa/"
+rsync -az --delete -e "${SSH[*]}" "$DIST/" "$TPH_SSH:techparkhunter/deploy/pwa/"
 
 echo "==> docker compose up -d --build"
 "${SSH[@]}" "$TPH_SSH" 'cd ~/techparkhunter/deploy && docker compose up -d --build && docker compose ps'

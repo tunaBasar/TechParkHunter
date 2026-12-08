@@ -253,3 +253,169 @@ def test_import_restores_jobs(client):
     assert client.post("/api/import", files={"file": ("e.zip", z)}, headers=h).json()["jobs"] == 0
     with connect() as c:
         assert {r[0] for r in c.execute("select id from jobs")} == {"j1", "j2"}
+
+
+# --- Faz 5: bildirim, sürüm, geçmiş, yedek ----------------------------------------------
+
+SA = {"type": "service_account", "project_id": "demo-proj", "private_key": "-----BEGIN PRIVATE KEY-----\nxx\n-----END PRIVATE KEY-----\n",
+      "client_email": "x@demo-proj.iam.gserviceaccount.com"}
+
+
+def test_push_devices_fcm_and_notifications(client, monkeypatch):
+    import httpx
+    h = _login(client)
+    assert client.post("/api/push/devices", json={"token": "tok-a", "platform": "android", "app_version": "1.0"}, headers=h).status_code == 200
+    client.post("/api/push/devices", json={"token": "tok-b", "platform": "android"}, headers=h)
+    assert client.post("/api/push/devices", json={"token": "t", "platform": "web"}, headers=h).status_code == 422
+    st = client.get("/api/push/status", headers=h).json()
+    assert st["fcm_configured"] is False and len(st["devices"]) == 2 and "token" not in st["devices"][0]
+    # geçersiz hizmet hesabı
+    assert client.put("/api/push/fcm", json={"type": "x"}, headers=h).status_code == 400
+    r = client.put("/api/push/fcm", json=SA, headers=h)
+    assert r.status_code == 200 and "private_key" not in r.text
+    st = client.get("/api/push/status", headers=h).json()
+    assert st["fcm_configured"] and st["fcm_project_id"] == "demo-proj" and "private_key" not in json.dumps(st)
+
+    calls = []
+
+    def handler(req: httpx.Request):
+        body = json.loads(req.content)["message"]
+        calls.append((str(req.url), req.headers["authorization"], body))
+        if body["token"] == "tok-b":
+            return httpx.Response(404, json={"error": {"status": "NOT_FOUND", "details": [{"errorCode": "UNREGISTERED"}]}})
+        return httpx.Response(200, json={"name": "ok"})
+
+    monkeypatch.setattr(push, "_http_client", lambda: httpx.Client(transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(push, "_fcm_access_token", lambda info: "AT")
+    # Web Push bozuk olsa da FCM çalışır
+    monkeypatch.setattr(push, "_webpush", lambda **kw: (_ for _ in ()).throw(RuntimeError("bozuk")))
+    push.save_subscription({"endpoint": "https://x/y", "keys": {}})
+    sent = push.send_push("Başlık", "Gövde", "/ilan/j1")
+    assert sent == 1
+    assert calls[0][0] == "https://fcm.googleapis.com/v1/projects/demo-proj/messages:send"
+    assert calls[0][1] == "Bearer AT"
+    assert calls[0][2]["android"]["priority"] == "high" and calls[0][2]["data"]["url"] == "/ilan/j1"
+    assert [d["platform"] for d in push.list_devices()] == ["android"]  # tok-b silindi
+    # bildirim kutusu
+    n = client.get("/api/notifications", headers=h).json()
+    assert len(n) == 1 and n[0]["url"] == "/ilan/j1" and n[0]["read_at"] is None
+    assert client.get("/api/notifications", params={"since": n[0]["created_at"]}, headers=h).json() == []
+    assert client.post("/api/notifications/read", json={"ids": [n[0]["id"]]}, headers=h).json() == {"updated": 1}
+    assert client.get("/api/notifications", headers=h).json()[0]["read_at"]
+    # FCM yokken hata yok
+    assert client.delete("/api/push/fcm", headers=h).status_code == 200
+    calls.clear()
+    push.send_push("b", "c")
+    assert calls == [] and len(push.list_notifications()) == 2
+    assert client.delete("/api/push/devices/tok-a", headers=h).status_code == 200
+    assert client.get("/api/push/status", headers=h).json()["devices"] == []
+
+
+def test_app_version(client, tmp_path, monkeypatch):
+    from app.config import settings as cfg
+    h = _login(client)
+    apk = tmp_path / "apk"
+    monkeypatch.setattr(cfg, "APK_DIR", str(apk))
+    assert client.get("/api/app/version").status_code == 401
+    assert client.get("/api/app/version", headers=h).json() == {"version": None}
+    apk.mkdir()
+    (apk / "latest.json").write_text(json.dumps({"version": "1.2.0", "apk_url": "/indir/techparkhunter-1.2.0.apk",
+                                                  "notes": "Yenilikler", "published_at": "2026-12-08T00:00:00+00:00"}))
+    d = client.get("/api/app/version", headers=h).json()
+    assert d["version"] == "1.2.0" and d["apk_url"].endswith("1.2.0.apk") and d["notes"] == "Yenilikler"
+
+
+def test_basvuru_kaydi_channel_and_fix(client):
+    text = """| Tarih | Şirket | Pozisyon | Yer | ATS | Gönderilen CV | Durum |
+|---|---|---|---|---|---|---|
+| 2026-11-13 | CTG Bilişim | Junior Dev | Ankara | 79 | CV.pdf | Gönderildi (LinkedIn Kolay Başvuru) |
+| 2026-11-16 | M3 USA | AI Eng | ABD | 94 | CV_M3.pdf | Form 5/7 adımda |
+"""
+    recs = apps.parse_basvuru_kaydi(text)
+    assert [r["channel"] for r in recs] == ["linkedin", ""] and recs[0]["notes"] == "ATS: 79"
+    # eski hatalı satır
+    old = [dict(r, channel=str(a)) for r, a in zip(recs, (79, 94))]
+    for o in old:
+        o["notes"] = ""
+    apps.insert_records(old)
+    from scripts.fix_basvuru_kaydi import fix
+    assert len(fix(recs, apply=False)) == 2
+    assert {r["channel"] for r in apps.list_applications()} == {"79", "94"}
+    assert len(fix(recs, apply=True)) == 2
+    assert fix(recs, apply=True) == []
+    assert sorted(r["channel"] for r in apps.list_applications()) == ["", "linkedin"]
+
+
+def test_applications_packet_id_and_grouped(client):
+    from app.apply import packets
+    h = _login(client)
+    packets.init()
+    with auth_conn() as c:
+        c.execute("INSERT INTO packets (id, job_id, status, company, title, created_at) VALUES ('p1','j1','ready','Acme A.Ş.','Backend','2026-01-01')")
+    apps.insert_records([
+        {"company": "Acme", "position": "Backend", "channel": "teknopark", "applied_at": "2026-01-02", "status": "gönderildi", "source_ref": "a:1"},
+        {"company": "ACME Ltd.", "position": "Veri", "channel": "email", "applied_at": "2026-01-05", "status": "mülakat", "source_ref": "a:2"},
+        {"company": "Diğer", "position": "X", "channel": "", "applied_at": "2026-01-03", "status": "applied", "source_ref": "a:3"}])
+    rows = client.get("/api/applications", headers=h).json()
+    assert len(rows) == 3 and {r["company"]: r["packet_id"] for r in rows}["Diğer"] is None
+    assert all(r["packet_id"] == "p1" for r in rows if r["company"].lower().startswith("acme"))
+    g = client.get("/api/applications?grouped=1", headers=h).json()
+    acme = next(x for x in g if x["company"].lower().startswith("acme"))
+    assert acme["count"] == 2 and sorted(acme["channels"]) == ["email", "teknopark"]
+    assert acme["status"] == "mülakat" and acme["first_applied_at"] == "2026-01-02" and acme["last_applied_at"] == "2026-01-05"
+    assert len(g) == 2 and len(acme["items"]) == 2
+
+
+def auth_conn():
+    from app.platform.db import connect
+    return connect()
+
+
+def test_backup_excludes_and_prunes(tmp_path):
+    import tarfile
+    from datetime import datetime
+    from app.platform import backup
+    data = tmp_path / "data"
+    (data / "browser_profile").mkdir(parents=True)
+    (data / "browser_profile" / "cookies").write_text("x")
+    (data / "backups" / "auto").mkdir(parents=True)
+    (data / "keep.txt").write_text("k")
+    (data / "secret.key").write_text("sır")
+    db = tmp_path / "x.db"
+    sqlite3.connect(db).executescript("create table t(a); insert into t values (1);")
+    out = backup.make_backup(tmp_path / "out", str(db), data)
+    names = tarfile.open(out / "data.tar.gz").getnames()
+    assert "data/keep.txt" in names and not any("browser_profile" in n or "secret.key" in n or "backups" in n for n in names)
+    assert sqlite3.connect(out / "techpark_hunter.db").execute("select a from t").fetchone() == (1,)
+    root = tmp_path / "auto"
+    for i in range(10):
+        (root / f"2026-01-{i + 1:02d}").mkdir(parents=True)
+    backup.prune(root, 7)
+    assert len(list(root.iterdir())) == 7 and not (root / "2026-01-01").exists()
+
+
+def test_fcm_invalid_argument_only_deletes_on_token_violation(client, monkeypatch):
+    import httpx
+    from app.platform import secrets as sm
+    sm.get_secret_store().set(push.FCM_SECRET, json.dumps(SA))
+    push.save_device("bad-tok", "android")
+    push.save_device("ok-tok", "android")
+    mode = {"v": "payload"}
+
+    def handler(req):
+        tok = json.loads(req.content)["message"]["token"]
+        if mode["v"] == "payload":
+            return httpx.Response(400, json={"error": {"status": "INVALID_ARGUMENT", "details": [
+                {"fieldViolations": [{"field": "message.data"}]}]}})
+        if tok == "bad-tok":
+            return httpx.Response(400, json={"error": {"status": "INVALID_ARGUMENT", "details": [
+                {"fieldViolations": [{"field": "message.token"}]}]}})
+        return httpx.Response(200, json={})
+
+    monkeypatch.setattr(push, "_http_client", lambda: httpx.Client(transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(push, "_fcm_access_token", lambda info: "AT")
+    push.send_push("a", "b")
+    assert len(push.list_devices()) == 2  # bozuk yük: kimse silinmez
+    mode["v"] = "token"
+    push.send_push("a", "b")
+    assert len(push.list_devices()) == 1

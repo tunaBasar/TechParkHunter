@@ -21,9 +21,20 @@ güncellenir. Tüm uç noktalar `/api` altında, JSON, `Authorization: Bearer
 | DELETE | `/api/secrets/{name}` | siler |
 | GET | `/api/export` | zip indirir (sırsız) |
 | POST | `/api/import` | zip yükler (multipart), özet döner |
-| GET | `/api/applications` | birleşik başvuru geçmişi (içe aktarılanlar dahil) |
+| GET | `/api/applications` | birleşik başvuru geçmişi (içe aktarılanlar dahil). Satırlara `packet_id` (şirket eşleşen paket ya da `null`) eklenir |
+| GET | `/api/applications?grouped=1` | normalize şirket adına göre gruplar: `[{company, positions[], channels[], status (en ileri), first_applied_at, last_applied_at, count, items[]}]` |
 | POST | `/api/push/subscribe` | Web Push aboneliği kaydeder |
 | GET | `/api/push/vapid-key` | açık VAPID anahtarı |
+| POST | `/api/push/devices` | `{token, platform: "android"\|"ios", app_version}` mobil FCM cihaz kaydı (upsert) |
+| DELETE | `/api/push/devices/{token}` | cihazı siler |
+| PUT | `/api/push/fcm` | Firebase hizmet hesabı JSON'u (gövde doğrudan JSON; `type=service_account`, `project_id`, `private_key` zorunlu). SecretStore `fcm_service_account`; geri döndürülmez. 400 geçersizse |
+| DELETE | `/api/push/fcm` | hizmet hesabını siler |
+| GET | `/api/push/status` | `{web_push, fcm_configured, fcm_project_id, devices: [{platform, app_version, created_at, last_seen}]}` (token dönmez) |
+| GET | `/api/notifications?since=&limit=` | bildirim kutusu `[{id, title, body, url, created_at, read_at}]`, yeniden eskiye; `since` ISO zaman (>), `limit` 1-200 (50) |
+| POST | `/api/notifications/read` | `{ids: []}` -> `{updated}` |
+| GET | `/api/app/version` | `{version, apk_url, notes, published_at}`; `APK_DIR/latest.json` yoksa `{version: null}`. Giriş gerekir. APK `/indir/<dosya>` altından iner |
+
+`send_push(title, body, url)` her çağrıda `notifications`'a yazar, Web Push ve FCM'e (hizmet hesabı varsa) ayrı ayrı yollar; biri bozuksa diğeri etkilenmez. FCM'de UNREGISTERED/NOT_FOUND/INVALID_ARGUMENT cevabı veren token silinir. `url` uygulama içi yoldur (`/ilan/{id}`, `/canli/{id}`, `/onay`).
 
 Ayar anahtarları (varsayılanlar): `ai_eval_threshold` (40),
 `outreach_threshold` (70), `daily_invite_limit` (10), `daily_email_limit` (10),
@@ -86,6 +97,7 @@ eklenmiştir. İlan özetinde `ats.signals` (bilgi amaçlı işaretler) vardır;
 | WS | `/api/live/{session_id}?token=...` | sunucu: binary JPEG kareler + metin `{"type":"state","state","reason"}`; istemci: `{"type":"tap","x","y"}` (0-1 oransal), `{"type":"scroll","dy"}`, `{"type":"text","value"}`, `{"type":"key","key":"Enter\|Tab\|Backspace\|Escape"}`. Geçersiz token: kapanış kodu 4401, oturum yok: 4404 |
 
 Paket biçimi: `{id, job_id, status, lang, cv_path, cv_url, cv, cv_info, cover_letter, answers: [{key, question, answer, source: life_doc|profile|user}], removed: [{section, text, reasons}], warnings[], edit_warnings[], company_duplicate[], company, title, apply_url, error, user_edited, created_at, applied_at}`.
+Canlı oturum yanıtları (`GET /api/live/{id}`, `/api/live/sessions`) `kind: "apply"|"login"` ve `site` taşır; "Başvur'a sen bas" uyarısı yalnızca `apply` için gösterilir.
 Oturum durumları: `starting, filling, ready (son adımda durdu), needs_user, waiting_user (giriş), applied, closed, error`.
 Ayar: `live_idle_minutes` (15). Paket CV'leri `data/applications/packets/` altında; başvurulmamışlar `cv_retention_days` sonunda silinir.
 
