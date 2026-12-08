@@ -4,7 +4,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.api.deps import get_job_store, get_settings
 from app.config import Settings
@@ -151,6 +151,80 @@ async def add_manual_job(
     scored = score_posting(ctx, job) if ctx else job
     await store.upsert([scored])
     return {"id": scored.id, "existing": False}
+
+
+@router.get("/phone-sources")
+async def phone_sources(settings: Settings = Depends(get_settings)):
+    """Telefonun kendi tarayıcısında açacağı arama adresleri (şimdilik yalnız Indeed)."""
+    from app.jobs.collectors.indeed import build_url
+    from app.jobs.sources import load_sources
+
+    src = next((x for x in load_sources(settings.DATA_DIR).get("sources", []) if x.get("id") == "indeed"), None)
+    if not src:
+        return []
+    queries = [str(q).strip() for q in (src.get("queries") or []) if str(q).strip()][:10]
+    locs = src.get("locations") or ([src["location"]] if src.get("location") else [])
+    locs = [str(x).strip() for x in locs if str(x).strip()][:5] or [""]
+    urls = [build_url(src, q, loc, 0) for q in queries for loc in locs][:30]
+    return [{"site": "indeed", "urls": urls, "max_per_url": 30}] if urls else []
+
+
+class IngestJob(BaseModel):
+    external_id: str = Field(min_length=1, max_length=128)
+    title: str = Field(min_length=1, max_length=300)
+    company: str = Field(default="", max_length=200)
+    location: str = Field(default="", max_length=200)
+    url: str = Field(min_length=1, max_length=2000)
+    description: str = Field(default="", max_length=20000)
+    posted_at: Optional[str] = Field(default=None, max_length=64)
+
+
+class IngestBody(BaseModel):
+    site: str = Field(max_length=40)
+    jobs: list[IngestJob] = Field(max_length=200)
+
+
+@router.post("/ingest")
+async def ingest_jobs(
+    body: IngestBody,
+    store: JobStore = Depends(get_job_store),
+    settings: Settings = Depends(get_settings),
+):
+    """Telefonun topladığı ilanları kullanıcının DB'sine yazar (kaynak `<site>_phone`)."""
+    from urllib.parse import urlsplit
+
+    from app.jobs.models import JobPosting
+    from app.live.sites import SITE_BY_NAME
+
+    info = SITE_BY_NAME.get(body.site)
+    if info is None or not info.get("phone_collect"):
+        raise HTTPException(400, "Bu site için telefondan ilan toplama desteklenmiyor.")
+    domains = info.get("domains") or []
+    source = f"{body.site}_phone"
+    ctx = _ctx_optional(settings)
+    seen: set[str] = set()
+    postings, skipped = [], 0
+    for j in body.jobs:
+        p = urlsplit(j.url.strip())
+        host = (p.hostname or "").lower()
+        ok = p.scheme == "https" and any(host == d or host.endswith("." + d) for d in domains)
+        eid = j.external_id.strip()
+        if not ok or not eid or not j.title.strip() or eid in seen:
+            skipped += 1
+            continue
+        seen.add(eid)
+        job = JobPosting(source=source, external_id=eid, url=j.url.strip(), title=j.title.strip(),
+                         company=j.company.strip(), location=j.location.strip(),
+                         description=j.description, posted_at=j.posted_at)
+        postings.append(score_posting(ctx, job) if ctx else job)
+    created = 0
+    for job in postings:
+        if await store.get(job.id) is None:
+            created += 1
+    if postings:
+        await store.upsert(postings)
+    return {"received": len(body.jobs), "created": created, "updated": len(postings) - created,
+            "skipped": skipped}
 
 
 @router.get("/{job_id}")

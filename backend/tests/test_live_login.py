@@ -89,9 +89,10 @@ def test_sites_shape_and_auth(client):
     r = client.get("/api/live/sites", headers=client.h)
     assert r.status_code == 200
     data = r.json()
-    assert {s["site"] for s in data} == {"linkedin", "indeed", "kariyernet", "youthall"}
+    assert {s["site"] for s in data} == {"linkedin", "indeed", "kariyernet", "youthall", "secretcv"}
     for s in data:
-        assert set(s) == {"site", "label", "login_url", "cookie_urls", "remote_login", "note"}
+        assert set(s) == {"site", "label", "login_url", "cookie_urls", "remote_login", "note",
+                         "server_reachable", "phone_collect", "check"}
         assert s["login_url"].startswith("https://") and s["cookie_urls"]
     by = {s["site"]: s for s in data}
     assert by["indeed"]["remote_login"] is False and "telefondan yap" in by["indeed"]["note"]
@@ -149,7 +150,7 @@ def test_logged_in_null_when_unchecked(client, monkeypatch):
     import app.automation.browser as b
 
     monkeypatch.setattr(b, "browser_session", _fake_session(FakeCtx()))
-    r = client.post("/api/live/cookies", json={"site": "youthall", "cookies": [_ck("https://www.youthall.com")]}, headers=client.h)
+    r = client.post("/api/live/cookies", json={"site": "kariyernet", "cookies": [_ck("https://www.kariyer.net")]}, headers=client.h)
     assert r.json()["logged_in"] is None
 
 
@@ -223,9 +224,9 @@ def test_cookies_reason_values(client, monkeypatch):
     assert post(FakeCtx(status=403))["reason"] == "blocked"
     assert post(FakeCtx(title="Bir dakika lütfen…"))["reason"] == "blocked"
     assert post(FakeCtx(title="Security Check"))["reason"] == "blocked"
-    r = post(FakeCtx(), "youthall", "https://www.youthall.com")
+    r = post(FakeCtx(), "kariyernet", "https://www.kariyer.net")
     assert r["reason"] == "no_check" and r["logged_in"] is None
-    r = post(FakeCtx("https://www.kariyer.net/aday/giris"), "kariyernet", "https://www.kariyer.net")
+    r = post(FakeCtx("https://www.youthall.com/login"), "youthall", "https://www.youthall.com")
     assert r["reason"] == "not_logged_in"
 
 

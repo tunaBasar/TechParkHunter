@@ -162,7 +162,7 @@ async def live_sessions():
 
 
 class LoginBody(BaseModel):
-    site: Literal["linkedin", "indeed", "kariyernet", "youthall"]
+    site: Literal["linkedin", "indeed", "kariyernet", "youthall", "secretcv"]
 
 
 @live_router.post("/login")
@@ -188,6 +188,50 @@ async def live_sites():
     from app.live.sites import public_sites
 
     return public_sites()
+
+
+@live_router.get("/sites/status")
+async def live_sites_status():
+    """Tarayıcı açmaz: çerez var mı + son kontrol sonucu (kullanıcı DB'sinden)."""
+    from app.live.cookies import cookies_marked, load_last_checks
+    from app.live.sites import SITES
+
+    checks, marked = load_last_checks(), cookies_marked()
+    out = []
+    for s in SITES:
+        last = checks.get(s["site"])
+        out.append({"site": s["site"], "cookies_present": s["site"] in marked or bool(isinstance(last, dict) and last.get("logged_in")),
+                    "last_check": last if isinstance(last, dict) else None})
+    return out
+
+
+@live_router.post("/sites/{site}/check")
+async def live_site_check(site: str):
+    from app.automation.browser import BrowserBusy, browser_session
+    from app.live import cookies as ck
+    from app.live import sessions as live_sessions_mod
+    from app.live.sites import SITE_BY_NAME
+
+    info = SITE_BY_NAME.get(site)
+    if info is None:
+        raise HTTPException(404, "Bilinmeyen site.")
+    if info["check"] == "phone" or not info["server_reachable"]:
+        raise HTTPException(409, f"{info['label']} sunucudan kontrol edilemez, giriş durumu telefonda kontrol edilir.")
+    if info["check"] == "none" or not info.get("check_url"):
+        logged_in, reason = None, "no_check"
+        ck.save_last_check(site, logged_in, reason)
+        return {"site": site, "logged_in": logged_in, "reason": reason}
+    try:
+        await live_sessions_mod.manager.free_for_login()
+        async with browser_session(headless=live_sessions_mod.HEADLESS, lock_timeout=5) as ctx:
+            logged_in, reason = await ck.check_login(ctx, site)
+    except live_sessions_mod.ApplySessionOpen as exc:
+        raise HTTPException(409, str(exc))
+    except BrowserBusy:
+        raise HTTPException(409, "Tarayıcı şu an meşgul, birazdan tekrar dene")
+    except Exception as exc:
+        raise HTTPException(502, f"Kontrol yapılamadı: {type(exc).__name__}")
+    return {"site": site, "logged_in": logged_in, "reason": reason}
 
 
 class CookieItem(BaseModel):
@@ -226,7 +270,7 @@ async def live_cookies(body: CookiesBody):
     except Exception as exc:
         raise HTTPException(502, f"Çerezler eklenemedi: {type(exc).__name__}")
     return {"ok": True, "site": body.site, "added": res["added"], "logged_in": res["logged_in"],
-            "reason": res.get("reason", "unknown"), "rejected": rejected}
+            "reason": res.get("reason", "error"), "rejected": rejected}
 
 
 @live_router.get("/{session_id}")
