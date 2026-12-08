@@ -4,7 +4,7 @@ Belgesi ve ilan değerlendirmesi. Hiçbir yanıt sır değeri içermez."""
 from __future__ import annotations
 
 import logging
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
@@ -97,13 +97,35 @@ async def delete_provider(provider_id: str):
 
 @providers_router.get("/routing")
 async def get_routing():
-    return get_registry().routing()
+    return get_registry().routing_view()
 
 
 @providers_router.put("/routing")
-async def put_routing(body: dict[str, Optional[str]]):
+async def put_routing(body: dict[str, Any]):
+    """Gövde: {görev: provider_id|null} ve isteğe bağlı "models": {görev: model|null}.
+    GET yanıtı olduğu gibi geri gönderilebilir."""
+    body = dict(body)
+    models = body.pop("models", None)
+    if models is not None and not isinstance(models, dict):
+        raise HTTPException(400, "models bir nesne olmalı")
     try:
-        return get_registry().set_routing(body)
+        get_registry().set_routing(body, models)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    return get_registry().routing_view()
+
+
+class PresetBody(BaseModel):
+    provider_id: str
+    tasks: Optional[list[str]] = None
+
+
+@providers_router.post("/routing/preset")
+async def apply_routing_preset(body: PresetBody):
+    try:
+        return get_registry().apply_preset(body.provider_id, body.tasks)
+    except LookupError:
+        raise HTTPException(404, "Sağlayıcı bulunamadı") from None
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
 

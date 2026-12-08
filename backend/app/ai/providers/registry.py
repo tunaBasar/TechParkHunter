@@ -13,6 +13,7 @@ from typing import Callable
 from app.ai.providers.api import AnthropicAPIProvider, GeminiAPIProvider, OpenAIAPIProvider
 from app.ai.providers.base import (TASKS, Provider, ProviderError, ProviderNotConfigured,
                                    redact)
+from app.ai.providers.presets import preset_model
 from app.ai.providers.cli import ClaudeCLIProvider, CodexCLIProvider, GeminiCLIProvider
 from app.platform.db import connect
 
@@ -34,7 +35,7 @@ CREATE_SQL = [
         model TEXT, status TEXT NOT NULL DEFAULT 'untested', last_error TEXT,
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS ai_routing (
-        task TEXT PRIMARY KEY, provider_id TEXT NOT NULL)""",
+        task TEXT PRIMARY KEY, provider_id TEXT NOT NULL, model TEXT)""",
 ]
 
 
@@ -42,6 +43,10 @@ def init(db_path: str | None = None) -> None:
     with connect(db_path) as c:
         for sql in CREATE_SQL:
             c.execute(sql)
+        # Eski şemalı DB'ler için idempotent göç: görev bazlı model sütunu.
+        cols = {r[1] for r in c.execute("PRAGMA table_info(ai_routing)").fetchall()}
+        if "model" not in cols:
+            c.execute("ALTER TABLE ai_routing ADD COLUMN model TEXT")
 
 
 def secret_name(provider_id: str) -> str:
@@ -129,27 +134,87 @@ class ProviderRegistry:
         current = {r["task"]: r["provider_id"] for r in rows}
         return {t: current.get(t) for t in TASKS}
 
-    def set_routing(self, mapping: dict[str, str | None]) -> dict[str, str | None]:
-        unknown = set(mapping) - set(TASKS)
+    def routing_models(self) -> dict[str, str | None]:
+        with connect(self.db_path) as c:
+            rows = c.execute("SELECT task, model FROM ai_routing").fetchall()
+        current = {r["task"]: r["model"] for r in rows}
+        return {t: current.get(t) for t in TASKS}
+
+    def routing_view(self) -> dict:
+        """GET /routing gövdesi: {görev: provider_id|null, ..., "models": {görev: model|null}}."""
+        return {**self.routing(), "models": self.routing_models()}
+
+    @staticmethod
+    def _clean_model(value) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("Model metin olmalı")
+        value = value.strip()
+        if len(value) > 100 or any(ch.isspace() for ch in value):
+            raise ValueError("Geçersiz model adı")
+        return value or None
+
+    def set_routing(self, mapping: dict[str, str | None],
+                    models: dict[str, str | None] | None = None) -> dict[str, str | None]:
+        """Görev -> sağlayıcı atar. `models` verilmeyen görevlerde sağlayıcı değiştiyse model
+        sıfırlanır (eski sağlayıcının modeli yeni sağlayıcıya sızmaz); sağlayıcı aynıysa korunur."""
+        models = models or {}
+        unknown = (set(mapping) | set(models)) - set(TASKS)
         if unknown:
             raise ValueError(f"Bilinmeyen görev: {', '.join(sorted(unknown))}")
         for task, pid in mapping.items():
+            if pid is not None and not isinstance(pid, str):
+                raise ValueError("Sağlayıcı kimliği metin ya da null olmalı")
             if pid and not self.get(pid):
                 raise ValueError(f"Sağlayıcı bulunamadı: {pid}")
+        cleaned = {t: self._clean_model(m) for t, m in models.items()}
+        current = self.routing()
+        for task, m in cleaned.items():
+            final = mapping[task] if task in mapping else current.get(task)
+            if m and not final:
+                raise ValueError(f"'{task}' görevine sağlayıcı atanmadan model verilemez")
         with connect(self.db_path) as c:
-            for task, pid in mapping.items():
-                if pid:
-                    c.execute("INSERT INTO ai_routing (task, provider_id) VALUES (?,?) ON CONFLICT"
-                              "(task) DO UPDATE SET provider_id=excluded.provider_id", (task, pid))
+            for task in set(mapping) | set(cleaned):
+                if task in mapping:
+                    pid = mapping[task]
+                    if not pid:
+                        c.execute("DELETE FROM ai_routing WHERE task=?", (task,))
+                        continue
+                    if task in cleaned:
+                        model = cleaned[task]
+                    else:
+                        model = None
+                        if current.get(task) == pid:
+                            r = c.execute("SELECT model FROM ai_routing WHERE task=?",
+                                          (task,)).fetchone()
+                            model = r["model"] if r else None
+                    c.execute("INSERT INTO ai_routing (task, provider_id, model) VALUES (?,?,?) "
+                              "ON CONFLICT(task) DO UPDATE SET provider_id=excluded.provider_id, "
+                              "model=excluded.model", (task, pid, model))
                 else:
-                    c.execute("DELETE FROM ai_routing WHERE task=?", (task,))
+                    c.execute("UPDATE ai_routing SET model=? WHERE task=?", (cleaned[task], task))
         return self.routing()
 
+    def apply_preset(self, provider_id: str, tasks: list[str] | None = None) -> dict:
+        rec = self.get(provider_id)
+        if not rec:
+            raise LookupError("Sağlayıcı bulunamadı")
+        tasks = list(tasks) if tasks else list(TASKS)
+        unknown = set(tasks) - set(TASKS)
+        if unknown:
+            raise ValueError(f"Bilinmeyen görev: {', '.join(sorted(unknown))}")
+        self.set_routing({t: provider_id for t in tasks},
+                         {t: preset_model(rec["type"], rec["mode"], t) for t in tasks})
+        return self.routing_view()
+
     # --- bağdaştırıcı ---
-    def build(self, provider_id: str) -> Provider:
+    def build(self, provider_id: str, model: str | None = None) -> Provider:
         rec = self.get(provider_id)
         if not rec:
             raise ProviderNotConfigured("Atanan sağlayıcı bulunamadı")
+        if model:
+            rec = {**rec, "model": model}
         return build_provider(rec, self.secrets.get(secret_name(provider_id)))
 
     def for_task(self, task: str) -> tuple[dict, Provider]:
@@ -160,7 +225,11 @@ class ProviderRegistry:
             raise ProviderNotConfigured(
                 f"'{task}' görevi için yapay zeka sağlayıcısı atanmamış. "
                 "Ayarlar > Sağlayıcılar bölümünden bir sağlayıcı ekleyip atayın.")
-        return self.get(pid), self.build(pid)
+        model = self.routing_models().get(task)
+        rec = self.get(pid)
+        if model:
+            rec = {**rec, "model": model}
+        return rec, self.build(pid, model)
 
     async def test(self, provider_id: str) -> dict:
         provider = self.build(provider_id)

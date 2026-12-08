@@ -32,7 +32,7 @@ class AnthropicAPIProvider(Provider):
 
 class OpenAIAPIProvider(Provider):
     type, mode = "openai", "api_key"
-    default_model = "gpt-5-mini"
+    default_model = "gpt-6.2-sol"
 
     async def _generate_text(self, system, prompt, schema, max_tokens):
         import openai
@@ -53,7 +53,7 @@ class OpenAIAPIProvider(Provider):
 
 class GeminiAPIProvider(Provider):
     type, mode = "gemini", "api_key"
-    default_model = "gemini-2.5-flash"
+    default_model = "gemini-4-hydrogen"
 
     async def _generate_text(self, system, prompt, schema, max_tokens):
         from google import genai

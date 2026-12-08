@@ -56,10 +56,42 @@ Ayar anahtarları (varsayılanlar): `ai_eval_threshold` (40),
 | POST | `/api/ai/providers` | `{"type": "anthropic"\|"openai"\|"gemini", "mode": "api_key"\|"cli", "label", "secret": "..."}` |
 | POST | `/api/ai/providers/{id}/test` | bağlantı denemesi |
 | DELETE | `/api/ai/providers/{id}` | siler |
-| GET/PUT | `/api/ai/routing` | `{"evaluate": id, "cv": id, "cover_letter": id, "answers": id, "outreach": id, "alerts": id, "enrich": id}` |
+| GET/PUT | `/api/ai/routing` | GET: `{"evaluate": id\|null, "cv": ..., "cover_letter": ..., "answers": ..., "outreach": ..., "alerts": ..., "enrich": ..., "validate": ..., "models": {"evaluate": model\|null, ... aynı 8 görev}}`. PUT gövdesi `{görev: id\|null}` (eski biçim) ve isteğe bağlı `"models": {görev: model\|null}`; GET yanıtı olduğu gibi PUT'a verilebilir. Yanıt GET ile aynı biçimdedir. Bkz. "Görev bazlı model" |
+| POST | `/api/ai/routing/preset` | `{"provider_id": id, "tasks": [...]?}` önerilen model dağılımını uygular, GET biçiminde döner. Bilinmeyen sağlayıcı 404, bilinmeyen görev 400 |
 | POST | `/api/jobs/{id}/evaluate` | yapay zeka değerlendirmesi (puan, gerekçe, riskler, karar) |
 | POST | `/api/jobs/evaluate` | toplu değerlendirme `{force, limit}`: `ai_eval_threshold` üstündeki ilanlar |
 | GET | `/api/knowledge/enrich` | zenginleştirme işinin durumu |
+
+### Görev bazlı model
+
+`ai_routing` tablosunda görev başına boş geçilebilir `model` vardır. Görevde model varsa
+sağlayıcı o modelle kurulur, yoksa sağlayıcının kendi `model` alanı, o da yoksa bağdaştırıcı
+varsayılanı kullanılır. Eski GET/PUT biçimi bozulmadı: görev anahtarları aynen durur, model bilgisi
+ek `models` anahtarındadır (istemciler görev listesini sabit `TASKS` ile gezmeli, `models`'i görev sanmamalı).
+PUT'ta bir görevin sağlayıcısı değişir ve `models` verilmezse o görevin modeli sıfırlanır; sağlayıcı
+aynıysa korunur. Model boşluksuz en çok 100 karakter; sağlayıcısız göreve model verilemez (400).
+
+Örnek `POST /api/ai/routing/preset` `{"provider_id": "a1b2c3d4e5f6", "tasks": ["cv", "alerts"]}` (anthropic + cli):
+
+```json
+{"evaluate": null, "cv": "a1b2c3d4e5f6", "cover_letter": null, "answers": null,
+ "outreach": null, "alerts": "a1b2c3d4e5f6", "enrich": null, "validate": null,
+ "models": {"evaluate": null, "cv": "opus", "cover_letter": null, "answers": null,
+            "outreach": null, "alerts": "claude-haiku-5-5", "enrich": null, "validate": null}}
+```
+
+Katmanlar (kod: `backend/app/ai/providers/presets.py`): kalite = cv, cover_letter; orta = evaluate,
+answers, outreach, validate, enrich; hacim = alerts.
+
+| type + mode | kalite | orta | hacim |
+|---|---|---|---|
+| anthropic + api_key | claude-opus-5-5 | claude-sonnet-5-5 | claude-haiku-5-5 |
+| anthropic + cli | opus | sonnet | claude-haiku-5-5 (`claude --help` takma ad olarak yalnızca opus/sonnet sayar) |
+| openai + api_key / cli | gpt-6.2-astra | gpt-6.2-sol | gpt-6-luna |
+| gemini + api_key / cli | gemini-4-hydrogen (ücretsiz anahtarda carbon çalışmaz; ücretli hesapta elle `gemini-4-carbon`) | gemini-4-hydrogen | gemini-3.5-flash-lite |
+
+Kaynaklar: platform.claude.com/docs/en/models/overview, developers.openai.com/api/docs/models,
+aistudio.google.com/docs/latest-model. API varsayılanları: openai `gpt-6.2-sol`, gemini `gemini-4-hydrogen`.
 
 `ai_eval` biçimi: `{score, decision: apply|maybe|skip, reasons[], reason, risks[], evaluated_at}`.
 Sağlayıcı atanmamışsa 409, sağlayıcı hatasında 502. Routing anahtarlarına `validate`
