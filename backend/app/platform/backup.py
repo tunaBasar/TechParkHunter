@@ -18,6 +18,8 @@ from app.platform.db import default_data_dir, default_db_path
 log = logging.getLogger(__name__)
 EXCLUDE_DIRS = {"browser_profile", "backups"}
 EXCLUDE_FILES = {"secret.key", "setup_code", "setup_code.txt"}
+# Canlı SQLite dosyaları tar'a ham kopyalanmaz; çevrimiçi yedekle ayrıca alınır.
+DB_SUFFIXES = (".db", ".db-wal", ".db-shm", ".db-journal")
 KEEP_AUTO = 7
 
 
@@ -42,6 +44,8 @@ def make_backup(dest_dir: Path, db_path: str | None = None, data_dir: Path | Non
     def flt(ti: tarfile.TarInfo):
         parts = Path(ti.name).parts
         if any(p in EXCLUDE_DIRS for p in parts[1:2]) or Path(ti.name).name in EXCLUDE_FILES:
+            return None
+        if ti.isfile() and Path(ti.name).name == "tph.db" or Path(ti.name).name.startswith("tph.db-"):
             return None
         return ti
 
@@ -71,15 +75,66 @@ def auto_backup(now: datetime | None = None) -> Path:
 
 
 async def backup_job() -> None:
+    """Kullanıcı başına gece yedeği (zamanlayıcı her kullanıcının bağlamında çağırır)."""
     import asyncio
 
     out = await asyncio.to_thread(auto_backup)
     log.info("Otomatik yedek alındı: %s", out.name)
 
 
+def make_full_backup(dest_dir: Path) -> Path:
+    """Sunucunun tamamı (koordinatör/pull_backup.sh): kök veri dizini tar.gz; içindeki
+    bütün SQLite dosyaları (shared.db, users/*/tph.db) çevrimiçi yedekle alınır.
+    browser_profile, backups, secret.key ve setup_code dışarıda kalır."""
+    import tempfile
+
+    from app.platform.tenancy import root_data_dir
+
+    root = root_data_dir()
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+    def flt(ti: tarfile.TarInfo):
+        parts = Path(ti.name).parts
+        name = parts[-1]
+        if any(p in EXCLUDE_DIRS for p in parts) or name in EXCLUDE_FILES:
+            return None
+        if name.endswith(DB_SUFFIXES):
+            return None
+        return ti
+
+    with tempfile.TemporaryDirectory() as tmp, tarfile.open(dest_dir / "data.tar.gz", "w:gz") as tf:
+        if root.exists():
+            tf.add(root, arcname="data", filter=flt)
+            for db in sorted(root.rglob("*.db")):
+                rel = db.relative_to(root)
+                if any(p in EXCLUDE_DIRS for p in rel.parts):
+                    continue
+                snap = Path(tmp) / rel
+                sqlite_backup(str(db), snap)
+                tf.add(snap, arcname=str(Path("data") / rel))
+    return dest_dir
+
+
 if __name__ == "__main__":  # deploy/pull_backup.sh sunucuda bunu çalıştırır
     import sys
 
     target = Path(sys.argv[1])
-    make_backup(target)
+    make_full_backup(target)
     print(target)
+
+
+async def shared_backup_job() -> None:
+    """Ortak shared.db'nin gece yedeği (kök/backups/auto, son KEEP_AUTO)."""
+    import asyncio
+
+    from app.platform.tenancy import root_data_dir, shared_db_path
+
+    def run() -> Path:
+        root = root_data_dir() / "backups" / "auto"
+        out = root / datetime.now().strftime("%Y-%m-%d_%H%M%S")
+        sqlite_backup(shared_db_path(), out / "shared.db")
+        prune(root, KEEP_AUTO)
+        return out
+
+    out = await asyncio.to_thread(run)
+    log.info("Ortak veritabanı yedeklendi: %s", out.name)

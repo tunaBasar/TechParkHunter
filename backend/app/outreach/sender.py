@@ -324,17 +324,24 @@ async def send_invite_item(item_id: int, *, driver_factory=None) -> dict:
 
 # ---- sıra ----
 
-_lock: asyncio.Lock | None = None
-_lock_loop = None
-_task: asyncio.Task | None = None
+# Kullanıcı başına kilit ve arka plan görevi (bir kullanıcının kuyruğu diğerini bekletmez).
+_locks: dict = {}
+_tasks: dict = {}
+
+
+def _uid():
+    from app.platform.tenancy import current_user_id
+
+    return current_user_id()
 
 
 def _get_lock() -> asyncio.Lock:
-    global _lock, _lock_loop
     loop = asyncio.get_running_loop()
-    if _lock is None or _lock_loop is not loop:
-        _lock, _lock_loop = asyncio.Lock(), loop
-    return _lock
+    cur = _locks.get(_uid())
+    if cur is None or cur[1] is not loop:
+        cur = (asyncio.Lock(), loop)
+        _locks[_uid()] = cur
+    return cur[0]
 
 
 def next_item() -> dict | None:
@@ -386,9 +393,15 @@ async def run_queue(*, sleep=asyncio.sleep, gap=None, email_service=None, driver
 
 def kick() -> None:
     """Arka plan gönderimini başlatır (onaydan sonra)."""
-    global _task
-    if _task is None or _task.done():
-        _task = asyncio.create_task(run_queue())
+    t = _tasks.get(_uid())
+    if t is None or t.done():
+        _tasks[_uid()] = asyncio.create_task(run_queue())
+
+
+def _running() -> bool:
+    t = _tasks.get(_uid())
+    lk = _locks.get(_uid())
+    return (t is not None and not t.done()) or (lk is not None and lk[0].locked())
 
 
 def progress() -> dict:
@@ -400,7 +413,7 @@ def progress() -> dict:
     lim = {t: {"limit": daily_limit(t), "sent": store.count_sent_today(t), "remaining": remaining_today(t)}
            for t in DAILY_KEY}
     return {"sent": sent, "total": sent + len(q) + sum(1 for i in batch if i["status"] == "failed"),
-            "queued": len(q), "running": (_task is not None and not _task.done()) or (_lock is not None and _lock.locked()),
+            "queued": len(q), "running": _running(),
             "limits": lim, "linkedin_pause": linkedin_pause(),
             "note_quota_exhausted": bool(store.get_state("linkedin_note_quota")),
             "login_wall": bool(store.get_state("linkedin_login_wall"))}

@@ -10,10 +10,19 @@ güncellenir. Tüm uç noktalar `/api` altında, JSON, `Authorization: Bearer
 
 | Yöntem | Yol | Açıklama |
 |---|---|---|
-| GET | `/api/auth/status` | `{"initialized": bool, "setup_code_required": bool}` |
-| POST | `/api/auth/setup` | `{"password", "setup_code"}` yalnızca ilk kez (kod: `TPH_SETUP_CODE` ya da sunucuda `data/setup_code.txt`); `{"token"}` döner |
-| POST | `/api/auth/login` | `{"password"}` → `{"token", "expires_at"}`; hız sınırlı |
+| GET | `/api/auth/status` | `{"initialized": bool, "setup_code_required": bool, "registration": "invite"}` |
+| POST | `/api/auth/setup` | `{setup_code, email, name, password}` yalnızca ilk kez (kod: `TPH_SETUP_CODE` ya da sunucuda `data/setup_code.txt`); ilk yöneticiyi kurar, `{token, expires_at, user}`. 409 kuruluysa, 403 kod hatalı |
+| POST | `/api/auth/login` | `{email, password}` → `{token, expires_at, user}`; hız sınırlı (5 hatalı deneme / 5 dk / IP → 429). Geçiş dönemi (1.0.x): `email` verilmezse yalnızca ilk yönetici şifreyle girer. 401 hatalı |
+| POST | `/api/auth/register` | `{invite_code, email, name, password}` → `{token, expires_at, user}`. Davet tek kullanımlık, 7 gün geçerli (403 geçersiz/kullanılmış/süresi dolmuş); e-posta küçük harfe çevrilir, benzersiz (409); şifre en az 8 (400) |
+| GET | `/api/auth/me` | `{id, email, name, is_admin, created_at}` (giriş gerekir) |
 | POST | `/api/auth/logout` | token'ı iptal eder |
+| POST | `/api/auth/password` | `{current_password, new_password}` → `{ok}`; diğer cihazlardaki oturumlar kapanır, bu oturum kalır. Yanlış mevcut şifre **403** `"Şifre hatalı."` |
+| POST | `/api/admin/invites` | yönetici: `{note?}` → `{code, note, created_at, expires_at, used_by: null}` |
+| GET | `/api/admin/invites` | yönetici: davet listesi (yeniden eskiye), `used_by` kullanıcı id ya da `null` |
+| DELETE | `/api/admin/invites/{code}` | yönetici: daveti siler (404 yoksa) |
+| GET | `/api/admin/users` | yönetici: `[{id, email, name, is_admin, created_at, last_seen}]` |
+| DELETE | `/api/admin/users/{id}` | yönetici: kullanıcıyı ve bütün verisini (dizini) siler; kendini silemez (400), 404 yoksa |
+| DELETE | `/api/account` | `{password}`: isteyen kullanıcının hesabı ve veri dizini silinir. Yanlış şifre **403** `"Şifre hatalı."`; yönetici kendini silemez (400) |
 | GET | `/api/settings` | sırsız ayarlar (aşağıdaki anahtarlar) |
 | PUT | `/api/settings` | kısmi güncelleme |
 | GET | `/api/secrets` | `[{"name", "set": bool, "updated_at"}]`; değer ASLA dönmez |
@@ -40,6 +49,30 @@ Ayar anahtarları (varsayılanlar): `ai_eval_threshold` (40),
 `outreach_threshold` (70), `daily_invite_limit` (10), `daily_email_limit` (10),
 `cv_retention_days` (30), `collect_times` (["08:30", "13:30", "19:30"]),
 `phone_cv_cache` (10, istemcide uygulanır).
+
+### Çok kullanıcı (Faz A)
+
+- `user` nesnesi her yerde `GET /api/auth/me` biçimindedir. Yönetici olmayanın `/api/admin/*`
+  çağrısı **403**.
+- **401 yalnızca eksik/geçersiz/süresi dolmuş belirteç içindir** (istemci 401'de oturumu kapatır).
+  Oturum açıkken şifre doğrulayan uçlarda (`DELETE /api/account`, `POST /api/auth/password`)
+  yanlış şifre **403** `{"detail": "Şifre hatalı."}` döner.
+- Diğer bütün uçların istek/yanıt biçimi değişmedi; her istek yalnızca belirtecin sahibinin
+  verisini görür (kullanıcı başına ayrı SQLite + veri dizini). Dışa/içe aktarma yalnızca
+  isteği yapan kullanıcıyı kapsar. Kişiye özel varsayılan yok: yeni hesapta Arama Profili,
+  Hayat Belgesi ve başvuran bilgileri boştur; ana firma listesi ve ortak ilanlar gelir.
+- Sırlar (`/api/secrets`, yapay zeka anahtarları, Gmail uygulama şifresi) kullanıcı başınadır.
+  Sunucu düzeyi FCM hizmet hesabı ortaktır: `PUT/DELETE /api/push/fcm` yönetici olmayana **403**.
+  Push cihazları ve bildirimler kullanıcı başına; aynı cihaz belirteci başka hesapta
+  kaydedilirse eski hesaptan düşer.
+- Canlı görünüm: oturumlar sahibine bağlıdır; başkasının oturumu HTTP'de 404, WebSocket
+  `?token=` ile 4404 (geçersiz belirteç 4401). Tek tarayıcı kilidi globaldir: başka kullanıcının
+  açık canlı oturumu varken yeni oturum 409.
+- MCP: onay sayfası e-posta + şifre ister; MCP belirteci onaylayan kullanıcıya bağlıdır ve
+  araçlar o kullanıcının verisinde çalışır. `/api/mcp/clients` yalnız kendi bağlı istemcilerini
+  listeler/iptal eder (başkasınınki 404).
+- `/api/ai/email-preview/{id}` ve `/api/ai/send-email` (eski v2 şirket maili şablonu ilk hesabın
+  kişisel metnidir) diğer kullanıcılara **409**.
 
 ## Yapay zeka, profil, Hayat Belgesi (`core-ai`)
 

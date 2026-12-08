@@ -135,9 +135,11 @@ async def fill_packet(packet_id: str, body: Optional[FillBody] = None):
     url = prepare_url(p.get("apply_url") or "")
     if not url:
         raise HTTPException(422, "İlanın başvuru adresi yok.")
+    from app.live.sessions import ApplySessionOpen
+
     try:
         s = await manager.open("fill", url, packet=p, site=site_of(url))
-    except BrowserBusy as exc:
+    except (BrowserBusy, ApplySessionOpen) as exc:
         raise HTTPException(409, str(exc))
     except Exception as exc:
         raise HTTPException(502, f"Tarayıcı açılamadı: {type(exc).__name__}")
@@ -246,13 +248,21 @@ async def live_close(session_id: str):
     return {"ok": True}
 
 
-def _ws_authorized(token: str | None) -> bool:
+def _ws_user_ctx(token: str | None):
+    """WS `?token=` belirtecini kullanıcı bağlamına çözer; geçersizse None."""
     from app.config import settings
-    from app.platform.auth import verify_token
+    from app.platform import auth
 
+    user = auth.user_for_token(token)
+    if user is not None:
+        return auth.context_for_user(user["id"])
     if not settings.AUTH_REQUIRED:
-        return True
-    return verify_token(token)
+        return auth._fallback_ctx()
+    return None
+
+
+def _ws_authorized(token: str | None) -> bool:
+    return _ws_user_ctx(token) is not None
 
 
 @live_router.websocket("/{session_id}")
@@ -261,9 +271,13 @@ async def live_ws(ws: WebSocket, session_id: str):
 
     # Önce accept: accept'siz close handshake'i 403 yapar, istemci gerçek kodu (4401/4404) göremez.
     await ws.accept()
-    if not _ws_authorized(ws.query_params.get("token")):
+    from app.platform import tenancy
+
+    ctx = _ws_user_ctx(ws.query_params.get("token"))
+    if ctx is None:
         await ws.close(code=4401)
         return
+    tenancy.set_current(ctx)  # bu WS görevinin bağlamı: oturum sahibi denetimi
     s = manager.get(session_id)
     if not s or s._closed.is_set():
         await ws.close(code=4404)

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from app.platform.db import connect, default_data_dir
+from app.platform.db import connect
 
 CREATE_SQL = """
 CREATE TABLE IF NOT EXISTS secrets (
@@ -40,7 +40,13 @@ def load_master_key(key_path: str | Path | None = None) -> bytes:
     env = os.environ.get("TPH_MASTER_KEY", "").strip()
     if env:
         return _normalize_key(env)
-    path = Path(key_path) if key_path else default_data_dir() / "secret.key"
+    if key_path:
+        path = Path(key_path)
+    else:
+        # Sunucu düzeyi anahtar: kökte durur, bütün kullanıcıların sırlarını şifreler.
+        from app.platform.tenancy import root_data_dir
+
+        path = root_data_dir() / "secret.key"
     if path.exists():
         return path.read_bytes().strip()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -62,14 +68,23 @@ class SecretStore:
         else:
             self._key = load_master_key(key_path)
         self._fernet = Fernet(self._key)
-        self._init()
+        self._ready: set[str] = set()
+        if db_path:
+            self._conn()
 
-    def _init(self) -> None:
-        with connect(self._db_path) as c:
-            c.execute(CREATE_SQL)
+    def _conn(self):
+        """Bağlamdaki kullanıcının DB'si (db_path verilmediyse); tablo yol başına bir kez kurulur."""
+        from app.platform.db import default_db_path
+
+        path = self._db_path or default_db_path()
+        if path not in self._ready:
+            with connect(path) as c:
+                c.execute(CREATE_SQL)
+            self._ready.add(path)
+        return connect(path)
 
     def get(self, name: str) -> str | None:
-        with connect(self._db_path) as c:
+        with self._conn() as c:
             row = c.execute("SELECT value_enc FROM secrets WHERE name=?", (name,)).fetchone()
         if not row:
             return None
@@ -81,7 +96,7 @@ class SecretStore:
     def set(self, name: str, value: str) -> None:
         enc = self._fernet.encrypt(value.encode())
         now = datetime.now(timezone.utc).isoformat()
-        with connect(self._db_path) as c:
+        with self._conn() as c:
             c.execute(
                 "INSERT INTO secrets (name, value_enc, updated_at) VALUES (?,?,?) "
                 "ON CONFLICT(name) DO UPDATE SET value_enc=excluded.value_enc, "
@@ -90,16 +105,16 @@ class SecretStore:
             )
 
     def delete(self, name: str) -> None:
-        with connect(self._db_path) as c:
+        with self._conn() as c:
             c.execute("DELETE FROM secrets WHERE name=?", (name,))
 
     def names(self) -> list[str]:
-        with connect(self._db_path) as c:
+        with self._conn() as c:
             return [r["name"] for r in c.execute("SELECT name FROM secrets ORDER BY name")]
 
     def describe(self) -> list[dict]:
         """Değersiz özet: [{name, set, updated_at}]."""
-        with connect(self._db_path) as c:
+        with self._conn() as c:
             rows = c.execute("SELECT name, updated_at FROM secrets ORDER BY name").fetchall()
         return [{"name": r["name"], "set": True, "updated_at": r["updated_at"]} for r in rows]
 
@@ -114,6 +129,22 @@ def get_secret_store() -> SecretStore:
     return _store
 
 
+def get_shared_secret_store() -> SecretStore:
+    """Sunucu düzeyi sırlar (ör. FCM hizmet hesabı) ortak shared.db'de durur;
+    yalnızca yönetici değiştirebilir (platform/api.py)."""
+    from app.platform.tenancy import shared_db_path
+
+    global _shared_store
+    path = shared_db_path()
+    if _shared_store is None or _shared_store._db_path != path:
+        _shared_store = SecretStore(db_path=path)
+    return _shared_store
+
+
+_shared_store: SecretStore | None = None
+
+
 def reset_secret_store() -> None:
-    global _store
+    global _store, _shared_store
     _store = None
+    _shared_store = None

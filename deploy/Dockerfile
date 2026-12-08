@@ -31,6 +31,8 @@ COPY backend/scripts ./scripts
 COPY deploy/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh && mkdir -p /app/data /db
 
+# DATABASE_URL yalnızca eski (taşınmamış) kurulumun yeri: taşıma betiği buradan okur,
+# uygulama taşınmamış kurulum görürse başlamaz. Kullanıcı verisi DATA_DIR/users/<id>/.
 ENV DATA_DIR=/app/data \
     DATABASE_URL=/db/techpark_hunter.db \
     DEBUG=false

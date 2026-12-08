@@ -50,8 +50,7 @@ def env(tmp_path, monkeypatch):
     job_store = JobStore(dbp)
     auth.reset_rate_limit()
     auth.init()
-    with platform_db.connect() as c:
-        c.execute("INSERT INTO auth_user (id, password_hash) VALUES (1, ?)", (PasswordHasher().hash(PASSWORD),))
+    auth.insert_user("tuna@example.com", "Tuna", PasswordHasher().hash(PASSWORD), True, user_id=1)
     from app.ai import search_profile
     from app.knowledge import store as kstore
     search_profile.init()
@@ -181,8 +180,8 @@ def test_oauth_flow_tools_and_revoke(env):
         r = await api.get("/api/mcp/clients")
         assert r.status_code == 401  # platform girişi gerekir
         with platform_db.connect() as c:
-            c.execute("INSERT INTO auth_tokens VALUES ('x','2000-01-01','2999-01-01')")
-        tok = auth._issue_token()[0]
+            c.execute("INSERT INTO auth_tokens VALUES ('x',1,'2000-01-01','2999-01-01')")
+        tok = auth._issue_token(1)[0]
         h = {"Authorization": f"Bearer {tok}"}
         lst = (await api.get("/api/mcp/clients", headers=h)).json()
         assert len(lst) == 1 and lst[0]["name"] == "Claude (test)"

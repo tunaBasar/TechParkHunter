@@ -16,9 +16,13 @@ def set_db_path(path: str | None) -> None:
 
 
 def default_db_path() -> str:
-    if _override:
-        return _override
+    """Bağlamdaki kullanıcının veritabanı (bkz. app/platform/tenancy.py).
+    `set_db_path` geçersiz kılması yalnız LEGACY bağlamında (testler/betikler) geçerlidir."""
     from app.config import settings
+    from app.platform import tenancy
+
+    if _override and tenancy.current().legacy:
+        return _override
 
     return settings.DATABASE_URL
 

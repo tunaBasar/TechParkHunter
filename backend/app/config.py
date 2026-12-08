@@ -42,5 +42,18 @@ class Settings(BaseSettings):
     class Config:
         env_file = ".env"
 
+    def __getattribute__(self, name: str):
+        # Kullanıcıya ait yollar istek bağlamına göre çözülür (app/platform/tenancy.py).
+        # Yalnızca bu beş alan; pydantic doğrulaması ve env yüklemesi etkilenmez.
+        if name in _CONTEXT_FIELDS:
+            from app.platform.tenancy import resolve_setting
+
+            return resolve_setting(name, object.__getattribute__(self, "__dict__")[name])
+        return super().__getattribute__(name)
+
+
+_CONTEXT_FIELDS = frozenset({"DATA_DIR", "DATABASE_URL", "CV_INVENTORY_PATH",
+                             "BROWSER_PROFILE_DIR", "CV_PATH"})
+
 
 settings = Settings()

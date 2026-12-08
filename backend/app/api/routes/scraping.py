@@ -2,7 +2,8 @@ import uuid
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 
-from app.api.deps import get_db, get_json_store
+from app.platform import tenancy
+from app.storage.json_store import JsonStore
 from app.scraping.config_loader import list_available_sites, load_site_config
 from app.scraping.config_models import SiteConfig
 from app.scraping.engine import ScrapingEngine
@@ -50,9 +51,11 @@ async def get_job_status(job_id: str):
 
 
 async def _run_scraping_job(job_id: str, config: SiteConfig):
+    from app.platform.seed import distribute_companies
+
     engine = ScrapingEngine()
-    json_store = get_json_store()
-    db = get_db()
+    # Teknokent firma listesi ortaktır: ham JSON ortak dizinde, DB'ye ana liste + her kullanıcı.
+    json_store = JsonStore(data_dir=str(tenancy.root_data_dir() / "shared" / "companies"))
 
     def on_progress(count: int):
         scraping_jobs[job_id]["progress"] = count
@@ -64,7 +67,12 @@ async def _run_scraping_job(job_id: str, config: SiteConfig):
             # Önce DB (başvuru durumu/notlar korunur), sonra JSON birleştirmesi.
             # Eskiden save_scraped_data dosyayı sıfırdan yazıyor ve INSERT OR
             # REPLACE tüm takip bilgisini siliyordu.
-            await db.upsert_companies(data)
+            ctx = tenancy.current_or_none()
+            if ctx is not None and ctx.legacy:
+                from app.api.deps import get_db
+                await get_db().upsert_companies(data)
+            else:
+                await distribute_companies(data)
             json_store.merge_scraped_data(data)
 
         job_status = "failed" if result.status == "failed" else "completed"

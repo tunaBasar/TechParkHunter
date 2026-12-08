@@ -19,6 +19,15 @@ router = APIRouter()
 ats_router = APIRouter()
 
 
+def _ctx_optional(settings: Settings):
+    """CV envanteri henüz yoksa (yeni kullanıcı) None: ilan puansız kaydedilir."""
+    from pathlib import Path
+
+    if not Path(settings.CV_INVENTORY_PATH).exists():
+        return None
+    return _ctx(settings)
+
+
 def _ctx(settings: Settings):
     try:
         return cv_context(settings.CV_INVENTORY_PATH)
@@ -107,7 +116,7 @@ async def collect(
     store: JobStore = Depends(get_job_store),
     settings: Settings = Depends(get_settings),
 ):
-    _ctx(settings)
+    _ctx_optional(settings)  # bozuk envanter 400; hiç yoksa puansız toplanır
     return await collect_and_score(settings.DATA_DIR, settings.CV_INVENTORY_PATH, store,
                                    request.sources)
 
@@ -138,7 +147,8 @@ async def add_manual_job(
         raise HTTPException(422, str(exc))
     if await store.get(job.id):
         return {"id": job.id, "existing": True}
-    scored = score_posting(_ctx(settings), job)
+    ctx = _ctx_optional(settings)
+    scored = score_posting(ctx, job) if ctx else job
     await store.upsert([scored])
     return {"id": scored.id, "existing": False}
 

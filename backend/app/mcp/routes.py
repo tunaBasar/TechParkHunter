@@ -22,13 +22,19 @@ async def info():
     }
 
 
+def _uid() -> int:
+    from app.platform.tenancy import current_user_id
+
+    return current_user_id() or 0
+
+
 @router.get("/clients")
 async def clients():
-    return store.list_connected()
+    return store.list_connected(_uid())
 
 
 @router.delete("/clients/{client_id}")
 async def revoke(client_id: str):
-    if not store.revoke_client(client_id):
+    if not store.revoke_client(client_id, _uid()):
         raise HTTPException(404, "İstemci bulunamadı.")
     return {"ok": True}

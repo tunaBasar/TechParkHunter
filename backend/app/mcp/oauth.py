@@ -1,6 +1,7 @@
 """OAuth 2.1 yetkilendirme sunucusu sağlayıcısı + onay sayfası.
 
-Tek kullanıcı: onay sayfası uygulama şifresini (platform auth, argon2) ister.
+Çok kullanıcılı: onay sayfası e-posta + şifre ister (platform auth, argon2);
+verilen kod ve token'lar o kullanıcıya bağlanır.
 Giriş hız sınırı platformun `auth._check_rate` mantığını kullanır.
 """
 
@@ -12,7 +13,6 @@ import secrets
 import time
 from urllib.parse import urlparse
 
-from argon2.exceptions import InvalidHashError, VerifyMismatchError
 from mcp.server.auth.provider import (
     AccessToken,
     AuthorizationCode,
@@ -29,7 +29,6 @@ from starlette.responses import HTMLResponse, RedirectResponse
 
 from app.mcp import store
 from app.platform import auth
-from app.platform.db import connect
 
 CONSENT_PATH = "/mcp-auth/consent"
 ALLOWED_REDIRECTS = {
@@ -86,14 +85,17 @@ class TphProvider:
 
     async def load_authorization_code(self, client, authorization_code: str):
         d = store.get_code(authorization_code)
-        if not d or d["client_id"] != client.client_id:
+        if not d or d["client_id"] != client.client_id or not d.get("user_id"):
             return None
-        return AuthorizationCode.model_validate(d)
+        return AuthorizationCode.model_validate({k: v for k, v in d.items() if k != "user_id"})
 
     async def exchange_authorization_code(self, client, authorization_code) -> OAuthToken:
+        d = store.get_code(authorization_code.code)
         store.drop_code(authorization_code.code)  # tek kullanımlık
+        if not d or not d.get("user_id"):
+            raise TokenError("invalid_grant", "Yetkilendirme kodu geçersiz.")
         t = store.issue_tokens(client.client_id or "", authorization_code.scopes,
-                               authorization_code.resource)
+                               authorization_code.resource, int(d["user_id"]))
         return OAuthToken(access_token=t["access_token"], expires_in=t["expires_in"],
                           scope=t["scope"] or None, refresh_token=t["refresh_token"])
 
@@ -113,15 +115,17 @@ class TphProvider:
         granted = scopes or refresh_token.scopes
         if not set(granted) <= set(refresh_token.scopes):
             raise TokenError("invalid_scope", "İstenen kapsam genişletilemez.")
+        if not r["user_id"]:
+            raise TokenError("invalid_grant", "Yenileme token'ı geçersiz.")
         store.drop_family(r["family"])  # döndürme: eski çift geçersiz
-        t = store.issue_tokens(client.client_id or "", granted, r["resource"])
+        t = store.issue_tokens(client.client_id or "", granted, r["resource"], int(r["user_id"]))
         return OAuthToken(access_token=t["access_token"], expires_in=t["expires_in"],
                           scope=t["scope"] or None, refresh_token=t["refresh_token"])
 
     # -- erişim --
     async def load_access_token(self, token: str):
         r = store.get_token(token, "access")
-        if not r:
+        if not r or not r["user_id"]:
             return None
         return AccessToken(token=token, client_id=r["client_id"], scopes=r["scopes"].split(),
                            expires_at=r["expires_at"], resource=r["resource"])
@@ -175,23 +179,19 @@ def _consent_form(pid: str, pending: dict, error: str = "") -> str:
         "<li>Onay kuyruğuna taslak ekleme</li></ul>"
         "<p>Mail/mesaj gönderemez, başvuramaz, sırlara erişemez.</p>"
         f"{err}<form method='post'><input type='hidden' name='req' value='{html.escape(pid)}'>"
+        "<label>E-posta</label>"
+        "<input type='email' name='email' autocomplete='username' autofocus>"
         "<label>Uygulama şifren</label>"
-        "<input type='password' name='password' autocomplete='current-password' autofocus>"
+        "<input type='password' name='password' autocomplete='current-password'>"
         "<button class='ok' name='action' value='allow'>İzin ver</button>"
         "<button class='no' name='action' value='deny' formnovalidate>Reddet</button></form>")
 
 
-def _verify_password(password: str) -> bool:
-    auth.init()
-    with connect() as c:
-        row = c.execute("SELECT password_hash FROM auth_user WHERE id=1").fetchone()
-    if not row:
-        return False
-    try:
-        auth._ph.verify(row["password_hash"], password)
-        return True
-    except (VerifyMismatchError, InvalidHashError):
-        return False
+def _verify_user(email: str, password: str) -> int | None:
+    """E-posta + şifre doğruysa kullanıcı kimliği. E-posta boşsa (eski bağlayıcı
+    akışı) yalnızca ilk yönetici şifresiyle kabul edilir."""
+    row = auth.get_user_by_email(email) if email.strip() else auth.first_admin()
+    return int(row["id"]) if auth.verify_password(row, password) else None
 
 
 async def consent_get(request: Request) -> HTMLResponse:
@@ -221,9 +221,10 @@ async def consent_post(request: Request):
         q = auth._check_rate(ip)
     except Exception:
         return _page(_consent_form(pid, pending, "Çok fazla hatalı deneme. Birkaç dakika sonra tekrar dene."), 429)
-    if not _verify_password(str(form.get("password", ""))):
+    user_id = _verify_user(str(form.get("email", "")), str(form.get("password", "")))
+    if user_id is None:
         q.append(time.monotonic())
-        return _page(_consent_form(pid, pending, "Şifre hatalı."), 401)
+        return _page(_consent_form(pid, pending, "E-posta ya da şifre hatalı."), 401)
     q.clear()
 
     store.drop_pending(pid)
@@ -234,6 +235,7 @@ async def consent_post(request: Request):
         client_id=pending["client_id"], code_challenge=pending["code_challenge"],
         redirect_uri=redirect,
         redirect_uri_provided_explicitly=pending["redirect_uri_provided_explicitly"],
-        resource=pending.get("resource"), subject="owner").model_dump(mode="json"))
+        resource=pending.get("resource"), subject=f"user:{user_id}").model_dump(mode="json")
+        | {"user_id": user_id})
     return RedirectResponse(construct_redirect_uri(redirect, code=code, state=pending.get("state")),
                             status_code=303)

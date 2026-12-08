@@ -82,7 +82,7 @@ def _packet_view(p: dict | None) -> dict:
 def build_server(**kwargs) -> MCPServer:
     """İzin listesindeki araçlarla MCPServer kurar."""
     mcp = MCPServer("TechPark Hunter", instructions=(
-        "Tuna'nın iş başvuru asistanı. Gönderme, onaylama, başvurma ve sır erişimi yoktur; "
+        "Kullanıcının iş başvuru asistanı. Gönderme, onaylama, başvurma ve sır erişimi yoktur; "
         "mail/davet taslakları kullanıcının onay kuyruğuna taslak olarak düşer."), **kwargs)
 
     @mcp.tool()

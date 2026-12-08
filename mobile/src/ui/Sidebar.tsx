@@ -3,6 +3,8 @@ import { usePathname, useRouter, type Href } from 'expo-router';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUnreadCount } from '@/features/push';
+import { showFriends } from '@/lib/account';
+import { useAuth } from '@/lib/auth';
 import { font, radius, space, useTheme } from '@/theme';
 import type { IconName } from '@/ui';
 
@@ -23,6 +25,7 @@ const ME: Item[] = [
   { href: '/kaynaklar', label: 'Kaynaklar ve alarmlar', icon: 'radio-outline', match: eq('/kaynaklar') },
   { href: '/firmalar', label: 'Teknokent firmaları', icon: 'business-outline', match: eq('/firmalar') },
   { href: '/claude', label: 'Claude bağlayıcısı', icon: 'extension-puzzle-outline', match: eq('/claude') },
+  { href: '/hesap' as Href, label: 'Hesap', icon: 'person-circle-outline', match: eq('/hesap') },
   { href: '/ayarlar', label: 'Ayarlar', icon: 'settings-outline', match: eq('/ayarlar') },
 ];
 
@@ -33,6 +36,7 @@ export default function Sidebar() {
   const path = usePathname();
   const insets = useSafeAreaInsets();
   const unread = useUnreadCount();
+  const { user } = useAuth();
 
   const row = (it: Item) => {
     const on = it.match(path);
@@ -71,6 +75,7 @@ export default function Sidebar() {
         {MAIN.map(row)}
         <Text style={[styles.section, { color: c.muted }]}>Ben</Text>
         {ME.map(row)}
+        {showFriends(user) ? row({ href: '/arkadaslar' as Href, label: 'Arkadaşlar', icon: 'people-outline', match: eq('/arkadaslar') }) : null}
       </ScrollView>
     </View>
   );

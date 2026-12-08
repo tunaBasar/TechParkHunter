@@ -68,3 +68,17 @@ test('qs boş değerleri atar ve kodlar', () => {
   expect(qs({ a: 1, b: '', c: null, d: 'ş k' })).toBe('?a=1&d=%C5%9F%20k');
   expect(qs({})).toBe('');
 });
+
+test('403 sabit yetki mesajını atar', async () => {
+  mockFetch.mockResolvedValue(res(403, { detail: 'Yalnızca yönetici.' }));
+  await expect(api.admin.users()).rejects.toMatchObject({ status: 403, message: 'Bu işlem için yetkin yok.' });
+});
+
+test('hesap silme şifreyi gövdede gönderir', async () => {
+  mockFetch.mockResolvedValue(res(200, { ok: true }));
+  await api.account.remove('gizli');
+  const [url, init] = mockFetch.mock.calls[0];
+  expect(url).toBe('https://srv.test/api/account');
+  expect(init.method).toBe('DELETE');
+  expect(JSON.parse(init.body)).toEqual({ password: 'gizli' });
+});

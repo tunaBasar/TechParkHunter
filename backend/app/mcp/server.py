@@ -90,7 +90,25 @@ class _Delegate:
         if self.app is None:
             await JSONResponse({"detail": "MCP sunucusu hazır değil."}, status_code=503)(scope, receive, send)
             return
-        await self.app(scope, receive, send)
+        from app.platform import auth, tenancy
+
+        ctx = None
+        if scope.get("type") == "http" and scope.get("path") == MCP_PATH:
+            # Araçlar token sahibinin bağlamında çalışır (doğrulamayı yine MCP katmanı yapar).
+            headers = dict(scope.get("headers") or [])
+            h = headers.get(b"authorization", b"").decode("latin-1")
+            if h.lower().startswith("bearer "):
+                r = store.get_token(h[7:].strip(), "access")
+                if r and r["user_id"]:
+                    ctx = auth.context_for_user(int(r["user_id"]))
+        if ctx is None:
+            await self.app(scope, receive, send)
+            return
+        tok = tenancy.set_current(ctx)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            tenancy.reset(tok)
 
 
 def include(app: FastAPI) -> _Delegate:
@@ -100,6 +118,10 @@ def include(app: FastAPI) -> _Delegate:
     app.state.mcp_delegate = delegate
     app.state.mcp_stack = None
     return delegate
+
+
+def init_user() -> None:
+    store.init_user()
 
 
 async def startup(app: FastAPI) -> None:

@@ -137,8 +137,61 @@ def _fetch(url: str, timeout: int = 20) -> bytes:
         return resp.read()
 
 
+# Herkese açık kaynaklar (girişsiz, kişisel olmayan): yanıtları kullanıcılar arasında
+# paylaşılır. Aynı URL, SHARED_TTL_S içinde bir kez çekilir ve ortak shared.db'ye yazılır;
+# her kullanıcı sonra kendi süzgeci/puanıyla kendi veritabanına alır.
+PUBLIC_SOURCE_TYPES = {"remoteok", "rss"}
+SHARED_TTL_S = 30 * 60
+_fetch_locks: dict[str, asyncio.Lock] = {}
+
+
+async def fetch_shared(url: str) -> bytes:
+    import time as _time
+
+    from app.platform import tenancy
+
+    ctx = tenancy.current_or_none()
+    if ctx is not None and ctx.legacy:  # testler / eski tek kullanıcı modu
+        return await asyncio.to_thread(_fetch, url)
+    tenancy.init_shared()
+    lock = _fetch_locks.setdefault(url, asyncio.Lock())
+    async with lock:
+        with tenancy.shared_connect() as c:
+            row = c.execute("SELECT body, fetched_at FROM shared_fetch WHERE url=?", (url,)).fetchone()
+        if row and _time.time() - row["fetched_at"] < SHARED_TTL_S:
+            return bytes(row["body"])
+        body = await asyncio.to_thread(_fetch, url)
+        with tenancy.shared_connect() as c:
+            c.execute("INSERT INTO shared_fetch (url, body, fetched_at) VALUES (?,?,?) ON CONFLICT(url) "
+                      "DO UPDATE SET body=excluded.body, fetched_at=excluded.fetched_at",
+                      (url, body, _time.time()))
+        return body
+
+
+def publish_shared_jobs(jobs: list[JobPosting], cfg: dict) -> None:
+    """Herkese açık kaynaklardan gelen ilanları ortak ilan dizinine yazar
+    (yeni kullanıcıların tohumu)."""
+    from app.platform import tenancy
+
+    ctx = tenancy.current_or_none()
+    if ctx is not None and ctx.legacy:
+        return
+    public_ids = {s["id"] for s in cfg.get("sources", []) if s.get("type") in PUBLIC_SOURCE_TYPES}
+    rows = [(j.id, j.source, j.model_dump_json(), datetime.now(timezone.utc).isoformat())
+            for j in jobs if j.source in public_ids]
+    if not rows:
+        return
+    tenancy.init_shared()
+    with tenancy.shared_connect() as c:
+        c.executemany("INSERT INTO shared_jobs (id, source, data, collected_at) VALUES (?,?,?,?) "
+                      "ON CONFLICT(id) DO UPDATE SET data=excluded.data, collected_at=excluded.collected_at",
+                      rows)
+        # Ortak dizin büyümesin: 60 günden eski ilanlar düşer.
+        c.execute("DELETE FROM shared_jobs WHERE collected_at < datetime('now','-60 days')")
+
+
 async def collect_remoteok(src: dict, cfg: dict) -> list[JobPosting]:
-    raw = json.loads(await asyncio.to_thread(_fetch, "https://remoteok.com/api"))
+    raw = json.loads(await fetch_shared("https://remoteok.com/api"))
     wanted = {t.lower() for t in src.get("tags", [])}
     out = []
     for item in raw[1:]:  # ilk eleman kullanım koşulları
@@ -164,7 +217,7 @@ async def collect_remoteok(src: dict, cfg: dict) -> list[JobPosting]:
 
 
 async def collect_rss(src: dict, cfg: dict) -> list[JobPosting]:
-    root = ET.fromstring(await asyncio.to_thread(_fetch, src["url"]))
+    root = ET.fromstring(await fetch_shared(src["url"]))
     out = []
     for item in root.iter("item"):
         get = lambda tag: (item.findtext(tag) or "").strip()  # noqa: E731
@@ -296,4 +349,8 @@ async def collect_all(data_dir: str, only: list[str] | None = None) -> tuple[lis
         state[src["id"]] = {**report.per_source[src["id"]],
                             "at": datetime.now(timezone.utc).isoformat()}
     save_state(data_dir, state)
+    try:
+        publish_shared_jobs(jobs, cfg)
+    except Exception as exc:  # ortak dizin yazılamasa da kullanıcının toplaması sürer
+        logger.warning(f"Ortak ilan dizini yazılamadı: {exc}")
     return jobs, report

@@ -192,11 +192,19 @@ async def delete_doc(doc_id: int):
     return {"ok": True}
 
 
-_enrich_state: dict = {"running": False, "last": None}
+_enrich_states: dict = {}  # kullanıcı başına {"running", "last"}
+
+
+def _enrich_state_for() -> dict:
+    from app.platform.tenancy import current_user_id
+
+    return _enrich_states.setdefault(current_user_id(), {"running": False, "last": None})
 
 
 async def _run_enrich() -> None:
     from app.knowledge.enrich import run_enrichment
+
+    _enrich_state = _enrich_state_for()
 
     try:
         _enrich_state["last"] = await run_enrichment()
@@ -216,6 +224,7 @@ async def enrich(background: BackgroundTasks):
         get_registry().for_task("enrich")
     except ProviderNotConfigured as exc:
         raise _ai_error(exc) from None
+    _enrich_state = _enrich_state_for()
     if _enrich_state["running"]:
         return {"started": False, "running": True}
     _enrich_state["running"] = True
@@ -225,7 +234,7 @@ async def enrich(background: BackgroundTasks):
 
 @knowledge_router.get("/enrich")
 async def enrich_status():
-    return dict(_enrich_state)
+    return dict(_enrich_state_for())
 
 
 @knowledge_router.get("/suggestions")

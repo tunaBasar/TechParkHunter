@@ -5,15 +5,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/api';
 import { useAuth } from '@/lib/auth';
 import { errMsg } from '@/lib/format';
+import { MIN_PW, validateRegister, validateSetup } from '@/lib/account';
 import { DEFAULT_SERVER, normalizeServer } from '@/lib/storage';
 import { Button, Card, Field, Notice, Screen, Stack, Txt } from '@/ui';
 import { space } from '@/theme';
 
-const MIN_PW = 10;
-
 /**
  * Giriş: sunucu adresi (değiştirilebilir) -> GET /auth/status ->
- * kurulmamışsa kurulum kodu + yeni şifre (POST /auth/setup), değilse şifre (POST /auth/login).
+ * kurulmamışsa kurulum (POST /auth/setup), değilse e-posta + şifre (POST /auth/login)
+ * ya da davet koduyla kayıt (POST /auth/register).
  */
 export default function Login() {
   const auth = useAuth();
@@ -22,9 +22,13 @@ export default function Login() {
   const [editing, setEditing] = useState(false);
   // Web'de sunucu aynı köken; adres alanı yalnızca "Gelişmiş" altında.
   const [advanced, setAdvanced] = useState(Platform.OS !== 'web' || server !== DEFAULT_SERVER);
+  const [register, setRegister] = useState(false);
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
   const [code, setCode] = useState('');
+  const [invite, setInvite] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [fieldErr, setFieldErr] = useState('');
@@ -32,19 +36,25 @@ export default function Login() {
   const srv = normalizeServer(server);
   const status = useQuery({ queryKey: ['auth-status', srv], queryFn: () => api.auth.status(srv), enabled: !!srv && !editing, retry: false });
   const setup = status.data?.initialized === false;
+  const signup = setup || register;
 
   async function submit() {
     setErr('');
     setFieldErr('');
-    if (setup) {
-      if (status.data?.setup_code_required && !code.trim()) return setFieldErr('Kurulum kodunu gir.');
-      if (pw.length < MIN_PW) return setFieldErr(`Şifre en az ${MIN_PW} karakter olmalı.`);
-      if (pw !== pw2) return setFieldErr('İki şifre aynı değil.');
-    } else if (!pw) return setFieldErr('Şifreni gir.');
+    let bad: string | null;
+    if (setup) bad = validateSetup({ setup_code: code, name, email, password: pw, password2: pw2 }, !!status.data?.setup_code_required);
+    else if (register) bad = validateRegister({ invite_code: invite, name, email, password: pw, password2: pw2 });
+    else bad = !email.trim() ? 'E-postanı gir.' : !pw ? 'Şifreni gir.' : null;
+    if (bad) return setFieldErr(bad);
     setBusy(true);
     try {
-      const r = setup ? await api.auth.setup(srv, pw, code.trim()) : await api.auth.login(srv, pw);
-      await auth.signIn(srv, r.token, { fresh: setup });
+      const em = email.trim();
+      const r = setup
+        ? await api.auth.setup(srv, { setup_code: code.trim(), email: em, name: name.trim(), password: pw })
+        : register
+          ? await api.auth.register(srv, { invite_code: invite.trim(), email: em, name: name.trim(), password: pw })
+          : await api.auth.login(srv, em, pw);
+      await auth.signIn(srv, r.token, r.user, { fresh: setup });
     } catch (e) {
       setErr(errMsg(e));
     } finally {
@@ -59,7 +69,7 @@ export default function Login() {
           <Image source={require('../../assets/icon.png')} style={styles.logo} accessibilityIgnoresInvertColors accessible={false} />
           <Txt variant="h1">TechPark Hunter</Txt>
           <Txt muted style={{ textAlign: 'center' }}>
-            {setup ? 'İlk kurulum: sunucudaki kurulum kodunu gir ve kendine bir şifre oluştur.' : 'Devam etmek için giriş yap.'}
+            {setup ? 'İlk kurulum: kurulum kodunu gir, yönetici hesabını oluştur.' : register ? 'Davet kodunla hesap oluştur.' : 'Devam etmek için giriş yap.'}
           </Txt>
         </View>
 
@@ -109,24 +119,49 @@ export default function Login() {
                   hint="Kod sunucuda data/setup_code.txt dosyasında ya da API günlüğünde."
                 />
               ) : null}
+              {register && !setup ? <Field label="Davet kodu" value={invite} onChangeText={setInvite} autoCapitalize="none" autoCorrect={false} /> : null}
+              {signup ? <Field label="Ad" value={name} onChangeText={setName} autoComplete="name" textContentType="name" returnKeyType="next" /> : null}
               <Field
-                label={setup ? 'Yeni şifre' : 'Şifre'}
+                label="E-posta"
+                value={email}
+                onChangeText={setEmail}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+                inputMode="email"
+                autoComplete="email"
+                textContentType="emailAddress"
+                returnKeyType="next"
+              />
+              <Field
+                label="Şifre"
                 value={pw}
                 onChangeText={setPw}
                 secureTextEntry
                 autoCapitalize="none"
-                autoComplete={setup ? 'new-password' : 'current-password'}
-                textContentType={setup ? 'newPassword' : 'password'}
-                onSubmitEditing={setup ? undefined : submit}
-                returnKeyType={setup ? 'next' : 'go'}
-                hint={setup ? `En az ${MIN_PW} karakter.` : undefined}
-                error={!setup ? fieldErr : undefined}
+                autoComplete={signup ? 'new-password' : 'current-password'}
+                textContentType={signup ? 'newPassword' : 'password'}
+                onSubmitEditing={signup ? undefined : submit}
+                returnKeyType={signup ? 'next' : 'go'}
+                hint={signup ? `En az ${MIN_PW} karakter.` : undefined}
+                error={!signup ? fieldErr : undefined}
               />
-              {setup ? (
+              {signup ? (
                 <Field label="Şifre (tekrar)" value={pw2} onChangeText={setPw2} secureTextEntry autoCapitalize="none" autoComplete="new-password" error={fieldErr} onSubmitEditing={submit} />
               ) : null}
               {err ? <Notice kind="err">{err}</Notice> : null}
-              <Button title={setup ? 'Şifreyi oluştur' : 'Giriş yap'} kind="primary" busy={busy} onPress={submit} />
+              <Button title={setup ? 'Kurulumu tamamla' : register ? 'Kayıt ol' : 'Giriş yap'} kind="primary" busy={busy} onPress={submit} />
+              {!setup ? (
+                <Button
+                  kind="ghost"
+                  title={register ? 'Hesabım var, giriş yap' : 'Davet kodum var'}
+                  onPress={() => {
+                    setRegister((v) => !v);
+                    setErr('');
+                    setFieldErr('');
+                  }}
+                />
+              ) : null}
             </Stack>
           </Card>
         ) : null}

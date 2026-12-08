@@ -238,6 +238,7 @@ class FakeLive:
     def __init__(self, kind):
         import asyncio as aio
         self.kind, self._closed, self.closed_calls = kind, aio.Event(), 0
+        self.owner = 1  # tek kullanıcılı (LEGACY) bağlamın kullanıcısı
 
     async def close(self):
         self.closed_calls += 1

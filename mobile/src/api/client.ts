@@ -85,6 +85,7 @@ async function raw(method: string, path: string, opts: RequestOptions = {}): Pro
     } catch {
       // gövde JSON değil
     }
+    if (res.status === 403) detail = 'Bu işlem için yetkin yok.';
     throw new ApiError(detail ?? `İstek başarısız (${res.status}).`, res.status);
   }
   return res;

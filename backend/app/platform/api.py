@@ -12,7 +12,8 @@ from pydantic import BaseModel
 
 from app.platform import applications as apps
 from app.platform import portability, push
-from app.platform.secrets import get_secret_store
+from app.platform.auth import require_admin
+from app.platform.secrets import get_secret_store, get_shared_secret_store
 from app.platform.settings import DEFAULTS, all_settings, set_setting
 
 router = APIRouter()
@@ -90,18 +91,20 @@ async def push_device_del(token: str):
 
 
 @router.put("/push/fcm")
-async def push_fcm_put(body: dict[str, Any]):
+async def push_fcm_put(body: dict[str, Any], request: Request):
+    require_admin(request)  # sunucu düzeyi sır: yalnızca yönetici
     try:
         info = push.validate_service_account(body)
     except ValueError as e:
         raise HTTPException(400, f"Geçersiz hizmet hesabı: {e}")
-    get_secret_store().set(push.FCM_SECRET, json.dumps(info))
+    get_shared_secret_store().set(push.FCM_SECRET, json.dumps(info))
     return {"ok": True, "fcm_configured": True, "fcm_project_id": info["project_id"]}
 
 
 @router.delete("/push/fcm")
-async def push_fcm_del():
-    get_secret_store().delete(push.FCM_SECRET)
+async def push_fcm_del(request: Request):
+    require_admin(request)
+    get_shared_secret_store().delete(push.FCM_SECRET)
     return {"ok": True}
 
 

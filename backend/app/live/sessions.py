@@ -63,6 +63,9 @@ def idle_seconds(kind: str = "fill") -> float:
 
 class LiveSession:
     def __init__(self, kind: str, url: str, *, packet: dict | None = None, site: str = ""):
+        from app.platform.tenancy import current_user_id
+
+        self.owner = current_user_id()  # oturum sahibine bağlı; başkası 404 görür
         self.id = uuid.uuid4().hex[:12]
         self.kind = kind
         self.url = url
@@ -361,18 +364,36 @@ class ApplySessionOpen(Exception):
 
 
 class LiveManager:
+    """Oturumlar sahibine bağlıdır: get/list/close yalnız bağlamdaki kullanıcının
+    oturumlarını görür. Tek tarayıcı kilidi globaldir; başka kullanıcının açık
+    oturumu varken yeni oturum açılamaz (409)."""
+
     def __init__(self):
         self.sessions: dict[str, LiveSession] = {}
 
+    @staticmethod
+    def _me():
+        from app.platform.tenancy import current_user_id
+
+        return current_user_id()
+
+    def _mine(self) -> list[LiveSession]:
+        me = self._me()
+        return [s for s in self.sessions.values() if s.owner == me]
+
+    def _others_open(self) -> bool:
+        me = self._me()
+        return any(s.owner != me and not s._closed.is_set() for s in self.sessions.values())
+
     def get(self, sid: str) -> LiveSession | None:
         s = self.sessions.get(sid)
-        if s and s._closed.is_set():
-            return s  # kapanmış oturum bilgi için kalır
-        return s
+        if s is None or s.owner != self._me():
+            return None
+        return s  # kapanmış oturum bilgi için kalır
 
     def list(self) -> list[dict]:
         self._prune()
-        return [s.info() for s in self.sessions.values()]
+        return [s.info() for s in self._mine()]
 
     def _prune(self) -> None:
         now = time.time()
@@ -381,22 +402,27 @@ class LiveManager:
                 self.sessions.pop(sid, None)
 
     async def _close_open(self) -> None:
-        for s in list(self.sessions.values()):
+        for s in self._mine():
             if not s._closed.is_set():
                 await s.close()
 
     def has_open_apply(self) -> bool:
-        return any(s.kind != "login" and not s._closed.is_set() for s in self.sessions.values())
+        return any(s.kind != "login" and not s._closed.is_set() for s in self._mine())
 
     async def close_login_sessions(self) -> None:
         """Açık kind=login oturumlarını kapatır (tarayıcıyı bırakırlar). Başvuru oturumlarına dokunmaz."""
-        for s in list(self.sessions.values()):
+        for s in self._mine():
             if s.kind == "login" and not s._closed.is_set():
                 await s.close()
+
+    def _check_others(self) -> None:
+        if self._others_open():
+            raise ApplySessionOpen(OTHER_USER_MSG)
 
     async def free_for_login(self) -> None:
         """Giriş/çerez işlemi için tarayıcıyı boşalt: giriş oturumları kapanır, başvuru oturumu
         varsa dokunulmaz ve `ApplySessionOpen` (409) fırlatılır."""
+        self._check_others()
         await self.close_login_sessions()
         if self.has_open_apply():
             raise ApplySessionOpen(APPLY_OPEN_MSG)
@@ -405,6 +431,7 @@ class LiveManager:
         if kind == "login":
             await self.free_for_login()
         else:
+            self._check_others()
             await self._close_open()  # tek tarayıcı profili: yeni başvuru eski oturumu kapatır
         s = LiveSession(kind, url, packet=packet, site=site)
         self.sessions[s.id] = s
@@ -416,17 +443,31 @@ class LiveManager:
         return s
 
     async def close(self, sid: str) -> bool:
-        s = self.sessions.get(sid)
+        s = self.get(sid)
         if not s:
             return False
         await s.close()
         return True
 
+    def close_user_sessions_nowait(self, user_id: int) -> None:
+        """Hesap silinirken: kullanıcının oturumlarını kapatır (döngü yoksa yalnız listeden düşer)."""
+        for sid, s in list(self.sessions.items()):
+            if s.owner != user_id:
+                continue
+            self.sessions.pop(sid, None)
+            try:
+                asyncio.get_running_loop().create_task(s.close())
+            except RuntimeError:
+                pass
+
     async def shutdown(self) -> None:
-        await self._close_open()
+        for s in list(self.sessions.values()):
+            if not s._closed.is_set():
+                await s.close()
 
 
 APPLY_OPEN_MSG = "Açık bir başvuru oturumu var"
+OTHER_USER_MSG = "Tarayıcı şu an başka bir kullanıcının canlı oturumunda; biraz sonra tekrar dene."
 
 manager = LiveManager()
 

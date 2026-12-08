@@ -127,7 +127,23 @@ docker compose logs -f api
 İlk derleme ARM'da birkaç dakika sürer (Chromium indirilir). Sonra `https://benim.duckdns.org/health` adresi `{"status":"healthy"}` dönmelidir.
 
 ### 6. İlk giriş
-Arayüzü açınca ilk kez şifre belirlemeni ister (en az 8 karakter). Kurulumu başkası sahiplenmesin diye bir **kurulum kodu** da sorulur: `backend/.env` içine `TPH_SETUP_CODE=...` yazdıysan o, yazmadıysan `docker compose logs api | grep KURULUM` çıktısındaki ya da `docker compose exec api cat /app/data/setup_code.txt` ile okunan kod. Kurulum bitince dosya silinir. Şifre argon2 ile saklanır, oturum 30 gün sürer. Şifreni unutursan: `docker compose exec api python -c "import sqlite3;c=sqlite3.connect('/db/techpark_hunter.db');c.execute('delete from auth_user');c.execute('delete from auth_tokens');c.commit()"` ile sıfırlayıp yeniden kurulum yapabilirsin.
+Arayüzü açınca ilk kez şifre belirlemeni ister (en az 8 karakter). Kurulumu başkası sahiplenmesin diye bir **kurulum kodu** da sorulur: `backend/.env` içine `TPH_SETUP_CODE=...` yazdıysan o, yazmadıysan `docker compose logs api | grep KURULUM` çıktısındaki ya da `docker compose exec api cat /app/data/setup_code.txt` ile okunan kod. Kurulum bitince dosya silinir. Şifre argon2 ile saklanır, oturum 30 gün sürer. İlk kurulumda e-posta ve ad da sorulur; bu hesap **yönetici** olur. Şifreni unutursan sunucuda yeni bir şifre özeti yaz: `docker compose exec api uv run --no-sync python -c "from argon2 import PasswordHasher as P;import sqlite3;c=sqlite3.connect('/app/data/shared.db');c.execute('update users set password_hash=? where id=1',(P().hash('YENI-SIFRE'),));c.execute('delete from auth_tokens where user_id=1');c.commit()"`.
+
+### 6b. Arkadaş ekleme (davetle kayıt)
+Uygulama davetle kayıt olunan küçük bir grup içindir; herkesin verisi (ilanlar, başvurular, Hayat Belgesi, Arama Profili, sırlar, yapay zeka anahtarları) kendi dizininde ayrı durur, kimse başkasınınkini görmez.
+1. Yönetici olarak uygulamada *Ayarlar > Kullanıcılar > Davet oluştur*a bas (ya da `POST /api/admin/invites {"note": "Ali için"}`). Çıkan **davet kodunu** arkadaşına ilet. Kod tek kullanımlıktır, 7 gün geçerlidir; kullanılmamış kodu silebilirsin.
+2. Arkadaşın APK'yı kurar (`https://<alan>/indir/techparkhunter.apk`), sunucu adresini girer, *Kayıt ol* ekranında davet kodu, e-posta, ad ve şifreyle hesabını açar.
+3. Yeni hesap boş başlar: ana firma listesi ve ortak ilanlar gelir; Arama Profili, Hayat Belgesi, başvuran bilgileri ve yapay zeka sağlayıcısını kendisi doldurur/bağlar (her kullanıcı kendi ücretli hesabını kullanır).
+4. Kullanıcıları *Ayarlar > Kullanıcılar*da görürsün, gerekirse silersin (verisiyle birlikte). Herkes kendi hesabını *Hesabı sil* ile silebilir; yönetici kendi hesabını silemez.
+
+**Tek kullanıcılı eski kurulumdan geçiş (bir kez):** uygulamayı durdur, önce kuru çalıştır, sonra uygula:
+```bash
+cd deploy && docker compose stop api
+docker compose run --rm api uv run --no-sync python -m scripts.migrate_to_multiuser --email SENIN@EPOSTA --name "Adın"
+docker compose run --rm api uv run --no-sync python -m scripts.migrate_to_multiuser --email SENIN@EPOSTA --name "Adın" --apply
+docker compose up -d
+```
+Betik önce `data/migration_backup/` altına yedek alır, eski şifreni 1 numaralı yönetici hesabına taşır (aynı şifreyle girersin), eski veritabanını `/app/data/users/1/tph.db`'ye kopyalar (`/db` volume'u salt okunur kaynak olarak olduğu gibi kalır) ve dosyaları `users/1/` altına taşır. Tekrar çalıştırmak bir şey değiştirmez. Taşınmamış eski kurulumla uygulama başlamaz ve günlüğe bu komutu yazar.
 
 ### 7. Arayüz (Netlify)
 1. Netlify'da *Add new site > Import from Git*, bu repoyu seç.
@@ -152,7 +168,7 @@ LinkedIn girişi sunucudaki tarayıcıda yapılır. *Faz 3'te canlı görünüml
 Sunucu IP'si veri merkezi IP'si olduğu için LinkedIn şüphelenebilir. Evdeki bir bilgisayarda Tailscale kur ve *exit node* olarak ilan et (`sudo tailscale up --advertise-exit-node`), sunucuda da `curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up --exit-node=<ev-makinesi>` çalıştır. Ayrıntılar: <https://tailscale.com/kb/1103/exit-nodes>.
 
 ### 12. Yedekleme ve güncelleme
-- **Yedek:** veriler iki Docker volume'unda durur (`data`: dosyalar, `db`: veritabanı). Uygulamadaki *Dışa aktar* (`/api/export`) ayarları, Arama Profilini, Hayat Belgesini, başvuruları ve ilanları sırsız zip yapar. Tam yedek için:
+- **Yedek:** veriler `data` volume'unda durur (`shared.db` + kullanıcı başına `users/<id>/tph.db` ve dosyalar; `db` volume'u yalnızca taşınmadan önceki eski veritabanıdır). Uygulamadaki *Dışa aktar* (`/api/export`) ayarları, Arama Profilini, Hayat Belgesini, başvuruları ve ilanları sırsız zip yapar. Tam yedek için:
   ```bash
   docker run --rm -v deploy_db:/db -v deploy_data:/data -v $PWD:/out alpine tar czf /out/yedek-$(date +%F).tgz /db /data
   ```
@@ -161,9 +177,10 @@ Sunucu IP'si veri merkezi IP'si olduğu için LinkedIn şüphelenebilir. Evdeki 
 
 ### Otomatik yedek ve yedek çekme
 
-Sunucu her gece 04:00'te `data/backups/auto/<tarih>/` altına SQLite yedeği (`techpark_hunter.db`) ve
-veri dizini arşivi (`data.tar.gz`, `browser_profile` ve `backups` hariç; `secret.key` ve `setup_code.txt` girmez)
-alır, son 7'yi tutar. Kendi bilgisayarına çekmek için:
+Sunucu her gece 04:00'te her kullanıcı için `data/users/<id>/backups/auto/<tarih>/` altına SQLite yedeği ve
+veri dizini arşivi (`data.tar.gz`, `browser_profile` ve `backups` hariç; `secret.key` ve `setup_code.txt` girmez),
+04:10'da `data/backups/auto/` altına `shared.db` yedeği alır, son 7'yi tutar. `pull_backup.sh` bütün sunucunun
+`data.tar.gz` arşivini (içinde `shared.db` ve `users/*/tph.db` çevrimiçi yedekleri) çeker. Kendi bilgisayarına çekmek için:
 `TPH_SSH=ubuntu@IP TPH_SSH_KEY=~/.ssh/anahtar deploy/pull_backup.sh` (yedek `~/TechParkHunter-yedek/sunucu/<tarih>/`, son 14 kalır).
 APK yayınlamak için `deploy/publish_apk.sh <apk> <sürüm> "<notlar>"`. Her zaman en yeni APK sabit adreste durur: `https://<alan>/indir/techparkhunter.apk` (sürümlü dosyaya sembolik bağ).
 

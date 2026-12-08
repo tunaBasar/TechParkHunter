@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.ats.engine import detect_language, score_job
-from app.cv.inventory import inventory_skills, load_inventory, tailor
+from app.cv.inventory import InventoryError, inventory_skills, load_inventory, tailor
 from app.jobs.models import JobPosting, JobStore
 from app.jobs.sources import collect_all
 
@@ -69,7 +69,12 @@ def score_posting(ctx: CvContext, job: JobPosting) -> JobPosting:
 async def collect_and_score(data_dir: str, inventory_path: str, store: JobStore,
                             only: list[str] | None = None) -> dict:
     jobs, report = await collect_all(data_dir, only)
-    ctx = cv_context(inventory_path)
-    scored = [score_posting(ctx, j) for j in jobs]
+    try:
+        ctx = cv_context(inventory_path)
+    except InventoryError:
+        if Path(inventory_path).exists():
+            raise
+        ctx = None  # yeni kullanıcı: CV envanteri yok, ilanlar puansız kaydedilir
+    scored = [score_posting(ctx, j) for j in jobs] if ctx else jobs
     new = await store.upsert(scored)
     return {"collected": len(scored), "new": new, "sources": report.per_source}

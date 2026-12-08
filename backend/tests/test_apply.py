@@ -459,7 +459,7 @@ def test_live_fill_stream_tap_and_detect_applied(client, env, monkeypatch, caplo
 
     # token doğrulaması
     monkeypatch.setattr(settings, "AUTH_REQUIRED", True)
-    monkeypatch.setattr(auth, "verify_token", lambda t: t == "iyi-token")
+    monkeypatch.setattr(auth, "user_for_token", lambda t: {"id": 1, "is_admin": 1} if t == "iyi-token" else None)
     from starlette.websockets import WebSocketDisconnect
 
     with pytest.raises(WebSocketDisconnect):

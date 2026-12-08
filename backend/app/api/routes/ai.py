@@ -88,6 +88,15 @@ async def generate_brief(
     return result
 
 
+def _legacy_template_owner_only() -> None:
+    """v2 şirket maili şablonu ilk hesabın kişisel metnidir; başka kullanıcıya açılmaz."""
+    from app.platform.tenancy import current_user_id
+
+    if current_user_id() != 1:
+        raise HTTPException(409, "Bu hazır mail şablonu yalnızca ilk hesap için. Onay kuyruğundaki "
+                                 "yapay zeka taslaklarını kullan.")
+
+
 @router.get("/profile")
 async def get_profile():
     return load_profile()
@@ -111,6 +120,7 @@ async def email_preview(
     settings: Settings = Depends(get_settings),
 ):
     """Gönderilecek maili göndermeden gösterir (arayüzdeki onay penceresi için)."""
+    _legacy_template_owner_only()
     company = await _load_company(company_id, db)
     subject, body = build_email(company)
     cv = _cv_path(settings)
@@ -139,6 +149,7 @@ async def send_email(
     email_service: EmailService = Depends(get_email_service),
     settings: Settings = Depends(get_settings),
 ):
+    _legacy_template_owner_only()
     company = await _load_company(request.company_id, db)
 
     if not company.contact_email:

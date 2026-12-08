@@ -26,6 +26,10 @@ def gmail_credentials(secret_store=None) -> tuple[str, str]:
         pwd = secret_store.get("gmail_app_password") or ""
     except Exception:
         pass
+    from app.platform.tenancy import current_user_id
+
+    if current_user_id() != 1:  # .env Gmail bilgisi yalnız taşınan ilk hesabındır
+        return (addr, pwd)
     return (addr or settings.GMAIL_ADDRESS, pwd or settings.GMAIL_APP_PASSWORD)
 
 

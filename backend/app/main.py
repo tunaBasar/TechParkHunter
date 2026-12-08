@@ -19,15 +19,30 @@ logger = get_logger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("TechPark Hunter API starting...")
-    db = get_db()
-    await db.init_db()
-    await get_job_store().init()
+    from app.platform import tenancy
+
+    tenancy.init_shared()
+    pending = tenancy.legacy_layout_pending()
+    if pending:
+        logger.error(pending)
+        raise RuntimeError(pending)
+
+    async def _init_user_tables():
+        # Kullanıcı DB şeması (her kullanıcı için, yeni kayıtta da). İşlerin
+        # zamanlayıcı kaydı da bu init'lerde; tekrar kayıt zararsız.
+        await get_db().init_db()
+        await get_job_store().init()
+        core_ai.init()
+        await alerts_routes.init()
+        outreach_routes.init()
+        apply_routes.init()
+        platform_setup.init_user()
+        mcp_server.init_user()
+
+    tenancy.register_user_initializer(_init_user_tables)
+    await tenancy.for_each_user(tenancy.init_user_storage, label="şema")
     logger.info("Database initialized")
     await platform_setup.startup()
-    core_ai.init()
-    await alerts_routes.init()
-    outreach_routes.init()
-    apply_routes.init()
     await mcp_server.startup(app)
     yield
     await apply_routes.shutdown()

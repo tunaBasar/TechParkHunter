@@ -44,7 +44,8 @@ def test_protected_returns_401(client):
     for path in ["/api/settings", "/api/secrets", "/api/export", "/api/applications", "/api/push/vapid-key"]:
         assert client.get(path).status_code == 401
     assert client.get("/api/settings", headers={"Authorization": "Bearer yanlis"}).status_code == 401
-    assert client.get("/api/auth/status").json() == {"initialized": False, "setup_code_required": True}
+    assert client.get("/api/auth/status").json() == {"initialized": False, "setup_code_required": True,
+                                                      "registration": "invite"}
 
 
 def test_auth_flow(client):

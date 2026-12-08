@@ -21,11 +21,25 @@ export type ProviderInput = { type: string; mode: string; label: string; secret?
 export const api = {
   auth: {
     status: (server: string) => request('GET', '/auth/status', S.AuthStatus, { auth: false, server }),
-    setup: (server: string, password: string, setup_code: string) =>
-      request('POST', '/auth/setup', S.Token, { auth: false, server, body: { password, setup_code } }),
-    login: (server: string, password: string) =>
-      request('POST', '/auth/login', S.Token, { auth: false, server, body: { password } }),
+    setup: (server: string, d: { setup_code: string; email: string; name: string; password: string }) =>
+      request('POST', '/auth/setup', S.Token, { auth: false, server, body: d }),
+    login: (server: string, email: string, password: string) =>
+      request('POST', '/auth/login', S.Token, { auth: false, server, body: { email, password } }),
+    register: (server: string, d: { invite_code: string; email: string; name: string; password: string }) =>
+      request('POST', '/auth/register', S.Token, { auth: false, server, body: d }),
+    me: () => get('/auth/me', S.User),
     logout: () => send('POST', '/auth/logout', S.Ok),
+    changePassword: (current_password: string, new_password: string) => send('POST', '/auth/password', S.Ok, { current_password, new_password }),
+  },
+  account: {
+    remove: (password: string) => send('DELETE', '/account', S.Ok, { password }),
+  },
+  admin: {
+    invites: () => get('/admin/invites', S.Invites),
+    createInvite: (note: string) => send('POST', '/admin/invites', S.Invite, note ? { note } : {}),
+    revokeInvite: (code: string) => send('DELETE', `/admin/invites/${encodeURIComponent(code)}`, S.Ok),
+    users: () => get('/admin/users', S.AdminUsers),
+    removeUser: (id: string | number) => send('DELETE', `/admin/users/${id}`, S.Ok),
   },
   settings: {
     get: () => get('/settings', S.Settings),

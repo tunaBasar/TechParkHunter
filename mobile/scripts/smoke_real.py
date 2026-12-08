@@ -5,11 +5,16 @@
 
 Ne yapar (eski Vite arayüzünün duman testi yaklaşımı):
 - backend/data ve backend/techpark_hunter.db'yi scratch dizine KOPYALAR
-  (~/.jcode/scratch/mobile_real/; browser_profile kopyalanmaz), giriş tablolarını kopyada sıfırlar.
-- Backend'i AUTH_REQUIRED=true ile scratch DATA_DIR/DATABASE_URL üzerinde başlatır, ilk kurulumu
-  API ile yapar, zamanlanmış toplamayı kapatır, örnek ilan/paket/kuyruk/alarm ekler.
+  (~/.jcode/scratch/mobile_real/; browser_profile kopyalanmaz), giriş tablolarını kopyada sıfırlar,
+  kopyayı `scripts.migrate_to_multiuser --apply` ile çok kullanıcılı yerleşime taşır (1 numaralı
+  yönetici = smoke hesabı).
+- Backend'i AUTH_REQUIRED=true ile scratch DATA_DIR/DATABASE_URL üzerinde başlatır, zamanlanmış
+  toplamayı kapatır, örnek ilan/paket/kuyruk/alarmı 1 numaralı kullanıcının DB'sine
+  (data/users/1/tph.db) ekler.
 - Uygulamayı `expo export --platform web` ile derler, statik sunar (SPA yedeği index.html).
-- Playwright 390x844: giriş ekranından şifreyle girer, tüm rotaları ve /kurulum sihirbazının
+- Playwright 390x844: giriş ekranından e-posta+şifreyle girer, /hesap ve /arkadaslar'ı gezer
+  (davet oluşturur, listede görür), ikinci hesabı davet koduyla kayıt ekranından açar ve onun
+  Akış/Başvurular ekranlarının boş geldiğini (yalıtım), /arkadaslar'ın "yetkin yok" dediğini denetler; tüm rotaları ve /kurulum sihirbazının
   4 adımını gezer, birkaç etkileşim yapar (filtre, sekme, seçim, açılır liste; gönderim/doldurma YOK).
   pageerror, console.error (Zod "[zod]" dahil), ErrorBoundary kartı, 5xx yanıt = hata.
 - Ekran görüntüleri: scratch/shots/. Çıkış kodu: hata yoksa 0.
@@ -37,10 +42,14 @@ MOBILE = ROOT / "mobile"
 SCRATCH = Path(os.environ.get("MOBILE_SMOKE_DIR", Path.home() / ".jcode/scratch/mobile_real"))
 SHOTS = SCRATCH / "shots"
 PASSWORD = "smoke-test-password-123"
+EMAIL = "smoke@ornek.test"
+NAME = "Smoke Test"
 
 ROUTES = ["/", "/basvurular", "/onay", "/ben", "/basvuran", "/hayat-belgesi", "/profil", "/saglayicilar",
           "/kaynaklar", "/firmalar", "/claude", "/ayarlar", "/ilan/smokejob1", "/ilan/smokejob2",
-          "/canli/yok", "/bildirimler"]
+          "/canli/yok", "/bildirimler", "/hesap", "/arkadaslar"]
+EMAIL2 = "arkadas@ornek.test"
+PASSWORD2 = "arkadas-parola-456"
 
 
 def free_port() -> int:
@@ -92,6 +101,13 @@ def prepare_scratch() -> tuple[Path, Path]:
                     pass
     (data / "setup_code.txt").unlink(missing_ok=True)
     SHOTS.mkdir(parents=True, exist_ok=True)
+    # Çok kullanıcılı yerleşime taşı (yalnız scratch kopyası). CV_PATH kopya dışına işaret etmesin.
+    env = {**os.environ, "DATA_DIR": str(data), "DATABASE_URL": str(db), "CV_PATH": str(SCRATCH / "yok.pdf"),
+           "CV_INVENTORY_PATH": str(data / "profile/cv_inventory.yaml")}
+    r = subprocess.run([sys.executable, "-m", "scripts.migrate_to_multiuser", "--email", EMAIL, "--name", NAME,
+                        "--password", PASSWORD, "--apply"], cwd=BACKEND, env=env, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"taşıma başarısız:\n{r.stdout}\n{r.stderr[-2000:]}")
     return data, db
 
 
@@ -146,6 +162,7 @@ def seed_rows(cv_pdf: Path) -> dict:
 
 
 def seed(db: Path, data: Path) -> None:
+    """`db` ve `data` kullanıcının (users/1) veritabanı ve dizinidir."""
     cv = data / "applications" / "packets" / "smokepkt1.pdf"
     cv.parent.mkdir(parents=True, exist_ok=True)
     cv.write_bytes(b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n")
@@ -217,6 +234,7 @@ def login_flow(br, web, api, errors):
     page.goto(web + "/", wait_until="networkidle")
     page.get_by_text("Devam etmek için giriş yap.").wait_for(timeout=20000)
     check(page, "/giris", errors, "giris")
+    page.get_by_label("E-posta", exact=True).fill(EMAIL)
     page.get_by_label("Şifre", exact=True).fill(PASSWORD)
     page.get_by_role("button", name="Giriş yap").click()
     page.get_by_text("Yeni ilanlar").first.wait_for(timeout=20000)
@@ -226,6 +244,84 @@ def login_flow(br, web, api, errors):
     check(page, "/giris -> akış", errors)
     page.context.close()
     return token
+
+
+def friends_flow(br, web, api, token, errors) -> str | None:
+    """Yönetici: /hesap ve /arkadaslar, davet oluştur; dönen davet kodu."""
+    current = {"route": "/hesap"}
+    page = new_page(br, errors, current, {"tph_server": api, "tph_token": token})
+    page.goto(web + "/hesap", wait_until="networkidle")
+    check(page, "/hesap", errors, "hesap_admin")
+    for t in (EMAIL, "Şifre değiştir", "Yönetici hesabı uygulamadan silinemez"):
+        if not page.get_by_text(t).count():
+            errors.append(f"/hesap: '{t}' görünmedi")
+    current["route"] = "/arkadaslar"
+    page.goto(web + "/arkadaslar", wait_until="networkidle")
+    check(page, "/arkadaslar", errors)
+    page.get_by_label("Not (isteğe bağlı)").fill("Smoke arkadaş")
+    page.get_by_role("button", name="Davet oluştur").click()
+    page.get_by_text("Davet kodu, 7 gün geçerli").wait_for(timeout=10000)
+    page.wait_for_timeout(800)
+    st, invites = http("GET", f"{api}/api/admin/invites", token=token)
+    code = invites[0]["code"] if st == 200 and invites else None
+    if not code:
+        errors.append("/arkadaslar: davet oluşmadı")
+    elif not page.get_by_text(code).count():
+        errors.append("/arkadaslar: yeni davet kodu ekranda yok")
+    if not page.get_by_text("Smoke arkadaş").count():
+        errors.append("/arkadaslar: davet listede notuyla görünmedi")
+    check(page, "/arkadaslar davet", errors, "arkadaslar_davet")
+    page.context.close()
+    return code
+
+
+def second_user_flow(br, web, api, code, errors) -> None:
+    """Davet koduyla kayıt; ikinci hesabın verisi boş (yalıtım), /arkadaslar kapalı."""
+    current = {"route": "/giris kayıt"}
+    page = new_page(br, errors, current, {"tph_server": api})
+    page.goto(web + "/", wait_until="networkidle")
+    page.get_by_text("Devam etmek için giriş yap.").wait_for(timeout=20000)
+    page.get_by_role("button", name="Davet kodum var").click()
+    page.get_by_label("Davet kodu", exact=True).fill(code)
+    page.get_by_label("Ad", exact=True).fill("Arkadaş Smoke")
+    page.get_by_label("E-posta", exact=True).fill(EMAIL2)
+    page.get_by_label("Şifre", exact=True).fill(PASSWORD2)
+    page.get_by_label("Şifre (tekrar)", exact=True).fill(PASSWORD2)
+    check(page, current["route"], errors, "kayit")
+    page.get_by_role("button", name="Kayıt ol").click()
+    page.wait_for_function("!!localStorage.getItem('tph_token')", timeout=20000)
+    page.wait_for_timeout(1500)
+    check(page, "/giris kayıt -> sonrası", errors, "kayit_sonrasi")
+    token2 = page.evaluate("localStorage.getItem('tph_token')")
+    st, me = http("GET", f"{api}/api/auth/me", token=token2)
+    if st != 200 or me.get("email") != EMAIL2 or me.get("is_admin"):
+        errors.append(f"kayıt: /auth/me beklenmedik: {st} {me}")
+    for r, name in (("/", "akis_2"), ("/basvurular", "basvurular_2")):
+        current["route"] = f"{r} (2. hesap)"
+        page.goto(web + r, wait_until="networkidle")
+        check(page, current["route"], errors, name)
+        for leak in ("Örnek Yazılım A.Ş.", "Junior Backend", "ÇokUzunFirmaAdı"):
+            if page.get_by_text(leak).count():
+                errors.append(f"{current['route']}: yalıtım ihlali, '{leak}' görünüyor")
+    if not page.get_by_text("Henüz başvuru yok").count():
+        errors.append("/basvurular (2. hesap): boş durum görünmedi")
+    current["route"] = "/ (2. hesap) boş"
+    page.goto(web + "/", wait_until="networkidle")
+    page.get_by_role("button", name="Tümü", exact=True).first.click()
+    page.wait_for_timeout(800)
+    if not page.get_by_text("Bu filtrede ilan yok").count():
+        errors.append("/ (2. hesap): akış boş değil")
+    current["route"] = "/arkadaslar (2. hesap)"
+    page.goto(web + "/arkadaslar", wait_until="networkidle")
+    check(page, current["route"], errors, "arkadaslar_2")
+    if not page.get_by_text("Bu işlem için yetkin yok.").count():
+        errors.append("/arkadaslar (2. hesap): 'yetkin yok' görünmedi")
+    current["route"] = "/hesap (2. hesap)"
+    page.goto(web + "/hesap", wait_until="networkidle")
+    check(page, current["route"], errors, "hesap_2")
+    if not page.get_by_role("button", name="Hesabımı sil").count():
+        errors.append("/hesap (2. hesap): 'Hesabımı sil' yok")
+    page.context.close()
 
 
 def crawl(br, web, api, token, errors):
@@ -337,16 +433,15 @@ def main() -> int:
     srv = None
     try:
         wait_http(f"{api}/api/auth/status")
-        http("GET", f"{api}/api/auth/status")
-        code = (data / "setup_code.txt").read_text().strip()
-        st, res = http("POST", f"{api}/api/auth/setup", {"password": PASSWORD, "setup_code": code})
+        st, res = http("POST", f"{api}/api/auth/login", {"email": EMAIL, "password": PASSWORD})
         assert st == 200, (st, res)
         token = res["token"]
         http("PUT", f"{api}/api/settings", {"collect_times": []}, token)
         http("GET", f"{api}/api/jobs/{'smokejob1'}/packet", token=token)  # packets tablosunu oluşturur
         http("GET", f"{api}/api/alerts", token=token)
         http("GET", f"{api}/api/queue", token=token)
-        seed(db, data)
+        udir = data / "users" / "1"  # taşınan 1 numaralı hesabın dizini ve DB'si
+        seed(udir / "tph.db", udir)
 
         dist = SCRATCH / "web"
         if os.environ.get("SKIP_EXPORT") != "1" or not dist.exists():
@@ -361,6 +456,9 @@ def main() -> int:
             token2 = login_flow(br, web, api, errors) or token
             crawl(br, web, api, token2, errors)
             wizard(br, web, api, token2, errors)
+            code = friends_flow(br, web, api, token2, errors)
+            if code:
+                second_user_flow(br, web, api, code, errors)
             br.close()
     finally:
         if srv:

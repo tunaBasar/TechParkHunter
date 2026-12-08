@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api';
 import { useAuth } from '@/lib/auth';
 import { AppUpdateCard } from '@/features/push';
+import { showFriends } from '@/lib/account';
 import { Card, ListRow, Pill, Screen, SectionTitle, Txt, type IconName } from '@/ui';
 
 const ITEMS: [Href, string, IconName, string][] = [
@@ -10,6 +11,10 @@ const ITEMS: [Href, string, IconName, string][] = [
   ['/hayat-belgesi', 'Hayat Belgesi', 'document-text-outline', 'Belgeler ve zenginleştirme önerileri'],
   ['/profil', 'Arama Profili', 'compass-outline', 'Tercihlerin, her yapay zeka işine eklenir'],
 ];
+export const ACCOUNT: [Href, string, IconName, string][] = [
+  ['/hesap' as Href, 'Hesap', 'person-circle-outline', 'Şifre, dışa aktarma, çıkış, hesabı sil'],
+];
+export const FRIENDS: [Href, string, IconName, string] = ['/arkadaslar' as Href, 'Arkadaşlar', 'people-outline', 'Davetler ve kullanıcılar'];
 const SYSTEM: [Href, string, IconName, string][] = [
   ['/saglayicilar', 'Sağlayıcılar', 'hardware-chip-outline', 'Yapay zeka anahtarları ve görev ataması'],
   ['/kaynaklar', 'Kaynaklar ve alarmlar', 'radio-outline', 'İlan siteleri, girişler, iş alarmları'],
@@ -21,7 +26,7 @@ const SYSTEM: [Href, string, IconName, string][] = [
 
 export default function Me() {
   const router = useRouter();
-  const { server } = useAuth();
+  const { server, user } = useAuth();
   const sug = useQuery({ queryKey: ['suggestions'], queryFn: api.knowledge.suggestions });
   const pending = (sug.data ?? []).filter((s) => s.status === 'pending').length;
   const prov = useQuery({ queryKey: ['providers'], queryFn: api.ai.providers });
@@ -48,6 +53,11 @@ export default function Me() {
   return (
     <Screen keyboard={false}>
       <AppUpdateCard />
+      <Card>
+        <Txt variant="title">{user?.name ?? ''}</Txt>
+        <Txt muted selectable>{user?.email ?? ''}</Txt>
+      </Card>
+      <Card style={{ paddingVertical: 0 }}>{rows(showFriends(user) ? [...ACCOUNT, FRIENDS] : ACCOUNT)}</Card>
       <SectionTitle>Profilim</SectionTitle>
       <Card style={{ paddingVertical: 0 }}>{rows(ITEMS)}</Card>
       <SectionTitle>Sistem</SectionTitle>

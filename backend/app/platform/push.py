@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from app.platform.db import connect
-from app.platform.secrets import get_secret_store
+from app.platform.secrets import get_secret_store, get_shared_secret_store
 
 log = logging.getLogger(__name__)
 VAPID_PRIVATE = "vapid_private_pem"
@@ -74,6 +74,31 @@ def save_device(token: str, platform: str, app_version: str = "") -> None:
         c.execute("INSERT INTO push_devices (token, platform, app_version, created_at, last_seen) VALUES (?,?,?,?,?) "
                   "ON CONFLICT(token) DO UPDATE SET platform=excluded.platform, app_version=excluded.app_version, "
                   "last_seen=excluded.last_seen", (token, platform, app_version, now, now))
+    _release_from_other_users(token)
+
+
+def _release_from_other_users(token: str) -> None:
+    """Aynı telefon başka hesapla oturum açtıysa eski hesabın bildirimleri oraya gitmesin."""
+    import sqlite3
+
+    from app.platform import tenancy
+
+    me = tenancy.current()
+    if me.legacy:
+        return
+    for uid in tenancy.user_ids():
+        if uid == me.id:
+            continue
+        path = tenancy.user_db_path(uid)
+        try:
+            c = sqlite3.connect(path, timeout=15)
+            try:
+                c.execute("DELETE FROM push_devices WHERE token=?", (token,))
+                c.commit()
+            finally:
+                c.close()
+        except sqlite3.Error:
+            pass
 
 
 def delete_device(token: str) -> None:
@@ -108,7 +133,7 @@ def validate_service_account(raw) -> dict:
 
 
 def _fcm_info(store=None) -> dict | None:
-    raw = (store or get_secret_store()).get(FCM_SECRET)
+    raw = (store or get_shared_secret_store()).get(FCM_SECRET)
     if not raw:
         return None
     try:
@@ -271,7 +296,7 @@ def send_push(title: str, body: str, url: str = "/") -> int:
     except Exception:
         log.exception("Web Push kanalı hata verdi")
     try:
-        sent += _send_fcm(title, body, url, get_secret_store())
+        sent += _send_fcm(title, body, url, get_shared_secret_store())
     except Exception as e:
         log.warning("FCM kanalı hata verdi (%s)", type(e).__name__)
     return sent

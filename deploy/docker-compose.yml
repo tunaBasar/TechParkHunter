@@ -10,8 +10,10 @@ services:
       TZ: "Europe/Istanbul"
       TRUSTED_PROXIES: "127.0.0.1,::1,172.16.0.0/12,10.0.0.0/8"
     volumes:
+      # Çok kullanıcılı yerleşim: her şey DATA_DIR=/app/data'da (shared.db, users/<id>/tph.db).
       - data:/app/data
-      - db:/db
+      # Eski tek kullanıcılı veritabanı: yalnızca taşıma kaynağı, salt okunur.
+      - db:/db:ro
       - ./apk:/app/apk:ro
     shm_size: "1gb"
     expose:
