@@ -47,6 +47,8 @@ async def startup() -> None:
         s = get_settings()
         await collect_and_score(s.DATA_DIR, s.CV_INVENTORY_PATH, get_job_store())
 
+    from app.live.refresh import refresh_job, refresh_times
+    scheduler.register_job("session_refresh", refresh_job, times=refresh_times)
     scheduler.register_job("collect_jobs", collect, times=lambda: get_setting("collect_times"))
     scheduler.start()
 

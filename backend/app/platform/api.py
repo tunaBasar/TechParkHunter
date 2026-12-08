@@ -19,19 +19,34 @@ from app.platform.settings import DEFAULTS, all_settings, set_setting
 router = APIRouter()
 
 
+def _settings_view() -> dict:
+    from app.apply import easy_apply as ea
+
+    return {**all_settings(), "easy_apply_remaining_today": ea.status()["remaining_today"]}
+
+
 @router.get("/settings")
 async def read_settings():
-    return all_settings()
+    return _settings_view()
 
 
 @router.put("/settings")
 async def update_settings(body: dict[str, Any]):
+    body = {k: v for k, v in body.items() if k != "easy_apply_remaining_today"}  # salt okunur
     for k in body:
         if k not in DEFAULTS:
             raise HTTPException(400, f"Bilinmeyen ayar: {k}")
+    from app.apply import easy_apply as ea
+
     for k, v in body.items():
+        if k == "easy_apply_enabled":
+            v = v is True
+        elif k == "easy_apply_daily_limit":
+            v = ea.clamp_daily(v)
+        elif k == "easy_apply_min_interval_sec":
+            v = ea.clamp_interval(v)
         set_setting(k, v)
-    return all_settings()
+    return _settings_view()
 
 
 class SecretBody(BaseModel):

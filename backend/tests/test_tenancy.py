@@ -304,6 +304,8 @@ def _make_data_for_a(c, ha, aid, root):
     assert c.put(f"/api/secrets/{M}_ozel", headers=ha, json={"value": f"{M}-deger"}).status_code == 200
     r = c.put("/api/applicant", headers=ha, json={"values": {"first_name": M, "email": f"{M.lower()}@example.com"}})
     assert r.status_code == 200, r.text
+    r = c.post("/api/fill/saved-answers", headers=ha, json={"items": [{"question": f"{M} sorusu", "value": f"{M} cevabı"}]})
+    assert r.status_code == 200, r.text
     assert c.post("/api/push/devices", headers=ha, json={"token": f"{M}-fcm", "platform": "android"}).status_code == 200
     # Ana firma listesinden gelen ortak firmaya A not düşer
     r = c.get("/api/companies/", headers=ha).json()
@@ -359,11 +361,12 @@ def test_isolation_all_get_endpoints(app_client, multiuser):
     seen_by_a = 0
     for path in ["/api/jobs/", "/api/profile/prompt", "/api/knowledge/docs", "/api/ai/providers",
                  "/api/secrets", "/api/notifications", "/api/applications", "/api/queue", "/api/live/sessions",
-                 "/api/mcp/clients", "/api/applicant", f"/api/companies/{ids['company_id']}", "/api/alerts"]:
+                 "/api/mcp/clients", "/api/applicant", f"/api/companies/{ids['company_id']}", "/api/alerts",
+                 "/api/fill/saved-answers", "/api/fill/profile"]:
         r = c.get(path, headers=ha)
         assert r.status_code == 200, (path, r.text)
         seen_by_a += M in r.text
-    assert seen_by_a == 13
+    assert seen_by_a == 15
 
     routes = _get_routes(app)
     fill = {"job_id": ids["job_id"], "packet_id": ids["packet_id"], "company_id": ids["company_id"],

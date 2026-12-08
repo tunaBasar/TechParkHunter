@@ -17,6 +17,14 @@ def _restore_portability():
     portability._sections.update(saved)
 
 
+@pytest.fixture(autouse=True)
+def _no_check_cache(monkeypatch):
+    from app.live import cookies as ck
+
+    monkeypatch.setattr(ck, "CACHE_SECONDS", {})
+    monkeypatch.setattr(ck, "DEFAULT_CACHE_SECONDS", 0)
+
+
 class FlakyCtx(FakeCtx):
     """İlk `fails` açılışta Playwright hatası fırlatır."""
 
@@ -47,7 +55,7 @@ def test_retry_once_on_transient_error(client, monkeypatch, caplog):
     ctx = FlakyCtx(1)
     monkeypatch.setattr(b, "browser_session", _fake_session(ctx))
     r = client.post("/api/live/sites/linkedin/check", headers=client.h)
-    assert r.json() == {"site": "linkedin", "logged_in": True, "reason": "verified"}
+    assert r.json() == {"site": "linkedin", "logged_in": True, "reason": "verified", "cached": False}
     assert ctx.opened == 2
     ctx2 = FlakyCtx(5)
     monkeypatch.setattr(b, "browser_session", _fake_session(ctx2))
@@ -105,7 +113,7 @@ def test_check_409_for_phone_sites_and_none(client, monkeypatch):
     assert r.status_code == 409 and "telefon" in r.json()["detail"]
     assert client.post("/api/live/sites/yok/check", headers=client.h).status_code == 404
     r = client.post("/api/live/sites/kariyernet/check", headers=client.h)
-    assert r.status_code == 200 and r.json() == {"site": "kariyernet", "logged_in": None, "reason": "no_check"}
+    assert r.status_code == 200 and r.json() == {"site": "kariyernet", "logged_in": None, "reason": "no_check", "cached": False}
     assert client.post("/api/live/sites/linkedin/check").status_code == 401
 
 

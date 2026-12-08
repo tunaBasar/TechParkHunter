@@ -322,7 +322,8 @@ def patch_packet(packet_id: str, cover_letter: str | None = None, answers: list 
     return get_packet(packet_id)
 
 
-async def mark_applied(packet_id: str, *, via: str = "manual") -> dict:
+async def mark_applied(packet_id: str, *, via: str = "manual", channel: str | None = None,
+                       notes: str | None = None) -> dict:
     """Paketi başvuruldu yapar, ilanı applied'a çeker, başvuru geçmişine yazar, bildirir."""
     from app.platform.applications import insert_records
     from app.platform.push import send_push
@@ -341,9 +342,9 @@ async def mark_applied(packet_id: str, *, via: str = "manual") -> dict:
     except Exception:
         log.exception("İlan durumu güncellenemedi")
     insert_records([{"company": p["company"], "position": p["title"],
-                     "channel": getattr(job, "source", "") or "form", "location": getattr(job, "location", "") or "",
+                     "channel": channel or getattr(job, "source", "") or "form", "location": getattr(job, "location", "") or "",
                      "applied_at": now[:10], "status": "başvuruldu",
-                     "notes": f"TechParkHunter paketi ({'otomatik algılandı' if via == 'auto' else 'elle bildirildi'})",
+                     "notes": notes or f"TechParkHunter paketi ({'otomatik algılandı' if via == 'auto' else 'elle bildirildi'})",
                      "source_ref": job_ref(p["job_id"]), "cv_path": p.get("cv_path", "")}])
     try:
         await asyncio.to_thread(send_push, "Başvuru kaydedildi", f"{p['company']} · {p['title']}",

@@ -133,8 +133,9 @@ def test_cookies_added_with_url_and_no_value_leak(client, monkeypatch, caplog):
     assert r.status_code == 200, r.text
     j = r.json()
     assert j["ok"] and j["site"] == "linkedin" and j["added"] == 2 and j["logged_in"] is True
-    assert ctx.added == [[{"name": "li_at", "value": SECRET, "url": "https://www.linkedin.com"},
+    assert [[{k: v for k, v in c.items() if k != "expires"} for c in batch] for batch in ctx.added] == [[{"name": "li_at", "value": SECRET, "url": "https://www.linkedin.com"},
                           {"name": "JSESSIONID", "value": "v2", "url": "https://www.linkedin.com"}]]
+    assert all(c["expires"] > 0 for c in ctx.added[0])
     assert SECRET not in r.text and SECRET not in caplog.text
 
 

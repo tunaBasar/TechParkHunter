@@ -21,6 +21,9 @@ live_router = APIRouter()
 
 def include(app) -> None:
     app.include_router(router, prefix="/api", tags=["apply"])
+    from app.apply.fill_routes import router as fill_router
+
+    app.include_router(fill_router, prefix="/api", tags=["fill"])
     app.include_router(live_router, prefix="/api/live", tags=["live"])
 
 
@@ -193,6 +196,7 @@ async def live_sites():
 @live_router.get("/sites/status")
 async def live_sites_status():
     """Tarayıcı açmaz: çerez var mı + son kontrol sonucu (kullanıcı DB'sinden)."""
+    from app.live import cookies as ck
     from app.live.cookies import cookies_marked, load_last_checks
     from app.live.sites import SITES
 
@@ -201,7 +205,8 @@ async def live_sites_status():
     for s in SITES:
         last = checks.get(s["site"])
         out.append({"site": s["site"], "cookies_present": s["site"] in marked or bool(isinstance(last, dict) and last.get("logged_in")),
-                    "last_check": last if isinstance(last, dict) else None})
+                    "last_check": last if isinstance(last, dict) else None,
+                    "needs_reconnect": ck.needs_reconnect(s["site"], last, marked)})
     return out
 
 
@@ -220,7 +225,10 @@ async def live_site_check(site: str):
     if info["check"] == "none" or not info.get("check_url"):
         logged_in, reason = None, "no_check"
         ck.save_last_check(site, logged_in, reason)
-        return {"site": site, "logged_in": logged_in, "reason": reason}
+        return {"site": site, "logged_in": logged_in, "reason": reason, "cached": False}
+    cached = ck.cached_check(site)
+    if cached is not None:
+        return cached
     try:
         await live_sessions_mod.manager.free_for_login()
         async with browser_session(headless=live_sessions_mod.HEADLESS, lock_timeout=5) as ctx:
@@ -231,7 +239,7 @@ async def live_site_check(site: str):
         raise HTTPException(409, "Tarayıcı şu an meşgul, birazdan tekrar dene")
     except Exception as exc:
         raise HTTPException(502, f"Kontrol yapılamadı: {type(exc).__name__}")
-    return {"site": site, "logged_in": logged_in, "reason": reason}
+    return {"site": site, "logged_in": logged_in, "reason": reason, "cached": False}
 
 
 class CookieItem(BaseModel):

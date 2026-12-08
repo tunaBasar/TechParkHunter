@@ -248,3 +248,106 @@ Zamanlanmış işler: `outreach_drafts` (3 saatte bir, eşik üstü ilanlar), `o
 `daily_email_limit`/`daily_invite_limit` gönderme fonksiyonlarında zorunlu; gönderimler 2-5 dk
 aralıklı; LinkedIn haftalık limit/uyarı/captcha/giriş duvarında hemen durur, push gider; aynı
 adres/şirkete ikinci mail yazılmaz (outbox geçmişi + kuyruk).
+
+## Faz B: doldurma motoru, Easy Apply, URL kaydetme, oturum tazeleme (`backend-b`)
+
+Hepsi kullanıcı kapsamlıdır (belirteçin sahibinin DB'si). Kod: `backend/app/apply/{fill,fill_routes,easy_apply}.py`,
+`backend/app/jobs/save_url.py`, `backend/app/live/{cookies,refresh}.py`. Yeni tablolar (`saved_answers`,
+`easy_apply_approvals`) kullanıcı DB'sinde ilk kullanımda oluşur, göç gerekmez.
+
+### Doldurma
+
+`GET /api/fill/profile` (sır yok; `full_name` türetilmiştir):
+```json
+{"first_name": "Deniz", "middle_name": "", "last_name": "Örnek", "cv_display_name": "", "email": "deniz@ornek.example",
+ "phone": "+90 555 000 00 00", "city": "Ankara", "district": "", "postal_code": "06000", "country": "Türkiye", "address": "",
+ "linkedin": "linkedin.com/in/deniz-ornek", "github": "", "portfolio": "", "headline": "", "current_company": "",
+ "university": "", "degree": "", "graduation_year": "", "pronouns": "", "full_name": "Deniz Örnek"}
+```
+
+`GET /api/jobs/{job_id}/fill-context` (ilan yoksa 404; paket yoksa `packet: null`; `cv_url` CV yoksa `""`):
+```json
+{"job": {"id": "manual_1a2b3c4d5e6f", "title": "Backend Developer", "company": "Örnek Yazılım",
+         "url": "https://jobs.example/1", "apply_url": "https://boards.greenhouse.io/x/jobs/1", "source": "manual"},
+ "packet": {"id": "ab12cd34ef56", "status": "ready", "lang": "tr", "cover_letter": "Merhaba, ...",
+            "answers": [{"question": "Maaş beklentiniz", "answer": "Görüşmede konuşalım."}],
+            "cv_url": "/api/packets/ab12cd34ef56/cv.pdf"},
+ "saved_answers": [{"id": 1, "question": "Çalışma şekli", "value": "Hibrit"}],
+ "easy_apply": {"enabled": false, "remaining_today": 10, "min_interval_sec": 180}}
+```
+
+`POST /api/fill/answers` (en fazla 30 soru, fazlası 422). İstek:
+```json
+{"job_id": "manual_1a2b3c4d5e6f", "url": "https://boards.greenhouse.io/x/jobs/1", "lang": "tr",
+ "questions": [{"key": "q1", "label": "Maaş beklentiniz nedir?", "type": "textarea", "required": true},
+               {"key": "q2", "label": "Çalışma şekli", "type": "select", "required": false, "options": ["Ofis", "Hibrit", "Uzaktan"]}]}
+```
+Yanıt (girdi sırası korunur; `source`: `saved` | `packet` | `ai` | `none`):
+```json
+{"answers": [{"key": "q1", "value": "Görüşmede konuşalım.", "source": "packet"},
+             {"key": "q2", "value": "Hibrit", "source": "saved"}]}
+```
+Sıra: kayıtlı cevap (normalize soru anahtarı) -> paket (ön yazı, birebir ya da anahtar sözcükle eşleşen soru) -> yapay zeka
+`answers` görevi (tek çağrı; metin `finalize_text`'ten geçer, dayanaksız/boşalan cevap `null`) -> `none`. Seçenekli soruda değer
+yalnız seçeneklerden biridir (büyük/küçük harf farkı seçeneğin kendi yazımına çevrilir), yoksa `null`. Şifre/TC benzeri sorular ve
+`password`/`file` tipleri her zaman `null` ve yapay zekaya gitmez. Sağlayıcı yok ya da hata: saved/packet dışındakiler `null`, 200.
+
+Kayıtlı cevaplar:
+- `GET /api/fill/saved-answers` -> `[{"id": 1, "question": "Çalışma şekli", "value": "Hibrit"}]`
+- `POST /api/fill/saved-answers {"items": [{"question", "value"}]}` (1-50 öğe; aynı normalize soru anahtarı günceller) -> `ok: true` ile birlikte
+  `{"items": [{"id": 1, "question": "...", "value": "..."}], "rejected": [{"question": "Şifreniz", "reason": "sensitive"}]}`.
+  `reason`: `sensitive` | `empty_question` | `bad_value` | `limit` (en fazla 500 kayıt). Hiçbiri kaydedilemediyse 422.
+- `PATCH /api/fill/saved-answers/{id} {"value"}` -> öğe; `DELETE` -> `{"ok": true}`. Bilinmeyen id (başka kullanıcınınki dahil) 404.
+
+### Gözlenen başvuru
+
+`POST /api/applications/observed`:
+```json
+{"job_id": "manual_1a2b3c4d5e6f", "url": "https://boards.greenhouse.io/x/jobs/1", "company": "Örnek Yazılım",
+ "title": "Backend Developer", "ats": "greenhouse", "evidence": "submit_click", "via": "in_app"}
+```
+`evidence`: `submit_click | form_submit | success_text | url_change`; `via`: `in_app | easy_apply`; `job_id` ya da `url` zorunlu (422).
+İlan bulunamazsa `url`'den kaynağı `observed` olan bir ilan açılır. Yanıt: `{"ok": true, "application_id": 7, "duplicate": false}`;
+aynı iş tekrar gelirse `{"ok": true, "application_id": 7, "duplicate": true}` ve yeni kayıt yok. İş ve paket `applied` olur (paket yoksa
+boş bir paket açılır), başvuru geçmişine yazılır: `channel` = `via` değeri, `notes` = `"in_app; kanıt: submit_click; ats: greenhouse"`.
+
+### Easy Apply
+
+Ayarlar `GET/PUT /api/settings` içinde: `easy_apply_enabled` (false), `easy_apply_daily_limit` (10, PUT'ta 0-25'e sıkıştırılır),
+`easy_apply_min_interval_sec` (180, PUT'ta alt sınır 60). `GET/PUT /api/settings` yanıtına salt okunur `easy_apply_remaining_today` (bugünkü kalan hak) eklenir; PUT gövdesinde gönderilirse yok sayılır. Sayaç/aralık kodla uygulanır.
+
+`POST /api/easy-apply/approvals {"job_id"?, "url", "company"?, "title"?, "snapshot_hash"}` (hash 8-128 karakter):
+```json
+{"approval_id": "Xk3r0Pq9LmZ1aBcD", "expires_at": "2026-12-08T16:45:00+00:00"}
+```
+Süre 120 sn. Hatalar `{"detail": "..."}`: 403 mod kapalı; 409 bu ilana ya da aynı firmaya (`company_history`, hukuki ek farkı yok sayılır)
+önceden başvuruldu; 429 `{"detail": "...", "retry_after": 142}` (+ `Retry-After` başlığı) günlük sınır (gece yarısına kadar saniye) ya da
+önceki onaydan beri `min_interval` dolmadı. Kontrol sırası 403, 409, 429. Sayaç onay verilince düşer (`fill-context.easy_apply.remaining_today`).
+
+`POST /api/easy-apply/approvals/{id}/result {"snapshot_hash", "ok": true, "reason"?}` -> `ok` ise
+`{"ok": true, "application_id": 7, "duplicate": false}` (`observed` ile aynı yol, `via: "easy_apply"`, kanal `easy_apply`, ats `linkedin`);
+`ok: false` ise `{"ok": false, "application_id": null, "duplicate": false}` kayıt yazılmaz. Tek kullanımlık: ikinci çağrı 409; hash farklıysa 409
+(onay yanmaz); bilinmeyen ya da başka kullanıcının onayı 404. Sonuç, onay süresi dolduktan sonra gelse de kaydedilir (tıklama süre içindeydi).
+
+### URL kaydetme
+
+`POST /api/jobs/save-url {"url", "title"?, "text"?}` -> `{"job_id": "shared_0123456789ab", "created": true}`. URL normalize edilir (izleme
+parametreleri atılır); aynı URL tekrar gelirse sayfa çekilmez, `created: false`. LinkedIn, Indeed, Kariyer.net, Secretcv sayfaları çekilmez,
+paylaşılan `title`/`text` kullanılır. Diğer herkese açık sayfalar tek GET ile çekilir (10 sn, en çok 2 MB, en çok 3 yönlendirme, özel/yerel
+adresler reddedilir) ve JSON-LD `JobPosting` ayrıştırılır (yoksa okunabilir metin). Paylaşılan başlık/metin sayfadakinin önüne geçer. Sayfa
+okunamadı/çok büyükse paylaşılan başlık ya da metinle kayıt açılır; hiçbiri yoksa 422. Geçersiz şema (`javascript:`, `ftp:`) 422.
+Kaynak `shared`, ATS puanlama hattına normal yoldan girer.
+
+### Oturum tazeleme
+
+- `POST /api/live/cookies`: `expires` gelmeyen her çereze şimdi + 365 gün eklenir.
+- `POST /api/live/sites/{site}/check` yanıtı artık `cached` taşır: `{"site": "linkedin", "logged_in": true, "reason": "verified", "cached": true}`.
+  Son kontrol LinkedIn için 15 dk'dan, diğerleri için 2 dk'dan yeniyse tarayıcı açılmadan o sonuç döner (`error` sonucu önbelleğe girmez).
+  HTTP 429 -> `{"site": "linkedin", "logged_in": null, "reason": "rate_limited", "cached": false}`, yeniden deneme yok. `reason` değerlerine
+  `rate_limited` eklendi (`cookies` yanıtında da çıkabilir).
+- `GET /api/live/sites/status` öğelerine `needs_reconnect: bool` (çerez aktarılmış ya da bir zamanlar doğrulanmış ve son kontrol `not_logged_in`):
+  `{"site": "linkedin", "cookies_present": true, "last_check": {"at": "...", "logged_in": false, "reason": "not_logged_in"}, "needs_reconnect": true}`.
+- Günlük işi `session_refresh` (kullanıcı kapsamlı): `check: "server"` ve çerezi aktarılmış her site için günde en çok bir kez, kullanıcıya ve güne
+  göre sabit rastgele bir saatte (09:00-22:00). Son 20 saatte doğrulanmış kontrolü olan ya da son 24 saatte `rate_limited` alan site atlanır;
+  tarayıcı meşgulse ertelenir. Geçiş son BİLİNEN duruma göre değerlendirilir (`rate_limited`, `error`, `blocked`, `no_check` sonuçları bilinen durumu değiştirmez): doğrulanmıştan `not_logged_in`'e geçişte (her kontrol yolunda) bir kez push, `not_logged_in` tekrarlarında yok, yeniden doğrulanınca sıfırlanır: başlık "Platform bağlantısı koptu",
+  gövde "{label} bağlantısı koptu. Platformlar'dan yeniden bağlan.", url `/platformlar`.
