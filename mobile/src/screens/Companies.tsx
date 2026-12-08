@@ -5,6 +5,7 @@ import { api } from '@/api';
 import type { Company } from '@/api/schemas';
 import { useRefresh } from '@/lib/hooks';
 import { space } from '@/theme';
+import { READABLE } from '@/lib/layout';
 import { Button, Card, Empty, ErrorBox, Field, Loading, Pill, Row, Sheet, Txt, type Tone } from '@/ui';
 
 const ST: Record<string, [string, Tone]> = { not_applied: ['Başvurulmadı', 'skip'], applied: ['Başvuruldu', 'info'], interview: ['Mülakat', 'apply'], rejected: ['Reddedildi', 'danger'] };
@@ -81,4 +82,4 @@ export default function Companies() {
   );
 }
 
-const styles = StyleSheet.create({ list: { padding: space.lg, paddingBottom: space.xxl * 2 } });
+const styles = StyleSheet.create({ list: { padding: space.lg, paddingBottom: space.xxl * 2, width: '100%', maxWidth: READABLE, alignSelf: 'center' } });

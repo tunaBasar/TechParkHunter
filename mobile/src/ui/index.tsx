@@ -20,6 +20,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { font, radius, space, useTheme, type Colors } from '@/theme';
+import { READABLE } from '@/lib/layout';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -456,8 +457,8 @@ const styles = StyleSheet.create({
   btnText: { fontSize: font.body, fontWeight: '700', flexShrink: 1 },
   iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
   card: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.sm },
-  screen: { padding: space.lg, gap: space.md, paddingBottom: 120 },
-  bottomBar: { flexDirection: 'row', gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth },
+  screen: { padding: space.lg, gap: space.md, paddingBottom: 120, width: '100%', maxWidth: READABLE, alignSelf: 'center' },
+  bottomBar: { width: '100%', maxWidth: READABLE, alignSelf: 'center', flexDirection: 'row', gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth },
   pill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, alignSelf: 'flex-start' },
   score: { minWidth: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
   chip: { minHeight: 40, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -469,6 +470,6 @@ const styles = StyleSheet.create({
   textarea: { minHeight: 120, paddingTop: space.md, textAlignVertical: 'top' },
   checkbox: { width: 26, height: 26, borderRadius: 7, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   listRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56, paddingVertical: space.sm, borderBottomWidth: StyleSheet.hairlineWidth },
-  sheet: { borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingHorizontal: space.lg, paddingTop: space.sm, maxHeight: '90%' },
+  sheet: { width: '100%', maxWidth: 640, alignSelf: 'center', borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingHorizontal: space.lg, paddingTop: space.sm, maxHeight: '90%' },
   grabber: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, marginBottom: space.sm },
 });

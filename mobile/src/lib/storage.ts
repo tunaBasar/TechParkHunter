@@ -20,7 +20,9 @@ export async function setItem(key: string, value: string | null): Promise<void> 
 }
 
 export const KEYS = { token: 'tph_token', server: 'tph_server' } as const;
-export const DEFAULT_SERVER = 'https://82-70-229-159.sslip.io';
+export const MOBILE_DEFAULT_SERVER = 'https://82-70-229-159.sslip.io';
+/** Web (masaüstü) sürümü arayüzü sunan sunucunun kendisiyle konuşur (aynı köken); telefonda sabit varsayılan. */
+export const DEFAULT_SERVER = web && typeof window !== 'undefined' && window.location?.origin?.startsWith('http') ? window.location.origin : MOBILE_DEFAULT_SERVER;
 
 export function normalizeServer(input: string): string {
   let s = input.trim().replace(/\/+$/, '');

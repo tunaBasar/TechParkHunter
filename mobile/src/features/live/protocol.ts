@@ -12,7 +12,25 @@ import { z } from 'zod';
 /** Sunucunun tanıdığı tuşlar (backend/app/live/sessions.py KEYS). */
 export const SERVER_KEYS = ['Enter', 'Tab', 'Backspace', 'Escape'] as const;
 export const ARROW_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'] as const;
-export type LiveKey = (typeof SERVER_KEYS)[number] | (typeof ARROW_KEYS)[number];
+export const NAV_KEYS = ['Home', 'End', 'PageUp', 'PageDown'] as const;
+export type LiveKey = (typeof SERVER_KEYS)[number] | (typeof ARROW_KEYS)[number] | (typeof NAV_KEYS)[number];
+const ALL_KEYS = new Set<string>([...SERVER_KEYS, ...ARROW_KEYS, ...NAV_KEYS]);
+
+/**
+ * Masaüstü fiziksel klavye: KeyboardEvent -> sunucu mesajı. Yazdırılabilir tek karakter `text`,
+ * tanınan tuşlar `key`; Ctrl/Cmd/Alt kombinasyonları (Ctrl+V yapıştırma dahil) tarayıcıya bırakılır (null).
+ */
+export function keyEventToMsg(e: { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; isComposing?: boolean }): ClientMsg | null {
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return null;
+  if (ALL_KEYS.has(e.key)) return { type: 'key', key: e.key as LiveKey };
+  if (e.key.length === 1 || [...e.key].length === 1) return { type: 'text', value: e.key };
+  return null;
+}
+
+/** Fare tekerleği: piksel/satır/sayfa kipini piksele çevirir. */
+export function wheelToDy(deltaY: number, deltaMode = 0): number {
+  return deltaMode === 1 ? deltaY * 40 : deltaMode === 2 ? deltaY * 800 : deltaY;
+}
 
 export type ClientMsg =
   | { type: 'tap'; x: number; y: number }

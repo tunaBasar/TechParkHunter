@@ -29,7 +29,8 @@ const Bullets = ({ items }: { items: string[] }) => (
   </Stack>
 );
 
-export default function JobDetail({ id }: { id: string }) {
+/** `embedded`: masaüstünde Akış'ın sağ panelinde; başlığı değiştirmez, geçince `onSkipped` çağrılır. */
+export default function JobDetail({ id, embedded, onSkipped }: { id: string; embedded?: boolean; onSkipped?: () => void }) {
   const router = useRouter();
   const navigation = useNavigation();
   const [noProv, setNoProv] = useState(false);
@@ -40,8 +41,8 @@ export default function JobDetail({ id }: { id: string }) {
   const j = q.data;
 
   useLayoutEffect(() => {
-    if (j) navigation.setOptions({ title: j.company || 'İlan' });
-  }, [navigation, j]);
+    if (j && !embedded) navigation.setOptions({ title: j.company || 'İlan' });
+  }, [navigation, j, embedded]);
 
   const noProvider = (e: unknown) => {
     if (e instanceof ApiError && e.status === 409) {
@@ -53,7 +54,7 @@ export default function JobDetail({ id }: { id: string }) {
   const skip = useAction(() => api.jobs.patch(id, { status: 'skipped' }), {
     ok: 'İlan geçildi.',
     invalidate: [['jobs']],
-    onSuccess: () => router.back(),
+    onSuccess: () => (embedded ? onSkipped?.() : router.back()),
   });
   const hr = useAction(() => api.jobs.outreach(id, { force: true, ensure_packet: true }), {
     ok: (r) => {

@@ -19,7 +19,7 @@ import { useAuth } from '@/lib/auth';
 import { Button, ConfirmSheet, Empty, Notice, tap as tapHaptic } from '@/ui';
 import { font, radius, space, useTheme } from '@/theme';
 import { clampZoom, dragToScroll, fitRect, mapTap, NO_ZOOM, type Size, type Zoom } from './geometry';
-import { diffInput, SENTINEL, STATE_TEXT, type LiveKey } from './protocol';
+import { diffInput, keyEventToMsg, SENTINEL, STATE_TEXT, wheelToDy, type LiveKey } from './protocol';
 import { FrameView } from './FrameView';
 import { useLiveSocket, type Conn } from './useLiveSocket';
 
@@ -253,6 +253,49 @@ function Live({ sessionId, info }: { sessionId: string; info: Info }) {
     input.current?.focus();
   };
 
+  // --- masaüstü (web): fiziksel klavye, yapıştırma, fare tekerleği -------------------
+  const stageRef = useRef<React.ComponentRef<typeof View>>(null);
+  const isWeb = Platform.OS === 'web';
+  useEffect(() => {
+    if (!isWeb || typeof window === 'undefined') return;
+    const typing = () => {
+      const a = document.activeElement as HTMLElement | null;
+      return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (typing() || confirm) return; // gizli yazma alanı ya da başka bir form odakta
+      const m = keyEventToMsg(e);
+      if (!m) return;
+      e.preventDefault();
+      if (send(m) && m.type === 'text') setEcho((x) => (x + m.value).slice(-40));
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (typing() || confirm) return;
+      const t = e.clipboardData?.getData('text') ?? '';
+      if (!t) return;
+      e.preventDefault();
+      send({ type: 'text', value: t });
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('paste', onPaste);
+    };
+  }, [isWeb, send, confirm]);
+  useEffect(() => {
+    if (!isWeb) return;
+    const el = stageRef.current as unknown as HTMLElement | null;
+    if (!el?.addEventListener) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      scrollAcc.current += dragToScroll(-wheelToDy(e.deltaY, e.deltaMode), stage, frame, zoomRef.current);
+      if (!scrollTimer.current) scrollTimer.current = setTimeout(flushScroll, 60);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [isWeb, stage, frame, flushScroll]);
+
   async function closeSession() {
     setClosing(true);
     try {
@@ -325,7 +368,7 @@ function Live({ sessionId, info }: { sessionId: string; info: Info }) {
       {sock.note ? <Text style={[styles.statusText, { paddingHorizontal: space.md, paddingBottom: 4 }]}>{sock.note}</Text> : null}
 
       <GestureDetector gesture={gesture}>
-        <View style={{ flex: 1, overflow: 'hidden' }} onLayout={(e: LayoutChangeEvent) => setStage({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })} collapsable={false}>
+        <View ref={stageRef} style={{ flex: 1, overflow: 'hidden' }} onLayout={(e: LayoutChangeEvent) => setStage({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })} collapsable={false}>
           <Animated.View style={[StyleSheet.absoluteFill, animStyle]}>
             <FrameView subscribe={sock.onFrame} rect={rect} onSize={onFrameSize} onFps={setFps} />
           </Animated.View>
@@ -392,7 +435,7 @@ function Live({ sessionId, info }: { sessionId: string; info: Info }) {
               <Tool icon="caret-forward" label="Sağ ok" onPress={() => key('ArrowRight')} />
             </>
           ) : null}
-          <Tool icon={lockLandscape ? 'phone-portrait-outline' : 'phone-landscape-outline'} label={lockLandscape ? 'Dikey' : 'Yatay'} onPress={() => setLockLandscape((v) => !v)} />
+          {!isWeb ? <Tool icon={lockLandscape ? 'phone-portrait-outline' : 'phone-landscape-outline'} label={lockLandscape ? 'Dikey' : 'Yatay'} onPress={() => setLockLandscape((v) => !v)} /> : null}
           <Tool icon="close" label="Oturumu kapat" onPress={() => setConfirm(true)} danger />
         </ToolRow>
       </View>

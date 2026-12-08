@@ -10,6 +10,9 @@ import { space } from '@/theme';
 import { Button, Card, Chip, DecisionPill, Empty, ErrorBox, Field, IconButton, Loading, Notice, Row, ScoreBadge, Sheet, Txt } from '@/ui';
 import { ApiError } from '@/api/client';
 import { NotificationsBell } from '@/features/push';
+import { useWide } from '@/lib/layout';
+import { useTheme } from '@/theme';
+import JobDetail from './JobDetail';
 
 const FILTERS = [
   ['all', 'Tümü'],
@@ -20,10 +23,11 @@ const FILTERS = [
 ] as const;
 type Filter = (typeof FILTERS)[number][0];
 
-export const JobCard = memo(function JobCard({ job, onPress }: { job: Job; onPress: (id: string) => void }) {
+export const JobCard = memo(function JobCard({ job, onPress, selected }: { job: Job; onPress: (id: string) => void; selected?: boolean }) {
   const e = evalOf(job);
+  const { c } = useTheme();
   return (
-    <Card onPress={() => onPress(job.id)} accessibilityLabel={`${job.title}, ${job.company}${e.score != null ? `, puan ${e.score}` : ''}`}>
+    <Card onPress={() => onPress(job.id)} style={selected ? { borderColor: c.primary, borderWidth: 2 } : undefined} accessibilityLabel={`${job.title}, ${job.company}${e.score != null ? `, puan ${e.score}` : ''}`}>
       <Row style={{ alignItems: 'flex-start' }} gap={space.md}>
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <Txt variant="title" numberOfLines={2}>
@@ -91,6 +95,7 @@ export default function Feed() {
   const [f, setF] = useState<Filter>('all');
   const [adding, setAdding] = useState(false);
   const [noProv, setNoProv] = useState(false);
+  const { c } = useTheme();
   const jobs = useQuery({ queryKey: ['jobs'], queryFn: () => api.jobs.list({ limit: 100 }) });
   const providers = useQuery({ queryKey: ['providers'], queryFn: api.ai.providers });
   const refresh = useRefresh(jobs.refetch);
@@ -133,8 +138,14 @@ export default function Feed() {
     });
   }, [jobs.data, f]);
 
-  const open = useCallback((id: string) => router.push({ pathname: '/ilan/[id]', params: { id } }), [router]);
-  const renderItem = useCallback(({ item }: { item: Job }) => <JobCard job={item} onPress={open} />, [open]);
+  const wide = useWide();
+  const [selected, setSelected] = useState<string | null>(null);
+  const sel = wide ? (rows.find((j) => j.id === selected)?.id ?? rows[0]?.id ?? null) : null;
+  const open = useCallback(
+    (id: string) => (wide ? setSelected(id) : router.push({ pathname: '/ilan/[id]', params: { id } })),
+    [router, wide],
+  );
+  const renderItem = useCallback(({ item }: { item: Job }) => <JobCard job={item} onPress={open} selected={item.id === sel} />, [open, sel]);
 
   const header = (
     <View style={{ gap: space.md, marginBottom: space.md }}>
@@ -162,8 +173,7 @@ export default function Feed() {
     </View>
   );
 
-  return (
-    <>
+  const list = (
       <FlatList
         data={jobs.isLoading || jobs.isError ? [] : rows}
         keyExtractor={(j) => j.id}
@@ -190,6 +200,20 @@ export default function Feed() {
           )
         }
       />
+  );
+
+  return (
+    <>
+      {wide ? (
+        <View style={styles.split}>
+          <View style={[styles.master, { borderColor: c.border }]}>{list}</View>
+          <View style={{ flex: 1 }}>
+            {sel ? <JobDetail key={sel} id={sel} embedded onSkipped={() => setSelected(null)} /> : <Empty icon="document-text-outline" title="Bir ilan seç">Soldaki listeden bir ilana dokun.</Empty>}
+          </View>
+        </View>
+      ) : (
+        list
+      )}
       <AddJobSheet visible={adding} onClose={() => setAdding(false)} />
     </>
   );
@@ -199,4 +223,6 @@ const Sep = () => <View style={{ height: space.md }} />;
 const styles = StyleSheet.create({
   list: { padding: space.lg, paddingBottom: space.xxl * 2 },
   chips: { gap: space.sm, paddingRight: space.lg },
+  split: { flex: 1, flexDirection: 'row' },
+  master: { width: 440, borderRightWidth: StyleSheet.hairlineWidth },
 });

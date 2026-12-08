@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
-import { FlatList, Linking, StyleSheet, View } from 'react-native';
+import { FlatList, Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { READABLE, useWide } from '@/lib/layout';
 import { useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
@@ -86,6 +87,8 @@ export default function Queue() {
   const [edit, setEdit] = useState<QueueItem | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [del, setDel] = useState<QueueItem | null>(null);
+  const wide = useWide();
+  const { c } = useTheme();
 
   const prog = useQuery({
     queryKey: ['queue', 'progress'],
@@ -142,6 +145,39 @@ export default function Queue() {
   const unapprove = useAction((r: QueueItem) => api.queue.patch(r.id, { status: 'draft' }), { ok: 'Onay geri alındı.', invalidate: inv });
   const resume = useAction(() => api.queue.resumeLinkedin(), { ok: 'LinkedIn gönderimi yeniden açıldı.', invalidate: inv });
 
+  const editor = (
+    <>
+        {edit ? (
+          <>
+            {edit.type === 'email' ? (
+              <>
+                <Field label="Alıcı" value={edit.to_addr} onChangeText={(to_addr) => setEdit({ ...edit, to_addr })} keyboardType="email-address" autoCapitalize="none" />
+                <Field label="Konu" value={edit.subject} onChangeText={(subject) => setEdit({ ...edit, subject })} />
+              </>
+            ) : null}
+            <Field
+              label={edit.type === 'email' ? 'Metin' : 'Bağlantı notu'}
+              multiline
+              style={{ minHeight: 200 }}
+              value={edit.body}
+              maxLength={edit.type === 'email' ? undefined : NOTE_LIMIT}
+              onChangeText={(body) => setEdit({ ...edit, body })}
+              hint={edit.type !== 'email' ? `${edit.body.length} / ${NOTE_LIMIT}` : undefined}
+            />
+            {edit.type === 'linkedin_invite' ? (
+              <Row>
+                <Toggle value={edit.without_note} onChange={(without_note) => setEdit({ ...edit, without_note })} label="Notsuz gönder" />
+                <Txt variant="small" style={{ flex: 1 }}>
+                  Notsuz gönder (ücretsiz hesapta not hakkı bittiyse)
+                </Txt>
+              </Row>
+            ) : null}
+            <Button title="Kaydet" kind="primary" icon="save-outline" busy={save.isPending} onPress={() => save.mutate(edit)} />
+          </>
+        ) : null}
+    </>
+  );
+
   const header = (
     <Stack style={{ marginBottom: space.md }}>
       {p?.linkedin_pause ? (
@@ -192,8 +228,7 @@ export default function Queue() {
     </Stack>
   );
 
-  return (
-    <View style={{ flex: 1 }}>
+  const listView = (
       <FlatList
         data={list.isLoading || list.isError ? [] : rows}
         keyExtractor={(r) => String(r.id)}
@@ -216,6 +251,30 @@ export default function Queue() {
           )
         }
       />
+  );
+
+  return (
+    <View style={{ flex: 1 }}>
+      {wide ? (
+        <View style={{ flex: 1, flexDirection: 'row' }}>
+          <View style={{ width: 480, borderRightWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>{listView}</View>
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.xl, gap: space.md, maxWidth: READABLE }}>
+            {edit ? (
+              <>
+                <Row>
+                  <Txt variant="h2" style={{ flex: 1 }}>{`Taslağı düzenle · ${edit.company}`}</Txt>
+                  <IconButton icon="close" label="Düzenlemeyi kapat" onPress={() => setEdit(null)} />
+                </Row>
+                {editor}
+              </>
+            ) : (
+              <Empty icon="create-outline" title="Düzenlemek için bir taslak seç">Taslak kartındaki kalem simgesine dokun.</Empty>
+            )}
+          </ScrollView>
+        </View>
+      ) : (
+        listView
+      )}
       {chosen.length > 0 ? (
         <BottomBar>
           <Button style={{ flex: 1 }} kind="primary" icon="send" title={`Onayla ve gönder (${chosen.length})`} onPress={() => setConfirm(true)} />
@@ -232,36 +291,11 @@ export default function Queue() {
         onConfirm={() => approve.mutate(undefined)}
       />
       <ConfirmSheet visible={!!del} danger title="Taslak silinsin mi?" text={`${del?.company ?? ''} taslağı silinecek.`} confirmLabel="Sil" busy={remove.isPending} onClose={() => setDel(null)} onConfirm={() => del && remove.mutate(del)} />
-      <Sheet visible={!!edit} title="Taslağı düzenle" onClose={() => setEdit(null)}>
-        {edit ? (
-          <>
-            {edit.type === 'email' ? (
-              <>
-                <Field label="Alıcı" value={edit.to_addr} onChangeText={(to_addr) => setEdit({ ...edit, to_addr })} keyboardType="email-address" autoCapitalize="none" />
-                <Field label="Konu" value={edit.subject} onChangeText={(subject) => setEdit({ ...edit, subject })} />
-              </>
-            ) : null}
-            <Field
-              label={edit.type === 'email' ? 'Metin' : 'Bağlantı notu'}
-              multiline
-              style={{ minHeight: 200 }}
-              value={edit.body}
-              maxLength={edit.type === 'email' ? undefined : NOTE_LIMIT}
-              onChangeText={(body) => setEdit({ ...edit, body })}
-              hint={edit.type !== 'email' ? `${edit.body.length} / ${NOTE_LIMIT}` : undefined}
-            />
-            {edit.type === 'linkedin_invite' ? (
-              <Row>
-                <Toggle value={edit.without_note} onChange={(without_note) => setEdit({ ...edit, without_note })} label="Notsuz gönder" />
-                <Txt variant="small" style={{ flex: 1 }}>
-                  Notsuz gönder (ücretsiz hesapta not hakkı bittiyse)
-                </Txt>
-              </Row>
-            ) : null}
-            <Button title="Kaydet" kind="primary" icon="save-outline" busy={save.isPending} onPress={() => save.mutate(edit)} />
-          </>
-        ) : null}
-      </Sheet>
+      {!wide ? (
+        <Sheet visible={!!edit} title="Taslağı düzenle" onClose={() => setEdit(null)}>
+          {editor}
+        </Sheet>
+      ) : null}
     </View>
   );
 }

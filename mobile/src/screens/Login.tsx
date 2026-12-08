@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { Image, Platform, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/api';
@@ -20,6 +20,8 @@ export default function Login() {
   const insets = useSafeAreaInsets();
   const [server, setServer] = useState(auth.server || DEFAULT_SERVER);
   const [editing, setEditing] = useState(false);
+  // Web'de sunucu aynı köken; adres alanı yalnızca "Gelişmiş" altında.
+  const [advanced, setAdvanced] = useState(Platform.OS !== 'web' || server !== DEFAULT_SERVER);
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
   const [code, setCode] = useState('');
@@ -61,6 +63,7 @@ export default function Login() {
           </Txt>
         </View>
 
+        {advanced ? (
         <Card>
           {editing ? (
             <Stack>
@@ -85,6 +88,7 @@ export default function Login() {
             </Stack>
           )}
         </Card>
+        ) : null}
 
         {!editing && status.isError ? (
           <Notice kind="err" action={<Button small title="Tekrar dene" icon="refresh" onPress={() => status.refetch()} />}>
@@ -126,6 +130,7 @@ export default function Login() {
             </Stack>
           </Card>
         ) : null}
+        {!advanced ? <Button small kind="ghost" title="Gelişmiş: sunucu adresi" icon="settings-outline" onPress={() => setAdvanced(true)} style={{ alignSelf: 'center' }} /> : null}
         {!editing && status.isLoading ? <Txt muted style={{ textAlign: 'center' }}>Sunucuya bağlanılıyor…</Txt> : null}
       </Screen>
     </View>

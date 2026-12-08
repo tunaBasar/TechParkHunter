@@ -4,6 +4,7 @@ import type { ColorValue } from 'react-native';
 import { useAuth } from '@/lib/auth';
 import { NotificationsBell, useUnreadCount } from '@/features/push';
 import { useTheme } from '@/theme';
+import { useWide } from '@/lib/layout';
 import type { IconName } from '@/ui';
 
 const icon = (name: IconName, active: IconName) =>
@@ -15,6 +16,7 @@ export default function TabsLayout() {
   const { fresh } = useAuth();
   const { c } = useTheme();
   const unread = useUnreadCount();
+  const wide = useWide();
   if (fresh) return <Redirect href="/kurulum" />;
   return (
     <Tabs
@@ -24,10 +26,10 @@ export default function TabsLayout() {
         headerTitleStyle: { fontWeight: '700' },
         tabBarActiveTintColor: c.primary,
         tabBarInactiveTintColor: c.muted,
-        tabBarStyle: { backgroundColor: c.surface, borderTopColor: c.border },
+        tabBarStyle: wide ? { display: 'none' } : { backgroundColor: c.surface, borderTopColor: c.border },
         tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
         sceneStyle: { backgroundColor: c.bg },
-        headerRight: () => <NotificationsBell />,
+        headerRight: wide ? undefined : () => <NotificationsBell />,
         headerRightContainerStyle: { paddingRight: 8 },
       }}
     >

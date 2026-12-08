@@ -7,6 +7,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { PushBootstrap } from '@/features/push';
+import { useWide } from '@/lib/layout';
+import Sidebar from '@/ui/Sidebar';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { bindAppFocus, makeQueryClient } from '@/lib/query';
 import { ThemeProvider, useTheme } from '@/theme';
@@ -29,13 +31,16 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 function RootStack() {
   const { ready, token } = useAuth();
   const { c, dark } = useTheme();
+  const wide = useWide();
   useEffect(() => {
     if (ready) SplashScreen.hideAsync().catch(() => {});
   }, [ready]);
   if (!ready) return null;
   const authed = !!token;
   return (
-    <>
+    <View style={{ flex: 1, flexDirection: 'row', backgroundColor: c.bg }}>
+      {authed && wide ? <Sidebar /> : null}
+      <View style={{ flex: 1 }}>
       <StatusBar style={dark ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
@@ -65,7 +70,8 @@ function RootStack() {
           <Stack.Screen name="bildirimler" options={{ title: 'Bildirimler' }} />
         </Stack.Protected>
       </Stack>
-    </>
+      </View>
+    </View>
   );
 }
 
