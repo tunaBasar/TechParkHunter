@@ -254,6 +254,8 @@ Motor -> host:
   değiştirdiği ya da kendisi doldurduğu metin cevaplarıdır (şifre, TC, dosya asla).
 - `easy_apply_ready {snapshot_hash, summary: {company?, title?, steps, fields_filled, cv_file?}}`: yalnız LinkedIn
   Easy Apply, mod açıkken, bütün adımlar doldurulup son adıma gelinince.
+- `easy_apply_invalidated {reason: "changed"}`: `easy_apply_ready`'den sonra sayfada input/change olunca, bir kez.
+  Host onay kartını hemen geçersiz gösterir.
 - `easy_apply_result {ok, reason?}`, `error {message}`.
 
 Host -> motor:
