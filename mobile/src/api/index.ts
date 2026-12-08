@@ -99,6 +99,10 @@ export const api = {
   live: {
     sessions: () => get('/live/sessions', S.LiveSessions),
     login: (site: string) => send('POST', '/live/login', S.LiveLogin, { site }),
+    sites: () => get('/live/sites', S.LiveSites),
+    /** Gövde çerez değerleri içerir: loglanmaz, önbelleğe alınmaz (useMutation ile çağırma). */
+    cookies: (body: { site: string; cookies: { name: string; value: string; url: string }[]; user_agent?: string }) =>
+      send('POST', '/live/cookies', S.CookieImport, body),
   },
   mcp: {
     info: () => get('/mcp/info', S.McpInfo),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { backoffMs, closeInfo, decodeText, diffInput, encode, jpegSize, SENTINEL, toBase64 } from '../protocol';
+import { backoffMs, closeInfo, decodeText, diffInput, diffText, encode, jpegSize, SENTINEL, toBase64 } from '../protocol';
 
 describe('encode', () => {
   it('tap 0-1 aralığına kırpılır', () => {
@@ -52,5 +52,18 @@ describe('ikili', () => {
     const b = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 17, 8, 0x03, 0x84, 0x05, 0x00, 3, 0, 0, 0, 0, 0, 0]);
     expect(jpegSize(b)).toEqual({ width: 1280, height: 900 });
     expect(jpegSize(new Uint8Array([1, 2, 3]))).toBeNull();
+  });
+});
+
+describe('diffText (hızlı yazım)', () => {
+  it('önceki metne göre yalnız eklenen gider; birleşen tuşlar çoğalmaz', () => {
+    expect(diffText(SENTINEL, SENTINEL + 'B')).toEqual({ backspaces: 0, text: 'B' });
+    expect(diffText(SENTINEL + 'B', SENTINEL + 'Basar')).toEqual({ backspaces: 0, text: 'asar' });
+  });
+  it('silme ve IME yeniden yazımı', () => {
+    expect(diffText(SENTINEL + 'abc', SENTINEL + 'ab')).toEqual({ backspaces: 1, text: '' });
+    expect(diffText(SENTINEL, '')).toEqual({ backspaces: 1, text: '' });
+    expect(diffText(SENTINEL + 'teh', SENTINEL + 'the')).toEqual({ backspaces: 2, text: 'he' });
+    expect(diffText(SENTINEL + 'ş', SENTINEL + 'şğ')).toEqual({ backspaces: 0, text: 'ğ' });
   });
 });

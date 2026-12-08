@@ -105,6 +105,19 @@ export function diffInput(next: string): { backspaces: number; text: string } {
   return { backspaces: 1, text: next };
 }
 
+/**
+ * Gizli alanın önceki ve yeni metni arasındaki fark (ortak önek sonrası): silinen karakter
+ * sayısı -> Backspace, eklenen metin -> text. Hızlı yazımda (her tuşta denetimli değeri
+ * sıfırlamak yerine) önceki metne göre çalışır; tuş vuruşları birleşse de kaybolmaz/çoğalmaz.
+ */
+export function diffText(prev: string, next: string): { backspaces: number; text: string } {
+  const a = [...prev];
+  const b = [...next];
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return { backspaces: a.length - i, text: b.slice(i).join('') };
+}
+
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 /** ArrayBuffer -> base64 (kare başına ~100 KB; btoa+String.fromCharCode'dan hızlı ve yığın taşmasız). */
 export function toBase64(buf: ArrayBuffer | Uint8Array): string {

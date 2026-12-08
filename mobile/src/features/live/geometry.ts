@@ -39,6 +39,20 @@ export function mapTap(px: number, py: number, stage: Size, frame: Size, z: Zoom
   return { x: round4(x), y: round4(y) };
 }
 
+export type TapMiss = 'stage-unmeasured' | 'frame-unknown' | 'letterbox';
+export type TapTarget = { ok: true; x: number; y: number } | { ok: false; reason: TapMiss };
+
+/**
+ * mapTap'in nedenli hâli: dokunma neden gönderilemedi (geliştirici uyarısı için).
+ * stage/frame çağrı anındaki GÜNCEL ölçüler olmalı (ilk render'daki değil).
+ */
+export function tapTarget(px: number, py: number, stage: Size, frame: Size, z: Zoom = NO_ZOOM): TapTarget {
+  if (stage.width <= 0 || stage.height <= 0) return { ok: false, reason: 'stage-unmeasured' };
+  if (frame.width <= 0 || frame.height <= 0) return { ok: false, reason: 'frame-unknown' };
+  const p = mapTap(px, py, stage, frame, z);
+  return p ? { ok: true, ...p } : { ok: false, reason: 'letterbox' };
+}
+
 /** Ekrandaki parmak hareketini (px) sayfa kaydırmasına (CSS px) çevirir. Parmak yukarı = aşağı kaydır. */
 export function dragToScroll(dyScreen: number, stage: Size, frame: Size, z: Zoom = NO_ZOOM): number {
   const r = fitRect(stage, frame);

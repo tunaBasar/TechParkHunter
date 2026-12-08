@@ -255,6 +255,22 @@ export const LiveSession = z
   .loose();
 export const LiveSessions = z.array(LiveSession);
 export const LiveLogin = z.object({ session_id: z.string(), state: str() });
+/** GET /api/live/sites: uygulama içi giriş için site listesi. */
+export const LiveSite = z
+  .object({
+    site: z.string().min(1),
+    label: str(),
+    login_url: z.string().url(),
+    cookie_urls: z.array(z.string().url()).nullish().transform((v) => v ?? []),
+  })
+  .loose();
+export const LiveSites = z.array(LiveSite);
+export type LiveSite = z.infer<typeof LiveSite>;
+/** POST /api/live/cookies yanıtı. logged_in: true doğrulandı, false değil, null bilinmiyor. */
+export const CookieImport = z
+  .object({ ok: z.boolean(), site: str(), added: z.number().nullish().transform((v) => v ?? 0), logged_in: z.boolean().nullable().optional().transform((v) => v ?? null) })
+  .loose();
+export type CookieImport = z.infer<typeof CookieImport>;
 
 // --- Claude bağlayıcısı (MCP) -----------------------------------------------------
 export const McpInfo = z.object({ url: z.string(), configured: bool(), https: bool(), tools: strList() });

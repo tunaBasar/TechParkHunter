@@ -3,14 +3,14 @@
  * Protokol: ./protocol.ts. Otomasyon son adımda durur; "Başvur"a yalnızca kullanıcı basar.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { Stack as RouterStack, router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import * as ScreenOrientation from 'expo-screen-orientation';
-import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture, useExclusiveGestures } from 'react-native-gesture-handler';
+import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ApiError, request } from '@/api/client';
@@ -18,10 +18,11 @@ import { api } from '@/api';
 import { useAuth } from '@/lib/auth';
 import { Button, ConfirmSheet, Empty, Notice, tap as tapHaptic } from '@/ui';
 import { font, radius, space, useTheme } from '@/theme';
-import { clampZoom, dragToScroll, fitRect, mapTap, NO_ZOOM, type Size, type Zoom } from './geometry';
-import { diffInput, keyEventToMsg, SENTINEL, STATE_TEXT, wheelToDy, type LiveKey } from './protocol';
+import { clampZoom, dragToScroll, fitRect, NO_ZOOM, type Size, type Zoom } from './geometry';
+import { diffText, keyEventToMsg, SENTINEL, STATE_TEXT, wheelToDy, type LiveKey } from './protocol';
 import { FrameView } from './FrameView';
 import { useLiveSocket, type Conn } from './useLiveSocket';
+import { useStageGestures } from './useStageGestures';
 
 const Info = z
   .object({
@@ -172,59 +173,12 @@ function Live({ sessionId, info }: { sessionId: string; info: Info }) {
     setHasFrame(true);
   }, []);
 
-  // --- hareketler ------------------------------------------------------------
-  const scrollAcc = useRef(0);
-  const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const flushScroll = useCallback(() => {
-    scrollTimer.current = null;
-    const dy = scrollAcc.current;
-    scrollAcc.current = 0;
-    if (dy) send({ type: 'scroll', dy });
-  }, [send]);
-
-  const tapG = useTapGesture({
-    runOnJS: true,
-    maxDuration: 450, // uzun bas: hiçbir şey (sağ tık yok)
-    maxDistance: 12,
-    onActivate: (e) => {
-      const p = mapTap(e.x, e.y, stage, frame, zoomRef.current);
-      if (!p) return;
-      if (send({ type: 'tap', x: p.x, y: p.y })) {
-        tapHaptic();
-        setDot((d) => ({ x: e.x, y: e.y, n: (d?.n ?? 0) + 1 }));
-      }
-    },
-  });
-  const scrollG = usePanGesture({
-    runOnJS: true,
-    maxPointers: 1,
-    minDistance: 10,
-    onUpdate: (e) => {
-      scrollAcc.current += dragToScroll(e.changeY, stage, frame, zoomRef.current);
-      if (!scrollTimer.current) scrollTimer.current = setTimeout(flushScroll, 60);
-    },
-    onDeactivate: () => flushScroll(),
-  });
-  const pinchG = usePinchGesture({
-    runOnJS: true,
-    onUpdate: (e) => {
-      const z = zoomRef.current;
-      const k = e.scaleChange;
-      const fx = e.focalX - stage.width / 2;
-      const fy = e.focalY - stage.height / 2;
-      applyZoom({ scale: z.scale * k, tx: fx - (fx - z.tx) * k, ty: fy - (fy - z.ty) * k });
-    },
-  });
-  const pan2G = usePanGesture({
-    runOnJS: true,
-    minPointers: 2,
-    onUpdate: (e) => {
-      const z = zoomRef.current;
-      applyZoom({ scale: z.scale, tx: z.tx + e.changeX, ty: z.ty + e.changeY });
-    },
-  });
-  const twoFinger = useSimultaneousGestures(pinchG, pan2G);
-  const gesture = useExclusiveGestures(twoFinger, scrollG, tapG);
+  // --- hareketler (bkz. useStageGestures: sabit config + güncel ölçüler ref'ten) -------------
+  const onTapSent = useCallback((x: number, y: number) => {
+    tapHaptic();
+    setDot((d) => ({ x, y, n: (d?.n ?? 0) + 1 }));
+  }, []);
+  const { gesture, addScroll } = useStageGestures({ stage, frame, zoomRef, send, applyZoom, onTapSent });
 
   useEffect(() => {
     if (!dot) return;
@@ -233,17 +187,36 @@ function Live({ sessionId, info }: { sessionId: string; info: Info }) {
   }, [dot]);
 
   // --- klavye ---------------------------------------------------------------
-  const [buf, setBuf] = useState(SENTINEL);
   const key = useCallback((k: LiveKey) => send({ type: 'key', key: k }), [send]);
+  // Denetimsiz gizli alan: önceki metin ref'te tutulur, fark gönderilir. Nöbetçi silinirse ya da
+  // metin uzarsa alan nöbetçiye sıfırlanır (her tuşta sıfırlamak hızlı yazımda karakter çoğaltıyordu).
+  const last = useRef(SENTINEL);
+  const resetField = () => {
+    last.current = SENTINEL;
+    input.current?.setNativeProps?.({ text: SENTINEL });
+  };
   const onChangeText = (t: string) => {
-    const d = diffInput(t);
+    const d = diffText(last.current, t);
+    last.current = t;
     for (let i = 0; i < d.backspaces; i++) key('Backspace');
     if (d.text) {
       send({ type: 'text', value: d.text });
       setEcho((e) => (e + d.text).slice(-40));
-    } else if (d.backspaces) setEcho((e) => e.slice(0, -1));
-    setBuf(SENTINEL);
+    } else if (d.backspaces) setEcho((e) => e.slice(0, -d.backspaces));
+    if (!t.startsWith(SENTINEL) || t.length > 200) resetField();
   };
+  // Kenardan kenara (edge-to-edge) Android'de pencere klavyeyle küçülmez: araç çubuğu ve
+  // yazılan satırı klavyenin üstünde tutmak için klavye yüksekliği kadar alt boşluk.
+  const [kbHeight, setKbHeight] = useState(0);
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const a = Keyboard.addListener('keyboardDidShow', (e) => setKbHeight(e.endCoordinates.height));
+    const b = Keyboard.addListener('keyboardDidHide', () => setKbHeight(0));
+    return () => {
+      a.remove();
+      b.remove();
+    };
+  }, []);
   const openKeyboard = () => {
     if (kbOpen) {
       input.current?.blur();
@@ -289,12 +262,11 @@ function Live({ sessionId, info }: { sessionId: string; info: Info }) {
     if (!el?.addEventListener) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      scrollAcc.current += dragToScroll(-wheelToDy(e.deltaY, e.deltaMode), stage, frame, zoomRef.current);
-      if (!scrollTimer.current) scrollTimer.current = setTimeout(flushScroll, 60);
+      addScroll(dragToScroll(-wheelToDy(e.deltaY, e.deltaMode), stage, frame, zoomRef.current));
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [isWeb, stage, frame, flushScroll]);
+  }, [isWeb, stage, frame, addScroll]);
 
   async function closeSession() {
     setClosing(true);
@@ -327,7 +299,7 @@ function Live({ sessionId, info }: { sessionId: string; info: Info }) {
   const [title, body] = BANNER[info.kind];
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#0b1211' }}>
+    <View style={{ flex: 1, backgroundColor: "#0b1211", paddingBottom: kbHeight ? kbHeight + insets.bottom : 0 }}>
       <RouterStack.Screen options={{ headerShown: !landscape, title: info.kind === 'login' ? `Giriş · ${info.site || 'site'}` : 'Canlı görünüm' }} />
 
       {bannerOpen && !applied ? (
@@ -388,7 +360,7 @@ function Live({ sessionId, info }: { sessionId: string; info: Info }) {
 
       <TextInput
         ref={input}
-        value={buf}
+        defaultValue={SENTINEL}
         onChangeText={onChangeText}
         onSubmitEditing={() => key('Enter')}
         submitBehavior="submit"
@@ -419,7 +391,7 @@ function Live({ sessionId, info }: { sessionId: string; info: Info }) {
         </View>
       ) : null}
 
-      <View style={[styles.bar, { backgroundColor: c.surface, borderColor: c.border, paddingBottom: Math.max(insets.bottom, 6) }]}>
+      <View style={[styles.bar, { backgroundColor: c.surface, borderColor: c.border, paddingBottom: kbHeight ? 6 : Math.max(insets.bottom, 6) }]}>
         <ToolRow>
           <Tool icon="arrow-back" label="Geri" onPress={() => router.back()} />
           <Tool icon={kbOpen ? 'chevron-down-circle' : 'keypad'} label={kbOpen ? 'Klavyeyi kapat' : 'Klavye'} onPress={openKeyboard} accent />

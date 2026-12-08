@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { clampZoom, dragToScroll, fitRect, mapTap, unzoom } from '../geometry';
+import { clampZoom, dragToScroll, fitRect, mapTap, tapTarget, unzoom } from '../geometry';
 
 const frame = { width: 1280, height: 900 };
 
@@ -60,5 +60,33 @@ describe('dragToScroll / clampZoom', () => {
     expect(clampZoom({ scale: 0.5, tx: 30, ty: 30 }, stage)).toEqual({ scale: 1, tx: 0, ty: 0 });
     const z = clampZoom({ scale: 9, tx: 5000, ty: -5000 }, stage);
     expect(z).toEqual({ scale: 4, tx: 960, ty: -1350 });
+  });
+});
+
+describe('tapTarget (güncel ölçülerle dokunma eşleme)', () => {
+  // Gerçek cihaz: 1080x2400 px @2.625 -> ~411x914 dp; sahne başlık/araç çubuğu çıkınca ~411x583.
+  const stage = { width: 411.43, height: 583 };
+  it('ölçülmemiş sahne ve bilinmeyen kare nedenli döner (sessiz null yok)', () => {
+    expect(tapTarget(10, 10, { width: 0, height: 0 }, frame)).toEqual({ ok: false, reason: 'stage-unmeasured' });
+    expect(tapTarget(10, 10, stage, { width: 0, height: 0 })).toEqual({ ok: false, reason: 'frame-unknown' });
+  });
+  it('letterbox payı', () => {
+    expect(tapTarget(200, 5, stage, frame)).toEqual({ ok: false, reason: 'letterbox' });
+  });
+  it('güncel sahne ölçüsüyle doğru oransal nokta; ilk render ölçüsü (0x0) kullanılmaz', () => {
+    const r = fitRect(stage, frame);
+    // sayfadaki first_name alanı (CSS 183,90) ekrandaki karşılığına dokunma
+    const px = r.x + (183 / 1280) * r.width;
+    const py = r.y + (90 / 900) * r.height;
+    const t = tapTarget(px, py, stage, frame);
+    expect(t.ok).toBe(true);
+    if (t.ok) {
+      expect(t.x * 1280).toBeCloseTo(183, 0);
+      expect(t.y * 900).toBeCloseTo(90, 0);
+    }
+  });
+  it('yakınlaştırılmış sahnede de eşler', () => {
+    const t = tapTarget(stage.width / 2, stage.height / 2, stage, frame, { scale: 3, tx: 0, ty: 0 });
+    expect(t).toEqual({ ok: true, x: 0.5, y: 0.5 });
   });
 });

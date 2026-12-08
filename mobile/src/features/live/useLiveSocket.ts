@@ -8,13 +8,28 @@ import { liveSocketUrl } from '@/api/client';
 import { backoffMs, closeInfo, decodeText, encode, TERMINAL, type ClientMsg, type LiveState } from './protocol';
 
 export type Conn = 'connecting' | 'open' | 'retrying' | 'paused' | 'ended';
-export type FrameListener = (data: ArrayBuffer) => void;
+/**
+ * Kare: Blob (yerelde BlobModule tutar, JS'e yalnızca tanıtıcı gelir). `arraybuffer` kipinde RN
+ * her kareyi JS'te base64'ten çözüyordu; hızlı akışta JS iş parçacığı kilitlenip dokunmalar
+ * saniyelerce gecikiyordu (APK 1.0.0 hatası). Dinleyici Blob'u kapatmaktan (close) sorumludur.
+ */
+export type FrameListener = (data: Blob) => void;
+const isBlob = (d: unknown): d is Blob => typeof d === 'object' && d !== null && typeof (d as Blob).size === 'number' && typeof (d as Blob).slice === 'function';
 
 /**
  * Sunucu yetkisizde 4401, oturum yoksa 4404 ile kapatır (yeniden denenmez). Hiç açılamayan
  * bağlantı (1006: ağ, proxy) sonrası `probe` ile HTTP'den oturum/yetki yoklanır.
  */
 export type Probe = () => Promise<'ok' | 'gone' | 'auth'>;
+
+/** Yerel Blob belleğini bırakır (web'de close yoktur, çöp toplayıcı halleder). */
+export function closeBlob(b: Blob | null | undefined) {
+  try {
+    (b as Blob & { close?: () => void })?.close?.();
+  } catch {
+    // zaten kapalı
+  }
+}
 
 export function useLiveSocket(sessionId: string, enabled: boolean, probe?: Probe) {
   const [conn, setConn] = useState<Conn>('connecting');
@@ -61,7 +76,7 @@ export function useLiveSocket(sessionId: string, enabled: boolean, probe?: Probe
       setNote('Canlı görünüme bağlanılamadı.');
       return;
     }
-    sock.binaryType = 'arraybuffer';
+    sock.binaryType = 'blob';
     ws.current = sock;
     let opened = false;
     sock.onopen = () => {
@@ -79,7 +94,9 @@ export function useLiveSocket(sessionId: string, enabled: boolean, probe?: Probe
         if (TERMINAL.has(m.state)) ended.current = true;
         return;
       }
-      if (d instanceof ArrayBuffer) frameListeners.current.forEach((f) => f(d));
+      if (!isBlob(d)) return;
+      if (frameListeners.current.size === 0) closeBlob(d);
+      else frameListeners.current.forEach((f) => f(d));
     };
     sock.onclose = (ev: WebSocketCloseEvent) => {
       if (ws.current !== sock) return;

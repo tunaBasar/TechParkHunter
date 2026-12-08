@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
@@ -12,7 +12,10 @@ import { Button, Card, Empty, ErrorBox, Loading, Pill, Row, Screen, SectionTitle
 const LOGIN_SITE: Record<string, string> = { linkedin: 'linkedin', indeed: 'indeed', kariyernet: 'kariyernet', kariyer: 'kariyernet', youthall: 'youthall' };
 export const loginSiteOf = (s: Pick<Source, 'id' | 'type'>) => LOGIN_SITE[s.type] ?? LOGIN_SITE[s.id] ?? null;
 
-export function SourceRow({ s, onToggle, onLogin, loginBusy }: { s: Source; onToggle: (v: boolean) => void; onLogin?: () => void; loginBusy?: boolean }) {
+/** Telefonda birincil giriş uygulama içi WebView; web/masaüstünde yalnızca uzak tarayıcı. */
+export const inAppLogin = Platform.OS !== 'web';
+
+export function SourceRow({ s, onToggle, onLogin, onWebLogin, loginBusy }: { s: Source; onToggle: (v: boolean) => void; onLogin?: () => void; onWebLogin?: () => void; loginBusy?: boolean }) {
   const site = loginSiteOf(s);
   const lastRun = s.last_run as { at?: string; status?: string; found?: number } | null | undefined;
   return (
@@ -28,7 +31,14 @@ export function SourceRow({ s, onToggle, onLogin, loginBusy }: { s: Source; onTo
         <Toggle value={s.enabled} onChange={onToggle} label={`${s.name} kaynağı`} />
       </Row>
       {site && onLogin ? (
-        <Button small title="Giriş yap" icon="log-in-outline" busy={loginBusy} onPress={onLogin} style={{ alignSelf: 'flex-start' }} accessibilityLabel={`${s.name} için sunucu tarayıcısında giriş yap`} />
+        inAppLogin && onWebLogin ? (
+          <Row>
+            <Button small kind="primary" title="Giriş yap" icon="log-in-outline" onPress={onWebLogin} accessibilityLabel={`${s.name} için uygulama içinde giriş yap`} />
+            <Button small title="Uzak tarayıcıda giriş" icon="desktop-outline" busy={loginBusy} onPress={onLogin} accessibilityLabel={`${s.name} için sunucu tarayıcısında giriş yap`} />
+          </Row>
+        ) : (
+          <Button small title="Uzak tarayıcıda giriş" icon="log-in-outline" busy={loginBusy} onPress={onLogin} style={{ alignSelf: 'flex-start' }} accessibilityLabel={`${s.name} için sunucu tarayıcısında giriş yap`} />
+        )
       ) : null}
     </View>
   );
@@ -75,6 +85,10 @@ export default function Sources() {
               onLogin={() => {
                 const site = loginSiteOf(s);
                 if (site) login.mutate(site);
+              }}
+              onWebLogin={() => {
+                const site = loginSiteOf(s);
+                if (site) router.push({ pathname: '/web-giris/[site]', params: { site } });
               }}
             />
           ))}

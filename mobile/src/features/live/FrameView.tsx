@@ -1,64 +1,112 @@
 /**
  * Titremesiz kare gösterimi: iki Image katmanı (çift tampon). Yeni kare arka katmana
  * yüklenir, onLoad gelince öne alınır; yükleme sürerken gelen kareler yalnızca en
- * sonuncusu tutularak beklenir (yavaş cihazda kuyruk birikmez).
+ * sonuncusu tutularak beklenir ve ARADAKİLER HİÇ İŞLENMEZ (Blob kapatılır). Kareler JS'te
+ * çözülmez/kodlanmaz (bkz. frameUri), böylece JS iş parçacığı dokunmalara açık kalır.
  */
 import { memo, useEffect, useRef, useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
-import { jpegSize, toBase64 } from './protocol';
+import { Image, StyleSheet, View, type ImageLoadEvent } from 'react-native';
+import { blobToFrame, type FrameSrc } from './frameUri';
+import { closeBlob } from './useLiveSocket';
 import type { Rect, Size } from './geometry';
 
 type Props = {
-  subscribe: (f: (d: ArrayBuffer) => void) => () => void;
+  subscribe: (f: (d: Blob) => void) => () => void;
   rect: Rect;
   onSize: (s: Size) => void;
   onFps?: (fps: number) => void;
 };
 
 function FrameViewImpl({ subscribe, rect, onSize, onFps }: Props) {
-  const [layers, setLayers] = useState<[string | null, string | null]>([null, null]);
+  const [layers, setLayers] = useState<[FrameSrc | null, FrameSrc | null]>([null, null]);
   const [front, setFront] = useState<0 | 1>(0);
   const loading = useRef(false);
-  const pending = useRef<string | null>(null);
+  const pending = useRef<Blob | null>(null);
   const frontRef = useRef<0 | 1>(0);
   const size = useRef<Size>({ width: 0, height: 0 });
   const shown = useRef<number[]>([]);
+  const fpsAt = useRef(0);
+  const lastFps = useRef(-1);
+  const pushRef = useRef<(b: Blob) => void>(() => {});
+  const layersRef = useRef<[FrameSrc | null, FrameSrc | null]>([null, null]);
+  const alive = useRef(true);
+  const onSizeRef = useRef(onSize);
+  onSizeRef.current = onSize;
+
+  const setSize = (s: Size | null) => {
+    if (!s || !s.width || !s.height) return;
+    if (s.width === size.current.width && s.height === size.current.height) return;
+    size.current = s;
+    onSizeRef.current(s);
+  };
 
   useEffect(() => {
-    const push = (uri: string) => {
+    alive.current = true;
+    const next = () => {
+      const p = pending.current;
+      pending.current = null;
+      if (p) pushRef.current(p);
+    };
+    const push = (blob: Blob) => {
       if (loading.current) {
-        pending.current = uri;
+        closeBlob(pending.current);
+        pending.current = blob;
         return;
       }
       loading.current = true;
-      const back = frontRef.current === 0 ? 1 : 0;
-      setLayers((l) => {
-        const n: [string | null, string | null] = [l[0], l[1]];
-        n[back] = uri;
-        return n;
-      });
+      blobToFrame(blob).then(
+        (src) => {
+          if (!alive.current) return src.release();
+          setSize(src.size);
+          const back = frontRef.current === 0 ? 1 : 0;
+          const n: [FrameSrc | null, FrameSrc | null] = [layersRef.current[0], layersRef.current[1]];
+          n[back]?.release();
+          n[back] = src;
+          layersRef.current = n;
+          setLayers(n);
+        },
+        () => {
+          loading.current = false;
+          next();
+        },
+      );
     };
-    const off = subscribe((buf) => {
-      const s = jpegSize(buf);
-      if (s && (s.width !== size.current.width || s.height !== size.current.height)) {
-        size.current = s;
-        onSize(s);
-      }
-      push(`data:image/jpeg;base64,${toBase64(buf)}`);
-    });
     pushRef.current = push;
-    return off;
-  }, [subscribe, onSize]);
-  const pushRef = useRef<(u: string) => void>(() => {});
+    const off = subscribe(push);
+    return () => {
+      alive.current = false;
+      off();
+      closeBlob(pending.current);
+      pending.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subscribe]);
 
-  const onLoaded = (idx: 0 | 1) => {
+  useEffect(
+    () => () => {
+      layersRef.current[0]?.release();
+      layersRef.current[1]?.release();
+      layersRef.current = [null, null];
+    },
+    [],
+  );
+
+  const onLoaded = (idx: 0 | 1, e?: ImageLoadEvent) => {
+    const src = e?.nativeEvent?.source as { width?: number; height?: number } | undefined;
+    if (src?.width && src?.height) setSize({ width: src.width, height: src.height });
     if (idx === frontRef.current) return;
     frontRef.current = idx;
     setFront(idx);
     loading.current = false;
     const now = Date.now();
     shown.current = shown.current.filter((t) => now - t < 2000).concat(now);
-    onFps?.(shown.current.length / 2);
+    // Saniyede en fazla bir kez ve yalnızca değişince bildir: her kare üst bileşeni yeniden çizmesin.
+    const fps = Math.round(shown.current.length / 2);
+    if (fps !== lastFps.current && now - fpsAt.current >= 1000) {
+      fpsAt.current = now;
+      lastFps.current = fps;
+      onFps?.(fps);
+    }
     const p = pending.current;
     pending.current = null;
     if (p) pushRef.current(p);
@@ -71,13 +119,16 @@ function FrameViewImpl({ subscribe, rect, onSize, onFps }: Props) {
         layers[i] ? (
           <Image
             key={i}
-            source={{ uri: layers[i]! }}
+            source={{ uri: layers[i]!.uri }}
             style={[style, { opacity: front === i ? 1 : 0, zIndex: front === i ? 1 : 0 }]}
             fadeDuration={0}
             resizeMode="stretch"
-            onLoad={() => onLoaded(i)}
+            onLoad={(e) => onLoaded(i, e)}
             onError={() => {
               loading.current = false;
+              const p = pending.current;
+              pending.current = null;
+              if (p) pushRef.current(p);
             }}
             accessible={front === i}
             accessibilityLabel="Sunucudaki tarayıcının canlı görüntüsü"
