@@ -28,7 +28,9 @@ MIN_PASSWORD_LEN = 8
 LOGIN_MAX_FAILS = 5
 LOGIN_WINDOW_S = 300
 # Middleware'in atladığı yollar (önek). WS canlı görünüm kendi token'ını doğrular.
-EXEMPT_PREFIXES = ("/api/auth/", "/api/live/")
+# /api/live/ muaf DEĞİL: HTTP uçları token ister; WebSocket bu ara katmandan geçmez,
+# kendi token kontrolünü (apply/routes.py _ws_authorized) yapar.
+EXEMPT_PREFIXES = ("/api/auth/",)
 
 _ph = PasswordHasher()
 _fails: dict[str, deque] = defaultdict(deque)

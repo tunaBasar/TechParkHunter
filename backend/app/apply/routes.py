@@ -206,6 +206,8 @@ def _ws_authorized(token: str | None) -> bool:
 async def live_ws(ws: WebSocket, session_id: str):
     from app.live.sessions import manager
 
+    # Önce accept: accept'siz close handshake'i 403 yapar, istemci gerçek kodu (4401/4404) göremez.
+    await ws.accept()
     if not _ws_authorized(ws.query_params.get("token")):
         await ws.close(code=4401)
         return
@@ -213,7 +215,6 @@ async def live_ws(ws: WebSocket, session_id: str):
     if not s or s._closed.is_set():
         await ws.close(code=4404)
         return
-    await ws.accept()
     q: asyncio.Queue = asyncio.Queue(maxsize=8)
     s.viewers.add(q)
     s.touch()

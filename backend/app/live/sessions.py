@@ -40,7 +40,12 @@ _APPLIED_RX = [re.compile(p, re.I) for p in APPLIED_PATTERNS]
 APPLIED_URL_MARKERS = ("/thank", "/thanks", "/confirmation", "application-submitted", "/applied", "/success")
 
 KEYS = {"Enter": ("Enter", "Enter", 13, "\r"), "Tab": ("Tab", "Tab", 9, ""),
-        "Backspace": ("Backspace", "Backspace", 8, ""), "Escape": ("Escape", "Escape", 27, "")}
+        "Backspace": ("Backspace", "Backspace", 8, ""), "Escape": ("Escape", "Escape", 27, ""),
+        # Gezinme tuşları: metin üretmez, form göndermez.
+        "ArrowUp": ("ArrowUp", "ArrowUp", 38, ""), "ArrowDown": ("ArrowDown", "ArrowDown", 40, ""),
+        "ArrowLeft": ("ArrowLeft", "ArrowLeft", 37, ""), "ArrowRight": ("ArrowRight", "ArrowRight", 39, ""),
+        "Home": ("Home", "Home", 36, ""), "End": ("End", "End", 35, ""),
+        "PageUp": ("PageUp", "PageUp", 33, ""), "PageDown": ("PageDown", "PageDown", 34, "")}
 
 
 def applied_hits(url: str, text: str) -> set[str]:
