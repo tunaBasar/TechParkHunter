@@ -63,8 +63,9 @@ export function AppUpdateCard() {
   const v = q.data;
   if (!v?.newer || !v.apk_url) return null;
   const notifyOn = notifyCaptureEnabled();
+  const viaServer = !notifyOn && v.variant === 'notify';
   const url = notifyOn && v.apk_url_notify ? v.apk_url_notify : v.apk_url;
-  const hint = notifyOn ? (v.apk_url_notify ? 'Kurarken Play Protect engellerse taramayı bir kez kapat.' : 'Bu güncellemede bildirim yakalama yok.') : null;
+  const hint = notifyOn ? (v.apk_url_notify ? 'Kurarken Play Protect engellerse taramayı bir kez kapat.' : 'Bu güncellemede bildirim yakalama yok.') : viaServer ? 'Bu sürüm bildirimleri yakalar. Kurarken Play Protect engellerse taramayı bir kez kapat.' : null;
   return (
     <Card>
       <Notice

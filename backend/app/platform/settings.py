@@ -20,6 +20,7 @@ DEFAULTS: dict[str, Any] = {
     "easy_apply_enabled": False,
     "easy_apply_daily_limit": 10,
     "easy_apply_min_interval_sec": 180,
+    "app_variant": "standard",
 }
 
 # Kaldırılan ayarlar: uca gelirse yok sayılır, GET'te dönmez.

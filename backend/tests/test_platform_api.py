@@ -447,3 +447,35 @@ def test_app_version_apk_url_notify(client, tmp_path, monkeypatch):
     assert d["apk_url"] == "https://pub.example/indir/a.apk"
     f.write_text(json.dumps({"version": "1.2.0", "apk_url": "/indir/a.apk", "apk_url_notify": "https://cdn.example/n.apk"}))
     assert client.get("/api/app/version", headers=h).json()["apk_url_notify"] == "https://cdn.example/n.apk"
+
+
+def test_app_variant_setting_and_version(client, tmp_path, monkeypatch):
+    from app.config import settings as cfg
+    h = _login(client)
+    apk = tmp_path / "apk"
+    apk.mkdir()
+    monkeypatch.setattr(cfg, "APK_DIR", str(apk))
+    monkeypatch.setattr(cfg, "MCP_PUBLIC_URL", "https://pub.example")
+    assert client.get("/api/settings", headers=h).json()["app_variant"] == "standard"
+    assert client.put("/api/settings", json={"app_variant": "x"}, headers=h).status_code == 400
+    f = apk / "latest.json"
+    # eski biçim bozulmaz
+    f.write_text(json.dumps({"version": "1.4.2", "apk_url": "/indir/a.apk", "notes": "s"}))
+    client.put("/api/settings", json={"app_variant": "notify"}, headers=h)
+    d = client.get("/api/app/version", headers=h).json()
+    assert d["version"] == "1.4.2" and d["variant"] == "standard" and d["apk_url_notify"] is None
+    f.write_text(json.dumps({"version": "1.4.2", "apk_url": "/indir/a.apk", "notes": "s", "apk_url_notify": "/indir/old.apk"}))
+    assert client.get("/api/app/version", headers=h).json()["apk_url_notify"] == "https://pub.example/indir/old.apk"
+    # notify bloğu
+    f.write_text(json.dumps({"version": "1.4.2", "apk_url": "/indir/a.apk", "notes": "s",
+                             "notify": {"version": "1.4.3", "apk_url": "/indir/bildirimli-1.4.3.apk", "notes": "n"}}))
+    d = client.get("/api/app/version", headers=h).json()  # ayar notify
+    assert (d["version"], d["notes"], d["variant"]) == ("1.4.3", "n", "notify")
+    assert d["apk_url"] == d["apk_url_notify"] == "https://pub.example/indir/bildirimli-1.4.3.apk"
+    # sorgu parametresi ayarı ezer
+    d = client.get("/api/app/version?variant=standard", headers=h).json()
+    assert d["version"] == "1.4.2" and d["variant"] == "standard" and d["apk_url_notify"].endswith("bildirimli-1.4.3.apk")
+    client.put("/api/settings", json={"app_variant": "standard"}, headers=h)
+    assert client.get("/api/app/version", headers=h).json()["version"] == "1.4.2"
+    assert client.get("/api/app/version?variant=notify", headers=h).json()["version"] == "1.4.3"
+    assert client.get("/api/app/version?variant=zzz", headers=h).status_code == 400

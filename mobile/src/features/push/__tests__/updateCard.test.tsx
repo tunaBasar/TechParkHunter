@@ -42,3 +42,11 @@ test('bildirimli kapalı: bugünkü davranış', async () => {
   await fireEvent.press(screen.getByText("APK'yı indir"));
   expect(mockOpen.mock.calls[0][0]).toBe('https://x/a.apk');
 });
+
+test('normal derleme, sunucu notify sürümü verdi: tek satır ve apk_url', async () => {
+  mockOn = false; mockData = { ...base, variant: 'notify', apk_url_notify: 'https://x/a.apk' };
+  await render(<AppUpdateCard />);
+  expect(screen.getByText('Bu sürüm bildirimleri yakalar. Kurarken Play Protect engellerse taramayı bir kez kapat.')).toBeTruthy();
+  await fireEvent.press(screen.getByText("APK'yı indir"));
+  expect(mockOpen.mock.calls[0][0]).toBe('https://x/a.apk');
+});

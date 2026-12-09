@@ -41,14 +41,14 @@ güncellenir. Tüm uç noktalar `/api` altında, JSON, `Authorization: Bearer
 | GET | `/api/push/status` | `{web_push, fcm_configured, fcm_project_id, devices: [{platform, app_version, created_at, last_seen}]}` (token dönmez) |
 | GET | `/api/notifications?since=&limit=` | bildirim kutusu `[{id, title, body, url, created_at, read_at}]`, yeniden eskiye; `since` ISO zaman (>), `limit` 1-200 (50) |
 | POST | `/api/notifications/read` | `{ids: []}` -> `{updated}` |
-| GET | `/api/app/version` | `{version, apk_url, apk_url_notify, notes, published_at}` (`apk_url_notify` bildirim yakalamalı APK, yoksa null); `APK_DIR/latest.json` yoksa `{version: null}`. Giriş gerekir. APK `/indir/<dosya>` altından iner |
+| GET | `/api/app/version?variant=` | `{version, apk_url, apk_url_notify, notes, published_at, variant}`. `variant` sorgusu (standard\|notify, geçersizse 400) yoksa kullanıcının `app_variant` ayarı geçerlidir. `latest.json` içinde isteğe bağlı `notify: {version, apk_url, notes}` bloğu varsa ve varyant notify ise version/apk_url/notes bloktan gelir, yanıt `variant: "notify"` olur, aksi halde `"standard"`. `apk_url_notify` her durumda notify bloğunun adresi (yoksa eski `apk_url_notify` alanı, o da yoksa null); `APK_DIR/latest.json` yoksa `{version: null}`. Giriş gerekir. APK `/indir/<dosya>` altından iner |
 
 `send_push(title, body, url)` her çağrıda `notifications`'a yazar, Web Push ve FCM'e (hizmet hesabı varsa) ayrı ayrı yollar; biri bozuksa diğeri etkilenmez. FCM'de UNREGISTERED/NOT_FOUND/INVALID_ARGUMENT cevabı veren token silinir. `url` uygulama içi yoldur (`/ilan/{id}`, `/canli/{id}`, `/onay`).
 
 Ayar anahtarları (varsayılanlar): `ai_eval_threshold` (40),
 `outreach_threshold` (70), `daily_invite_limit` (10), `daily_email_limit` (10),
 `cv_retention_days` (30), `collect_times` (["08:30", "13:30", "19:30"]),
-`phone_cv_cache` (10, istemcide uygulanır), `search_schedule` ({"enabled": false, "times": ["09:00"]}, bkz.
+`phone_cv_cache` (10, istemcide uygulanır), `app_variant` ("standard"; "standard"|"notify", geçersizse 400), `search_schedule` ({"enabled": false, "times": ["09:00"]}, bkz.
 "Arama çalışmaları"). `collect_times` artık zamanlayıcıda kullanılmaz (geriye uyum için okunur/yazılır).
 `auto_packet_daily_limit` kaldırıldı: PUT'ta gelirse yok sayılır (400 değil), GET'te dönmez.
 

@@ -30,6 +30,7 @@ export const AppVersion = z.object({
   version: z.string().nullish().transform((v) => v ?? null),
   apk_url: z.string().nullish().transform((v) => v ?? null),
   apk_url_notify: z.string().nullish().transform((v) => v ?? null),
+  variant: z.enum(['standard', 'notify']).nullish().transform((v) => v ?? 'standard'),
   notes: s(),
   published_at: z.unknown().optional(),
 });
@@ -44,5 +45,6 @@ export const pushApi = {
   register: (token: string, platform: 'android' | 'ios', app_version: string) =>
     request('POST', '/push/devices', Any, { body: { token, platform, app_version } }),
   unregister: (token: string) => request('DELETE', `/push/devices/${encodeURIComponent(token)}`, Any),
-  version: () => request('GET', '/app/version', AppVersion),
+  version: (variant?: 'notify') =>
+    request('GET', variant ? `/app/version?variant=${variant}` : '/app/version', AppVersion),
 };
