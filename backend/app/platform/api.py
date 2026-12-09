@@ -32,7 +32,10 @@ async def read_settings():
 
 @router.put("/settings")
 async def update_settings(body: dict[str, Any]):
-    body = {k: v for k, v in body.items() if k != "easy_apply_remaining_today"}  # salt okunur
+    from app.platform.settings import REMOVED
+
+    # salt okunur ve kaldırılmış ayarlar yok sayılır
+    body = {k: v for k, v in body.items() if k != "easy_apply_remaining_today" and k not in REMOVED}
     for k in body:
         if k not in DEFAULTS:
             raise HTTPException(400, f"Bilinmeyen ayar: {k}")
@@ -43,9 +46,12 @@ async def update_settings(body: dict[str, Any]):
             v = v is True
         elif k == "easy_apply_daily_limit":
             v = ea.clamp_daily(v)
-        elif k == "auto_packet_daily_limit":
-            from app.apply.auto_packet import clamp_limit
-            v = clamp_limit(v)
+        elif k == "search_schedule":
+            from app.search.runs import validate_schedule
+            try:
+                v = validate_schedule(v)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from None
         elif k == "easy_apply_min_interval_sec":
             v = ea.clamp_interval(v)
         set_setting(k, v)
@@ -55,8 +61,12 @@ async def update_settings(body: dict[str, Any]):
 @router.get("/activity/today")
 async def activity_today():
     from app.platform import activity
+    from app.search import runs
 
-    return activity.today()
+    out = activity.today()
+    out["saved_waiting"] = await runs.saved_waiting()
+    out["last_run"] = runs.latest()
+    return out
 
 
 class SecretBody(BaseModel):

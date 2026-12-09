@@ -79,6 +79,8 @@ app.include_router(jobs.router, prefix="/api/jobs", tags=["jobs"])
 app.include_router(jobs.ats_router, prefix="/api/ats", tags=["ats"])
 app.include_router(search_plan.router, prefix="/api/search-plan", tags=["search-plan"])
 app.include_router(alerts_routes.router, prefix="/api/alerts", tags=["alerts"])
+from app.search import routes as search_routes  # noqa: E402
+app.include_router(search_routes.router, prefix="/api/search", tags=["search"])
 app.include_router(outreach_routes.router, prefix="/api", tags=["outreach"])
 core_ai.include(app)
 apply_routes.include(app)

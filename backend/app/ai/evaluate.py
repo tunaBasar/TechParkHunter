@@ -134,34 +134,3 @@ def notify_apply(jobs: list) -> int:
     names = ", ".join(f"{j.company} {j.title}".strip() for j in jobs[:3])
     more = f" ve {len(jobs) - 3} ilan daha" if len(jobs) > 3 else ""
     return send_push(f"{len(jobs)} yeni uygun ilan", f"{names}{more}", url=f"/jobs/{jobs[0].id}")
-
-
-async def evaluate_new_job() -> dict | None:
-    """Zamanlayıcı işi: eşik üstündeki yeni ilanları değerlendirir. Sağlayıcı
-    atanmamışsa sessizce atlar (log'a yazar)."""
-    from app.api.deps import get_job_store
-
-    try:
-        stats = await evaluate_pending(get_job_store(), notify=True)
-    except ProviderNotConfigured:
-        logger.info("Değerlendirme atlandı: 'evaluate' görevine sağlayıcı atanmamış")
-        return None
-    except ProviderLimited as exc:
-        logger.info("Değerlendirme atlandı: %s", exc)
-        return None
-    if stats.get("evaluated"):
-        logger.info("Yeni ilan değerlendirmesi: %s", stats)
-    await run_auto_packets_safe()
-    return stats
-
-
-async def run_auto_packets_safe() -> dict | None:
-    """Değerlendirme bittikten sonra uygun ilanlar için paket başlatır; hata değerlendirmeyi bozmaz."""
-    from app.api.deps import get_job_store
-    from app.apply.auto_packet import run_auto_packets
-
-    try:
-        return await run_auto_packets(get_job_store())
-    except Exception:  # noqa: BLE001
-        logger.exception("Otomatik paket adımı başarısız")
-        return None

@@ -87,7 +87,6 @@ def _limit_responder(env):
 def test_limit_recorded_and_scheduled_jobs_do_not_call(env, client, monkeypatch):
     from app.api import deps
     monkeypatch.setattr(deps, "get_job_store", lambda: client.store)
-    from app.ai.evaluate import evaluate_new_job
     from app.ai.router import run_task
 
     pid = assign_all(env)
@@ -98,12 +97,9 @@ def test_limit_recorded_and_scheduled_jobs_do_not_call(env, client, monkeypatch)
     rec = reg.get(pid)
     assert rec["limited_until"] and rec["status"] != "error"
     n = len(env.calls)
-    # zamanlanmış işler sağlayıcıyı çağırmaz
-    asyncio.run(evaluate_new_job())
+    # sınırdayken sağlayıcı hiç çağrılmaz
     with pytest.raises(ProviderLimited):
         asyncio.run(run_task("outreach", "s", "p"))
-    from app.outreach import routes as orr
-    asyncio.run(orr._scheduled_drafts())
     assert len(env.calls) == n
 
 

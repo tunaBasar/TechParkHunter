@@ -318,10 +318,24 @@ def _make_data_for_a(c, ha, aid, root):
         (Path(settings.DATA_DIR) / "applications" / comp["id"] / "brief.md").write_text(f"{M} brief")
         from app.mcp import store as ms
         ms.backup_profile(f"{M} eski profil")
+        # Telefonu bekleyen arama çalışması: phone-sources yalnız bu varken dolu döner
+        from app.search import runs
+        r = runs.create()
+        runs._update(r["id"], status="waiting_phone", phase="internet", extra_queries=[f"{M} ipucu"])
+        runs._live[runs._key(r["id"])] = _NeverDone()
+        ids["run_id"] = r["id"]
+        from app.alerts import notifications as nt
+        nt.add_items([{"package": "com.linkedin.android", "app": "LinkedIn", "title": f"{M} bildirim",
+                       "text": f"{M} Backend", "posted_at": None}])
     mcp_store.save_client("cli-a", {"client_id": "cli-a", "client_name": f"{M} Claude",
                                     "redirect_uris": ["https://claude.ai/api/mcp/auth_callback"]})
     mcp_store.issue_tokens("cli-a", [], None, aid)
     return ids
+
+
+class _NeverDone:
+    def done(self):
+        return False
 
 
 def _get_routes(app):
@@ -346,11 +360,12 @@ def test_isolation_all_get_endpoints(app_client, multiuser):
     for path in ["/api/jobs/", "/api/profile/prompt", "/api/knowledge/docs", "/api/ai/providers",
                  "/api/secrets", "/api/notifications", "/api/applications", "/api/queue",
                  "/api/mcp/clients", "/api/applicant", f"/api/companies/{ids['company_id']}", "/api/alerts",
-                 "/api/fill/saved-answers", "/api/fill/profile", "/api/search-plan", "/api/jobs/phone-sources"]:
+                 "/api/fill/saved-answers", "/api/fill/profile", "/api/search-plan", "/api/jobs/phone-sources",
+                 "/api/search/runs/latest", "/api/alerts/notifications", "/api/activity/today"]:
         r = c.get(path, headers=ha)
         assert r.status_code == 200, (path, r.text)
         seen_by_a += M in r.text
-    assert seen_by_a == 16
+    assert seen_by_a == 19
 
     routes = _get_routes(app)
     fill = {"job_id": ids["job_id"], "packet_id": ids["packet_id"], "company_id": ids["company_id"],
@@ -702,3 +717,43 @@ def test_activity_isolated_between_users(app_client, multiuser):
 
 
 
+
+
+def test_search_runs_and_notifications_isolated_between_users(app_client, multiuser, monkeypatch):
+    from app.search import runs
+
+    async def no_collect():
+        return 0
+    monkeypatch.setattr(runs, "collect_public", no_collect)
+    monkeypatch.setattr(runs, "PHONE_TIMEOUT", 5.0)
+    monkeypatch.setattr(runs, "PHONE_POLL", 0.02)
+    c = app_client
+    a, b = _two_users(c)
+    ha, hb = _h(a["token"]), _h(b["token"])
+    assert c.post("/api/alerts/notifications", headers=ha, json={"items": [
+        {"package": "com.linkedin.android", "app": "LinkedIn", "title": f"{M} ilan", "text": M}]}).json()["created"] == 1
+    ra = c.post("/api/search/runs", headers=ha, json={})
+    assert ra.status_code == 200
+    assert c.post("/api/search/runs", headers=ha, json={}).status_code == 409
+    for _ in range(250):
+        if c.get("/api/search/runs/latest", headers=ha).json()["status"] == "waiting_phone":
+            break
+        time.sleep(0.02)
+    assert c.get("/api/jobs/phone-sources", headers=hb).json() == []  # B'nin çalışması yok
+    assert c.get("/api/search/runs/latest", headers=hb).json() is None
+    assert c.post(f"/api/search/runs/{ra.json()['id']}/phone-done", headers=hb, json={"found": 1}).status_code in (404, 409)
+    assert c.get("/api/alerts/notifications", headers=hb).json() == {"items": []}
+    assert c.get("/api/activity/today", headers=hb).json()["saved_waiting"] == 0
+    rb = c.post("/api/search/runs", headers=hb, json={})  # A'nın çalışması B'yi engellemez
+    assert rb.status_code == 200
+    assert c.post(f"/api/search/runs/{ra.json()['id']}/phone-done", headers=ha, json={"found": 2}).status_code == 200
+    for h in (ha, hb):
+        for _ in range(400):
+            if c.get("/api/search/runs/latest", headers=h).json()["status"] in ("done", "error"):
+                break
+            if h is hb and c.get("/api/search/runs/latest", headers=h).json()["status"] == "waiting_phone":
+                c.post(f"/api/search/runs/{rb.json()['id']}/phone-done", headers=hb, json={"found": 0})
+            time.sleep(0.02)
+    la = c.get("/api/search/runs/latest", headers=ha).json()
+    assert la["status"] == "done" and la["counts"]["internet_found"] == 2
+    assert c.get("/api/search/runs/latest", headers=hb).json()["counts"]["internet_found"] == 0

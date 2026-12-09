@@ -176,11 +176,31 @@ def test_phone_sources_shape(app_client, multiuser):
     c = app_client
     a, b = _two_users(c)
     ha = _h(a["token"])
+    assert c.get("/api/jobs/phone-sources", headers=ha).json() == []  # çalışma yok: toplama yok
+    rid = _waiting_run(a["user"]["id"])
     r = c.get("/api/jobs/phone-sources", headers=ha)
     assert r.status_code == 200
     data = r.json()
+    assert data[0]["run_id"] == rid
     assert len(data) == 1 and data[0]["site"] == "indeed" and data[0]["max_per_url"] == 30
     assert data[0]["urls"] and all(u.startswith("https://tr.indeed.com/jobs?q=") for u in data[0]["urls"])
     assert c.put("/api/jobs/sources/indeed", json={"queries": []}, headers=ha).status_code == 200
     assert c.get("/api/jobs/phone-sources", headers=ha).json() == []
     assert c.get("/api/jobs/phone-sources").status_code == 401
+
+
+class _NeverDone:
+    def done(self):
+        return False
+
+
+def _waiting_run(uid):
+    """Kullanıcı için telefonu bekleyen arama çalışması (phone-sources yalnız bu varken dolu)."""
+    from app.platform import tenancy as _t
+    from app.search import runs
+
+    with _t.use_user(uid):
+        r = runs.create()
+        runs._update(r["id"], status="waiting_phone", phase="internet")
+        runs._live[runs._key(r["id"])] = _NeverDone()
+        return r["id"]

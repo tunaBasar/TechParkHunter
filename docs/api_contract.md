@@ -48,7 +48,9 @@ güncellenir. Tüm uç noktalar `/api` altında, JSON, `Authorization: Bearer
 Ayar anahtarları (varsayılanlar): `ai_eval_threshold` (40),
 `outreach_threshold` (70), `daily_invite_limit` (10), `daily_email_limit` (10),
 `cv_retention_days` (30), `collect_times` (["08:30", "13:30", "19:30"]),
-`phone_cv_cache` (10, istemcide uygulanır).
+`phone_cv_cache` (10, istemcide uygulanır), `search_schedule` ({"enabled": false, "times": ["09:00"]}, bkz.
+"Arama çalışmaları"). `collect_times` artık zamanlayıcıda kullanılmaz (geriye uyum için okunur/yazılır).
+`auto_packet_daily_limit` kaldırıldı: PUT'ta gelirse yok sayılır (400 değil), GET'te dönmez.
 
 ### Çok kullanıcı (Faz A)
 
@@ -418,8 +420,8 @@ yeniden açılır."}` döner. Tanınan hatalar: Claude CLI JSON (`api_error_stat
 applied, approvals, collected. `text` Türkçe ve sağlayıcının etiketini kullanır ("Claude 9 ilanı değerlendirdi",
 "GitLab ilanı için CV hazır"). `job_id` yalnız ilana bağlı olaylarda. Kullanıcıya özel (yalıtımlı).
 
-### Otomatik paket
-Ayar `auto_packet_daily_limit` (`GET/PUT /api/settings`, varsayılan 5, PUT'ta 0-20'ye sıkıştırılır, 0 kapalı). Zamanlayıcının
+### Otomatik paket (KALDIRILDI, 2026-12-09)
+CV ve ön yazı yalnız kullanıcı "Başvur"/"Hazırla" deyince üretilir. Aşağıdaki eski metin yalnız tarihçedir. Ayar `auto_packet_daily_limit` (`GET/PUT /api/settings`, varsayılan 5, PUT'ta 0-20'ye sıkıştırılır, 0 kapalı). Zamanlayıcının
 değerlendirme işi (15 dk) bitince: karar `apply` olan, ya da karar `skip` değilken ATS puanı `outreach_threshold` üstündeki
 ve paketi olmayan ilanlar için `start_packet` çağrılır. Atlananlar: başvurulmuş/kapatılmış ilan, aynı firmaya önceki
 başvuru, `cv` görevine sağlayıcı atanmamışsa ya da sağlayıcı kullanım sınırındaysa hiçbiri. Günlük sayım `activity_log` tablosundan.
@@ -495,6 +497,7 @@ Plan nesnesi (kullanıcının DB'sinde, ayar `search_plan`):
 - Indeed: `q`, `sort=date`, `l`. `explvl`/`fromage`/`remotejob` kullanılmaz (doğrulanamadı: Indeed otomatik tarayıcıyı
   403 ile engelliyor). Uzaktan yer için `l` yer adıdır.
 - Plan yoksa eski davranış (yalnız Indeed, kaynak ayarındaki sorgular).
+- 2026-12-09'dan beri yalnız telefonu bekleyen bir arama çalışması varken dolu döner (bkz. "Arama çalışmaları").
 
 ### `POST /api/jobs/ingest` `site:"linkedin"`
 `url` https ve `linkedin.com` alan adında olmalı; `external_id` içindeki 6+ haneli sayı ilan kimliği olur (yoksa
@@ -505,3 +508,72 @@ ingest artık ön süzgeci (`app/jobs/prefilter.py`) ve ATS puanlamasını uygul
 - `GET /api/activity/today` `kind:"collected"` metni kaynak başına bugünkü yeni ilan sayısı: "LinkedIn'den 12, Indeed'den 8
   ilan geldi" (sunucu toplaması + telefon ingest; etiket site adı ya da kaynak adı). Bugün sayım yoksa eski metin.
 - `GET /api/live/sites/status` her öğede `last_collect: {"at","found","new"} | null` (son sunucu ya da telefon toplaması).
+
+
+## Arama çalışmaları: isteğe bağlı arama, kayıtlı ilanlar önce (`search-runs`, 2026-12-09)
+
+Arama ve yapay zeka kendiliğinden çalışmaz. Zamanlanmış işlerden kaldırılanlar: günde 3 toplama (`collect_jobs`),
+15 dakikada bir değerlendirme (`evaluate_new`), otomatik paket, outreach taslak üretimi (`outreach_drafts`, yapay zeka).
+Kalan zamanlanmış işler: `cv_retention`, `auto_backup`, `shared_backup`, `session_refresh`, `outreach_send` (yalnız
+onaylanmış kuyruk), `outreach_inbox` (deterministik), `gmail_alerts_capture` (saatte bir, deterministik) ve
+`search_schedule` (yalnız ayar açıkken arama çalışması başlatır). Yapay zeka çağıran tek zamanlanmış iş budur.
+
+### `POST /api/search/runs` `{}`
+Yeni çalışma başlatır, hemen döner (arka planda sürer). Yanıt (ve `GET /api/search/runs/latest`):
+```json
+{"id": 12, "trigger": "manual", "phase": "saved", "status": "running",
+ "counts": {"saved_found": 14, "saved_evaluated": 14, "internet_found": 38, "internet_evaluated": 30, "recommended": 2},
+ "notes": ["Gmail alarmlarından 3 yeni ilan kaydedildi."], "extra_queries": ["Mavi Bulut Go geliştirici"],
+ "phone": {"status": "pending", "found": null},
+ "started_at": "2026-12-09T09:00:00+00:00", "finished_at": null, "error": null}
+```
+- `phase`: `saved` | `internet` | `done`. `status`: `running` | `waiting_phone` | `done` | `error`. `trigger`: `manual` | `schedule`.
+- Aşama `saved`: Gmail iş alarmları o an okunur (Gmail bilgisi ve `gmail_alerts` kaynağı açıksa; yalnız deterministik
+  ayrıştırma, ilan sayfası açılmaz), işlenmemiş bildirim ipuçları Claude'a (görev `alerts`) verilir (adresi bildirimde
+  birebir geçen ilan kaydedilir, diğerleri `extra_queries`'e en çok 5 sorgu), sonra eşik üstü değerlendirilmemiş kayıtlı
+  ilanlar değerlendirilir (en çok 50; eşik ve ön süzgeç değerlendirme ile aynı). `saved_found` değerlendirilmeyi bekleyen
+  kayıtlı ilan sayısı.
+- Aşama `internet`: sunucunun herkese açık kaynakları toplanır (Gmail ve telefon kaynakları hariç), `status` `waiting_phone`
+  olur. Telefon `GET /api/jobs/phone-sources` ile LinkedIn/Indeed toplar, `POST /api/jobs/ingest` ile yollar, sonra
+  `phone-done` çağırır. 10 dakikada gelmezse `phone.status` `skipped` ve `notes`'a not düşülür. Sonra yeni ilanlar
+  değerlendirilir (en çok 50), `phase`/`status` `done`. `internet_found` = sunucunun yeni ilanları + telefonun `found`'u.
+- Değerlendirme sınırına takılan ilanlar değerlendirilmemiş kalır, sonraki çalışmaya kalır.
+- Aynı kullanıcıda etkin (running/waiting_phone) çalışma varken 409 `{"detail": "Bir arama zaten sürüyor.", "run": {...}}`.
+- Kullanım sınırında çalışma durur: `status` `error`, `error` "Arama durdu: Claude'un kullanım sınırı doldu, 13:30'da yeniden
+  açılır." (saat Europe/Istanbul). Değerlendirme görevine sağlayıcı atanmamışsa da `error` (Türkçe yönerge). Sunucu yeniden
+  başlarsa yarıda kalan çalışma `error` ile kapanır.
+- Olaylar (`GET /api/activity/today` `items`, `kind` `run_saved` | `run_internet` | `run_internet_eval`): "Claude kayıtlı 14
+  ilana baktı, 2'sini önerdi", "İnternette 38 yeni ilan buldu", "Claude yeni 30 ilana baktı, 1'sini önerdi" (sağlayıcı etiketiyle).
+
+### `GET /api/search/runs/latest`
+Son çalışma (yukarıdaki biçim) ya da hiç çalışma yoksa `null` (200).
+
+### `POST /api/search/runs/{id}/phone-done` `{"found": 12}`
+`found` 0-10000. Güncel çalışmayı döner. Çalışma yoksa 404; telefonu beklemiyorsa (bitti, zaman aşımı, zaten bildirildi) 409.
+
+### `GET /api/jobs/phone-sources` (değişti)
+Yalnız `status` `waiting_phone` olan bir çalışma varken dolu döner; her öğede `"run_id": 12` bulunur, plan anahtar
+kelimelerine çalışmanın `extra_queries`'i eklenir. Çalışma yokken `[]`. **Geriye uyum:** eski uygulamalar açılışta
+phone-sources çağırıp boş liste aldığı için kendiliğinden toplama yapmaz; yeni uygulama `latest` `waiting_phone` iken
+çağırır, toplar ve `phone-done` yollar. Zamanlanmış çalışmanın telefon aşaması uygulama açılınca tamamlanır (10 dakika içinde).
+
+### Zamanlanmış arama: ayar `search_schedule`
+`GET/PUT /api/settings` içinde `{"enabled": false, "times": ["09:00"]}` (varsayılan KAPALI). Doğrulama (400): nesne, yalnız
+`enabled` (bool) ve `times` (SS:DD, 00:00-23:59, en çok 3, tekrarlar atılır ve sıralanır); açıkken en az bir saat. Saatler
+Europe/Istanbul. Açıkken sunucu kullanıcı başına o dakikada (günde saat başına bir kez) aynı çalışmayı başlatır; etkin
+çalışma varsa atlar.
+
+### Bildirim ipuçları
+`POST /api/alerts/notifications` `{"items": [{"package": "com.linkedin.android", "app": "LinkedIn", "title": "...",
+"text": "...", "posted_at": "2026-12-09T08:55:00Z"}]}` -> `{"received": 2, "created": 1, "duplicates": 1}`.
+- En çok 50 öğe (fazlası 422). Sınırlar: `package` 3-200 ve Java paket adı biçimi (`com.ornek.app`), `app` 100, `title` 300,
+  `text` 4000, `posted_at` 64 karakter (fazlası 422). Başlığı ve metni boş öğe saklanmaz.
+- (package, title, text) karmasıyla tekrarsız (aynı bildirim aynı kayıt). Kullanıcının DB'sinde saklanır, 30 günden eskiler
+  silinir. Yalnız gelen alanlar saklanır, içerik loglanmaz.
+`GET /api/alerts/notifications?limit=20` (1-100) -> `{"items": [{"id", "package", "app", "title", "text", "posted_at",
+"received_at", "processed_at"}]}` en yeni başta. `processed_at` null ise henüz bir aramada Claude'a verilmedi.
+
+### `GET /api/activity/today` ek alanlar
+- `saved_waiting`: eşik üstü değerlendirilmemiş kayıtlı ilan + işlenmemiş bildirim sayısı ("Kayıtlı 14 ilan var. Ara'ya
+  basınca Claude bakar.").
+- `last_run`: `GET /api/search/runs/latest` ile aynı biçim ya da `null`.

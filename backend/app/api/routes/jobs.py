@@ -156,15 +156,23 @@ async def add_manual_job(
 
 @router.get("/phone-sources")
 async def phone_sources(settings: Settings = Depends(get_settings)):
-    """Telefonun kendi tarayıcısında açacağı arama adresleri. Arama planı varsa LinkedIn (jobs-guest)
-    ve Indeed adresleri plandan üretilir; yoksa eski davranış (Indeed kaynak ayarındaki sorgular)."""
+    """Telefonun kendi tarayıcısında açacağı arama adresleri; YALNIZ telefonu bekleyen bir arama
+    çalışması (status `waiting_phone`) varken dolu döner, her öğede `run_id` bulunur. Çalışma yokken
+    boş liste: eski uygulamalar açılışta kendiliğinden toplama yapmaz. Arama planı varsa LinkedIn
+    (jobs-guest) ve Indeed adresleri plandan (bildirim ipuçlarından gelen ek sorgularla) üretilir;
+    yoksa eski davranış (Indeed kaynak ayarındaki sorgular)."""
     from app.jobs import search_plan as sp
     from app.jobs.collectors.indeed import build_url
     from app.jobs.sources import load_sources
+    from app.search import runs
 
-    plan = sp.load_plan()
+    run = runs.waiting_phone_run()
+    if not run:
+        return []
+    tag = lambda items: [{**i, "run_id": run["id"]} for i in items]  # noqa: E731
+    plan = runs.phone_plan_with_extras(sp.load_plan(), run["extra_queries"])
     if plan:
-        return sp.phone_urls(plan)
+        return tag(sp.phone_urls(plan))
 
     src = next((x for x in load_sources(settings.DATA_DIR).get("sources", []) if x.get("id") == "indeed"), None)
     if not src:
@@ -173,7 +181,7 @@ async def phone_sources(settings: Settings = Depends(get_settings)):
     locs = src.get("locations") or ([src["location"]] if src.get("location") else [])
     locs = [str(x).strip() for x in locs if str(x).strip()][:5] or [""]
     urls = [build_url(src, q, loc, 0) for q in queries for loc in locs][:30]
-    return [{"site": "indeed", "urls": urls, "max_per_url": 30}] if urls else []
+    return tag([{"site": "indeed", "urls": urls, "max_per_url": 30}]) if urls else []
 
 
 class IngestJob(BaseModel):

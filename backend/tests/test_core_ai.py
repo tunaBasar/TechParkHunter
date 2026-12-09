@@ -565,28 +565,24 @@ def test_evaluate_threshold_and_decision_filter(client, env):
 
 # --- Faz 2 entegrasyonu -------------------------------------------------------
 
-def test_scheduled_evaluation_skips_without_provider_and_notifies(client, env, monkeypatch):
+def test_evaluate_pending_notifies_once(client, env, monkeypatch):
     from app.ai import evaluate
-    from app.api import deps
     from app.platform import push
 
     store = client.store
-    monkeypatch.setattr(deps, "get_job_store", lambda: store)
     sent = []
     monkeypatch.setattr(push, "send_push", lambda t, b, url="/": sent.append((t, b, url)) or 1)
     asyncio.run(store.upsert([_job("a", 80), _job("c", 75), _job("b", 10)]))
-
-    assert asyncio.run(evaluate.evaluate_new_job()) is None and not sent  # sağlayıcı yok
-
     assign_all(env)
     env.responder = lambda s, p, sc: {"score": 90, "decision": "apply", "reasons": ["Uygun"],
                                       "risks": []}
-    stats = asyncio.run(evaluate.evaluate_new_job())
+    stats = asyncio.run(evaluate.evaluate_pending(store, notify=True))
     assert stats["evaluated"] == 2 and len(sent) == 1
     title, body, url = sent[0]
     assert title == "2 yeni uygun ilan" and "Mavi Bulut Backend Developer" in body
     assert url in ("/jobs/a", "/jobs/c")
-    assert asyncio.run(evaluate.evaluate_new_job())["evaluated"] == 0 and len(sent) == 1
+    assert asyncio.run(evaluate.evaluate_pending(store, notify=True))["evaluated"] == 0 and len(sent) == 1
+    assert not hasattr(evaluate, "evaluate_new_job")  # zamanlanmış değerlendirme kaldırıldı
 
 
 def test_evaluation_lock_prevents_parallel_runs(client, env):

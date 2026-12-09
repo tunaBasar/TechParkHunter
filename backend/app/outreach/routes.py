@@ -189,22 +189,6 @@ async def inbox_check():
 
 # ---- kurulum ----
 
-async def _scheduled_drafts():
-    from app.api.deps import get_job_store
-    from app.ai.providers.base import ProviderLimited, ProviderNotConfigured
-    try:
-        from app.ai.providers.registry import get_registry
-        limited = get_registry().limit_for_task("outreach")
-        if limited:
-            raise limited
-        await drafts.draft_pending_jobs(get_job_store())
-    except ProviderNotConfigured:
-        pass
-    except ProviderLimited as exc:
-        import logging
-        logging.getLogger(__name__).info("Outreach taslağı atlandı: %s", exc)
-
-
 async def _scheduled_send():
     await sender.run_queue()
 
@@ -221,6 +205,6 @@ def init() -> None:
     # Gönderilirken kapanmış öğeler (süreç yeniden başladı): tekrar göndermemek için 'failed'e al.
     for it in store.list_items(statuses=("sending",)):
         store.transition(it["id"], "sending", "failed", extra={"error": "Gönderim yarıda kesildi; gönderilip gönderilmediğini kontrol edin."})
-    scheduler.register_job("outreach_drafts", _scheduled_drafts, interval=3 * 3600)
+    # Taslak üretimi (yapay zeka) zamanlanmış çalışmaz; kullanıcı istediğinde uçtan başlatılır.
     scheduler.register_job("outreach_send", _scheduled_send, interval=600)
     scheduler.register_job("outreach_inbox", _scheduled_inbox, interval=900)

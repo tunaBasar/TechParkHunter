@@ -217,51 +217,12 @@ def mkjob(store, n, decision="apply", score=80, company=None, status="new"):
     return j
 
 
-def test_auto_packet_no_provider_does_nothing(auto):
-    from app.apply.auto_packet import run_auto_packets
-    mkjob(auto.store, 1)
-    r = run(run_auto_packets(auto.store))
-    assert r["started"] == 0 and auto.packets.list_packets() == []
-
-
-def test_auto_packet_limit_zero_and_cap(auto):
-    from app.apply import auto_packet as ap
-    auto.provide()
-    for i in range(8):
-        mkjob(auto.store, i)
-    auto.st.set_setting("auto_packet_daily_limit", 0)
-    assert run(ap.run_auto_packets(auto.store))["started"] == 0
-    auto.st.set_setting("auto_packet_daily_limit", 3)
-    assert run(ap.run_auto_packets(auto.store))["started"] == 3
-    assert run(ap.run_auto_packets(auto.store))["started"] == 0  # günlük sınır doldu
-    assert len(auto.packets.list_packets()) == 3
-    assert ap.clamp_limit(999) == 20 and ap.clamp_limit(-1) == 0 and ap.clamp_limit("x") == 5
-
-
-def test_auto_packet_skips_applied_skip_decision_and_same_company(auto):
-    from app.apply import auto_packet as ap
-    from app.platform import applications
-    auto.provide()
-    mkjob(auto.store, 1, status="applied")
-    mkjob(auto.store, 2, decision="skip", score=90)
-    mkjob(auto.store, 3, company="Acme Inc")
-    applications.insert_records([{"company": "ACME", "position": "x", "channel": "form",
-                                  "applied_at": "2026-12-01", "status": "başvuruldu", "source_ref": "job:old"}])
-    mkjob(auto.store, 4, decision="maybe", score=75)   # eşik üstü, karar skip değil
-    mkjob(auto.store, 5, decision="maybe", score=50)   # eşik altı
-    r = run(ap.run_auto_packets(auto.store))
-    assert r["started"] == 1
-    assert [p["company"] for p in auto.packets.list_packets()] == ["Firma4"]
-    assert run(ap.run_auto_packets(auto.store))["started"] == 0  # paketi olan tekrarlanmaz
-
-
 def test_activity_today_shape_and_texts(auto):
-    from app.apply import auto_packet as ap
     from app.platform import activity
     auto.provide()
-    mkjob(auto.store, 1, company="GitLab")
+    j1 = mkjob(auto.store, 1, company="GitLab")
     mkjob(auto.store, 2, decision="maybe", score=50)
-    run(ap.run_auto_packets(auto.store))
+    run(auto.packets.start_packet(j1.id))  # paket yalnız istenince başlar
     pk = auto.packets.list_packets()[0]
     auto.packets._update(pk["id"], status="ready")
     d = activity.today()
@@ -280,16 +241,17 @@ def test_activity_today_without_provider(auto):
     assert d["provider"] is None and d["evaluated"] == 0 and d["items"] == []
 
 
-def test_settings_api_clamps_limit(auto):
+def test_settings_api_ignores_removed_auto_packet_limit(auto):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from app.platform.api import router
     app = FastAPI()
     app.include_router(router, prefix="/api")
     c = TestClient(app)
-    assert c.get("/api/settings").json()["auto_packet_daily_limit"] == 5
-    assert c.put("/api/settings", json={"auto_packet_daily_limit": 99}).json()["auto_packet_daily_limit"] == 20
-    assert c.put("/api/settings", json={"auto_packet_daily_limit": 0}).json()["auto_packet_daily_limit"] == 0
+    assert "auto_packet_daily_limit" not in c.get("/api/settings").json()
+    auto.st.set_setting("auto_packet_daily_limit", 7)  # eski kurulumda kalmış değer de dönmez
+    r = c.put("/api/settings", json={"auto_packet_daily_limit": 99, "daily_invite_limit": 4})
+    assert r.status_code == 200 and "auto_packet_daily_limit" not in r.json() and r.json()["daily_invite_limit"] == 4
     assert "evaluated" in c.get("/api/activity/today").json()
 
 
@@ -393,16 +355,6 @@ def test_company_related_rules():
 
 
 # --- kullanım sınırı ----------------------------------------------------------------------
-
-def test_auto_packet_skipped_while_limited(auto):
-    from datetime import timedelta
-    from app.apply import auto_packet as ap
-    rec = auto.provide()
-    mkjob(auto.store, 1)
-    auto.reg.set_limited(rec["id"], datetime.now(timezone.utc) + timedelta(hours=2))
-    r = run(ap.run_auto_packets(auto.store))
-    assert r["started"] == 0 and auto.packets.list_packets() == []
-
 
 def test_activity_provider_note_limited_and_error(auto):
     from datetime import timedelta

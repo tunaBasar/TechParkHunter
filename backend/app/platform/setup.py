@@ -28,7 +28,6 @@ def init_user() -> None:
 async def startup() -> None:
     from app.platform import auth, scheduler
     from app.platform.retention import retention_job
-    from app.platform.settings import get_setting
 
     auth.init()
     if not auth.is_initialized():
@@ -39,17 +38,14 @@ async def startup() -> None:
     scheduler.register_job("auto_backup", backup_job, times=["04:00"])
     scheduler.register_job("shared_backup", shared_backup_job, times=["04:10"], scope="shared")
 
-    async def collect():
-        # Ortak kaynaklar (RemoteOK, WWR...) shared.db önbelleğinden bir kez çekilir
-        # (jobs/sources.fetch_shared); kişisel kaynaklar ve puanlama kullanıcıya özel.
-        from app.api.deps import get_job_store, get_settings
-        from app.jobs.service import collect_and_score
-        s = get_settings()
-        await collect_and_score(s.DATA_DIR, s.CV_INVENTORY_PATH, get_job_store())
-
     from app.live.refresh import refresh_job, refresh_times
     scheduler.register_job("session_refresh", refresh_job, times=refresh_times)
-    scheduler.register_job("collect_jobs", collect, times=lambda: get_setting("collect_times"))
+    # Arama ve yapay zeka kendiliğinden çalışmaz (günde 3 toplama, 15 dakikalık değerlendirme,
+    # otomatik paket kaldırıldı). Gmail alarmları saatte bir YALNIZ deterministik okunur;
+    # yapay zeka çağıran tek zamanlanmış iş, kullanıcı `search_schedule` açtıysa arama çalışmasıdır.
+    from app.search import runs
+    scheduler.register_job("gmail_alerts_capture", runs.gmail_capture_job, interval=3600)
+    scheduler.register_job("search_schedule", runs.scheduled_tick, interval=20)
     scheduler.start()
 
 

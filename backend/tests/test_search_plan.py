@@ -310,13 +310,15 @@ def test_phone_sources_plan_and_fallback(app_client):
     c = app_client
     a, b = _two_users(c)
     ha, hb = _h(a["token"]), _h(b["token"])
+    from tests.test_live_check import _waiting_run
+    _waiting_run(a["user"]["id"])
     old = c.get("/api/jobs/phone-sources", headers=ha).json()
     assert [x["site"] for x in old] == ["indeed"]  # plan yok: eski davranış
     c.put("/api/search-plan", json=PLAN, headers=ha)
     new = c.get("/api/jobs/phone-sources", headers=ha).json()
     assert [x["site"] for x in new] == ["linkedin", "indeed"]
     assert new[0]["max_per_url"] == 20 and "detail_url_template" in new[0]
-    assert c.get("/api/jobs/phone-sources", headers=hb).json() == old
+    assert c.get("/api/jobs/phone-sources", headers=hb).json() == []  # B'nin bekleyen çalışması yok
 
 
 def _li(i, **kw):
