@@ -27,8 +27,11 @@ MAX_ITEMS = 10
 TEXT_MAX = 160
 CONFLICTS = ["none", "preference", "exclude"]
 KINDS = ["skill", "experience", "education", "language", "project", "domain", "other"]
-# Uyum puanı için Hayat Belgesinden daha çok parça: beceri/proje listesi kesilmesin.
+# Eski yol (parça araması) için; değerlendirme artık Hayat Belgesinin tamamını sabit sistem
+# metninde gönderir (router.build_eval_system), bu değer yalnız geriye uyum içindir.
 EVAL_KNOWLEDGE_CHUNKS = 16
+BATCH_SIZE = 5
+DESC_MAX = 6000
 
 EVAL_SCHEMA = {
     "type": "object",
@@ -44,6 +47,14 @@ EVAL_SCHEMA = {
         "reasons": {"type": "array", "items": {"type": "string"}},
         "risks": {"type": "array", "items": {"type": "string"}},
     },
+}
+
+BATCH_SCHEMA = {
+    "type": "object",
+    "required": ["results"],
+    "properties": {"results": {"type": "array", "items": {
+        "type": "object", "required": ["job_id", "breakdown", "profile_conflict"],
+        "properties": {"job_id": {"type": "string"}, **EVAL_SCHEMA["properties"]}}}},
 }
 
 EVAL_SYSTEM = (
@@ -91,15 +102,49 @@ def job_prompt(job) -> str:
         "",
         "İLAN METNİ:",
         "<<<",
-        (job.description or "")[:12000],
+        eval_description(job.description),
         ">>>",
     ]
     return "\n".join(lines)
 
 
+BATCH_HEAD = ("Aşağıda {n} ilan var. Her ilanı ayrı ayrı, birbirinden bağımsız değerlendir ve "
+              "results dizisine her ilan için job_id değeriyle tam bir sonuç yaz.")
+
+
+def batch_prompt(jobs: list) -> str:
+    parts = [BATCH_HEAD.format(n=len(jobs))]
+    for j in jobs:
+        parts.append(f"=== İLAN job_id: {j.id} ===\n{job_prompt(j)}")
+    return "\n\n".join(parts)
+
+
 _REQ_HINTS = re.compile(
     r"require|qualif|experience|years|skill|must|prefer|knowledge|familiar|degree|"
     r"gereksinim|aranan|nitelik|tecrübe|deneyim|bilgi|yıl|mezun|tercih|beceri|yetkin", re.I)
+
+
+def eval_description(text: str | None, limit: int = DESC_MAX) -> str:
+    """Değerlendirme için ilan metni, en çok `limit` karakter. Sığmıyorsa gereksinim/nitelik
+    satırları (knowledge_query sezgisi) önce, ardından kalan satırlar özgün sırayla; şirket
+    tanıtımı ve yan haklar sondan kırpılır."""
+    text = (text or "").strip()
+    if len(text) <= limit:
+        return text
+    lines = [ln.rstrip() for ln in text.splitlines()]
+    req = [i for i, ln in enumerate(lines) if ln.strip() and _REQ_HINTS.search(ln)]
+    keep = set(req)
+    rest = [i for i, ln in enumerate(lines) if ln.strip() and i not in keep]
+    out, used = [], 0
+    for i in req + rest:
+        ln = lines[i]
+        if used + len(ln) + 1 > limit:
+            if used < limit - 40:
+                out.append(ln[: limit - used - 1])
+            break
+        out.append(ln)
+        used += len(ln) + 1
+    return "\n".join(out)
 
 
 def knowledge_query(job) -> str:
@@ -168,15 +213,88 @@ def is_current(ev: dict | None) -> bool:
     return (ev or {}).get("score_version") == SCORE_VERSION
 
 
-async def evaluate_job(job, store) -> dict:
-    """İlanı değerlendirir ve jobs.ai_eval'e yazar. Sağlayıcı yoksa ProviderNotConfigured."""
-    data = await run_task("evaluate", EVAL_SYSTEM, job_prompt(job), EVAL_SCHEMA,
-                          knowledge_query=knowledge_query(job),
-                          knowledge_limit=EVAL_KNOWLEDGE_CHUNKS)
+async def _store_result(job, data: dict, store) -> dict:
     result = _clean(data)
     result["evaluated_at"] = datetime.now(timezone.utc).isoformat()
     await store.update(job.id, {"ai_eval": result})
     return result
+
+
+async def _call_single(job) -> dict:
+    return await run_task("evaluate", EVAL_SYSTEM, job_prompt(job), EVAL_SCHEMA,
+                          full_knowledge=True, n_items=1)
+
+
+async def evaluate_job(job, store) -> dict:
+    """İlanı değerlendirir ve jobs.ai_eval'e yazar. Sağlayıcı yoksa ProviderNotConfigured.
+    Toplu değerlendirmeyle aynı sabit sistem metni kullanılır."""
+    return await _store_result(job, await _call_single(job), store)
+
+
+def _valid(item) -> bool:
+    return (isinstance(item, dict) and isinstance(item.get("breakdown"), list)
+            and item.get("profile_conflict") in CONFLICTS)
+
+
+async def evaluate_jobs(jobs: list, store, stats: dict | None = None) -> list[tuple]:
+    """İlanları en çok BATCH_SIZE'lık gruplarla değerlendirir; [(job, result)] döner. Eksik ya da
+    bozuk sonuç gelen ilan tek başına yeniden değerlendirilir. `stats` verilirse `calls` (yapay
+    zeka çağrısı) ve `errors` güncellenir. ProviderNotConfigured/ProviderLimited yukarı fırlar:
+    o ana kadar yazılanlar kalır, kalan ilanlar sonraki çalışmaya bekler."""
+    stats = stats if stats is not None else {}
+    stats.setdefault("calls", 0)
+    stats.setdefault("errors", [])
+    stats.setdefault("evaluated", 0)
+    stats.setdefault("apply", [])
+    done: list[tuple] = []
+
+    async def store_one(job, data):  # stats anında güncellenir: durdurulursa o ana kadarki sayılar
+        result = await _store_result(job, data, store)
+        done.append((job, result))
+        stats["evaluated"] += 1
+        if result["decision"] == "apply":
+            stats["apply"].append(job.id)
+
+    async def single(job):
+        stats["calls"] += 1
+        try:
+            await store_one(job, await _call_single(job))
+        except (ProviderNotConfigured, ProviderLimited):
+            raise
+        except ProviderError as exc:
+            stats["errors"].append({"job_id": job.id, "error": str(exc)[:300]})
+
+    for i in range(0, len(jobs), BATCH_SIZE):
+        group = jobs[i:i + BATCH_SIZE]
+        if len(group) == 1:
+            await single(group[0])
+            continue
+        stats["calls"] += 1
+        try:
+            data = await run_task("evaluate", EVAL_SYSTEM, batch_prompt(group), BATCH_SCHEMA,
+                                  full_knowledge=True, n_items=len(group),
+                                  max_tokens=2048 * len(group))
+        except (ProviderNotConfigured, ProviderLimited):
+            raise
+        except ProviderError:
+            logger.warning("Toplu değerlendirme başarısız, ilanlar tek tek denenecek (%d)", len(group))
+            data = {}
+        by_id: dict = {}
+        for item in (data.get("results") if isinstance(data, dict) else None) or []:
+            if _valid(item) and str(item.get("job_id")) not in by_id:
+                by_id[str(item["job_id"])] = item
+        retry = []
+        for job in group:
+            item = by_id.get(job.id)
+            if item is None:
+                retry.append(job)
+            else:
+                await store_one(job, item)
+        if retry:
+            logger.info("Toplu sonuçta eksik/bozuk %d ilan tek tek yeniden değerlendiriliyor", len(retry))
+        for job in retry:
+            await single(job)
+    return done
 
 
 def eval_threshold() -> int:
@@ -190,6 +308,51 @@ def eval_threshold() -> int:
 
 # Aynı anda tek toplu değerlendirme (zamanlayıcı + API).
 _lock = asyncio.Lock()
+# Durdurma (POST /api/ai/stop): kullanıcı anahtarı (kullanıcının DB yolu) -> süren toplu
+# değerlendirme görevi; durdurulması istenen görevler `_stopping`te.
+_running: dict[str, asyncio.Task] = {}
+_stopping: set = set()
+
+
+def _user_key() -> str:
+    from app.platform.db import default_db_path
+
+    return default_db_path()
+
+
+def evaluating() -> bool:
+    """Bu kullanıcı için süren toplu değerlendirme var mı?"""
+    t = _running.get(_user_key())
+    return bool(t and not t.done())
+
+
+def request_stop(task) -> None:
+    """Görevi durdurur: asyncio iptali o an beklenen sağlayıcı çağrısını keser (CLI alt süreci
+    sonlandırılır, API isteği iptal edilir); döngü sonraki ilana/gruba geçmez."""
+    _stopping.add(task)
+    task.cancel()
+
+
+def stop_requested(task) -> bool:
+    return task in _stopping
+
+
+async def _stoppable(work, stats: dict) -> dict:
+    """`work(stats)`'ı çalıştırır; kullanıcı durdurursa o ana kadarki stats + stopped döner."""
+    task = asyncio.current_task()
+    key = _user_key()
+    _running[key] = task
+    try:
+        return await work(stats)
+    except asyncio.CancelledError:
+        if task not in _stopping:
+            raise
+        task.uncancel()
+        stats["stopped"] = True
+        return stats
+    finally:
+        if _running.get(key) is task:
+            _running.pop(key, None)
 
 
 async def evaluate_pending(store, force: bool = False, limit: int = 50,
@@ -199,25 +362,18 @@ async def evaluate_pending(store, force: bool = False, limit: int = 50,
     if _lock.locked():
         return {"skipped": "Başka bir değerlendirme sürüyor", "evaluated": 0}
     async with _lock:
-        return await _evaluate_pending(store, force, limit, threshold, notify)
+        stats = {"threshold": eval_threshold() if threshold is None else threshold,
+                 "candidates": 0, "evaluated": 0, "errors": [], "calls": 0, "apply": []}
+        return await _stoppable(
+            lambda st: _evaluate_pending(store, force, limit, st, notify), stats)
 
 
-async def _evaluate_pending(store, force, limit, threshold, notify) -> dict:
-    threshold = eval_threshold() if threshold is None else threshold
-    jobs, _ = await store.list(min_score=threshold, limit=1000)
+async def _evaluate_pending(store, force, limit, stats, notify) -> dict:
+    jobs, _ = await store.list(min_score=stats["threshold"], limit=1000)
     todo = [j for j in jobs if force or not (j.ai_eval or {}).get("decision")][:limit]
-    stats = {"threshold": threshold, "candidates": len(todo), "evaluated": 0, "errors": []}
-    applied = []
-    for job in todo:
-        try:
-            result = await evaluate_job(job, store)
-            stats["evaluated"] += 1
-            if result["decision"] == "apply":
-                applied.append(job)
-        except (ProviderNotConfigured, ProviderLimited):
-            raise
-        except ProviderError as exc:
-            stats["errors"].append({"job_id": job.id, "error": str(exc)[:300]})
+    stats["candidates"] = len(todo)
+    done = await evaluate_jobs(todo, store, stats)
+    applied = [job for job, result in done if result["decision"] == "apply"]
     stats["apply"] = [j.id for j in applied]
     if notify and applied:
         notify_apply(applied)
@@ -241,21 +397,19 @@ async def evaluate_outdated(store, limit: int = 30) -> dict:
     async with _lock:
         todo = (await outdated_jobs(store))[:limit]
         stats = {"mode": "outdated", "candidates": len(todo), "evaluated": 0, "errors": [],
-                 "apply": []}
+                 "apply": [], "calls": 0}
         try:
-            for job in todo:
-                try:
-                    result = await evaluate_job(job, store)
-                    stats["evaluated"] += 1
-                    if result["decision"] == "apply":
-                        stats["apply"].append(job.id)
-                except (ProviderNotConfigured, ProviderLimited):
-                    raise
-                except ProviderError as exc:
-                    stats["errors"].append({"job_id": job.id, "error": str(exc)[:300]})
+            stats = await _stoppable(_outdated_work(todo, store), stats)
         finally:
             stats["remaining_outdated"] = len(await outdated_jobs(store))
         return stats
+
+
+def _outdated_work(todo, store):
+    async def work(st):
+        await evaluate_jobs(todo, store, st)
+        return st
+    return work
 
 
 def notify_apply(jobs: list) -> int:

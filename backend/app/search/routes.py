@@ -22,8 +22,12 @@ async def start_run(body: dict | None = None):
 
 @router.get("/runs/latest")
 async def latest_run():
-    """Son çalışma; hiç çalışma yoksa null."""
-    return runs.latest()
+    """Son çalışma; hiç çalışma yoksa null. `evaluating`: bu kullanıcı için süren toplu
+    değerlendirme var mı (Durdur düğmesi için)."""
+    from app.ai.evaluate import evaluating
+
+    r = runs.latest()
+    return {**r, "evaluating": evaluating()} if r else None
 
 
 class PhoneDone(BaseModel):

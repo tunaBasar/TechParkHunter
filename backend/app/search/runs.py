@@ -23,7 +23,7 @@ import hashlib
 import json
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from app.ai.providers.base import ProviderError, ProviderLimited, ProviderNotConfigured
@@ -40,7 +40,8 @@ SAVED_EVAL_LIMIT = 50
 INTERNET_EVAL_LIMIT = 50
 MAX_EXTRA_QUERIES = 5
 ACTIVE = ("running", "waiting_phone")
-COUNT_KEYS = ("saved_found", "saved_evaluated", "internet_found", "internet_evaluated", "recommended")
+COUNT_KEYS = ("saved_found", "saved_evaluated", "internet_found", "internet_evaluated", "recommended",
+              "evaluated_calls")
 
 CREATE_SQL = """
 CREATE TABLE IF NOT EXISTS search_runs (
@@ -152,6 +153,25 @@ def latest() -> dict | None:
     return _view(r) if r else None
 
 
+def last_done_recent(hours: float = 24, now: datetime | None = None) -> bool:
+    """Kullanıcının son tamamlanmış (`done`) arama çalışması `hours` saatten yeni mi bitti?
+    Telefon adreslerinin yayın penceresi buna göre daralır (artımlı arama)."""
+    init()
+    with connect() as c:
+        r = c.execute("SELECT finished_at FROM search_runs WHERE status='done' AND finished_at IS NOT NULL "
+                      "ORDER BY finished_at DESC LIMIT 1").fetchone()
+    if not r:
+        return False
+    try:
+        fin = datetime.fromisoformat(r["finished_at"])
+    except ValueError:
+        return False
+    if fin.tzinfo is None:
+        fin = fin.replace(tzinfo=timezone.utc)
+    now = now or datetime.now(timezone.utc)
+    return now - fin < timedelta(hours=hours)
+
+
 def waiting_phone_run() -> dict | None:
     run = active()
     return run if run and run["status"] == "waiting_phone" else None
@@ -222,13 +242,37 @@ class _Run:
         self.save()
 
 
+class RunCancelled(Exception):
+    pass
+
+
+def _cancelled(run: "_Run") -> None:
+    from app.platform import activity
+
+    run.save(status="cancelled", finished_at=_now())
+    try:
+        activity.record("run_cancelled", "Arama durduruldu")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 async def execute(run_id: int) -> dict:
+    from app.ai import evaluate
+
     run = _Run(run_id)
-    _live[_key(run_id)] = asyncio.current_task()
+    task = asyncio.current_task()
+    _live[_key(run_id)] = task
     try:
         await _saved_phase(run)
         await _internet_phase(run)
         run.save(phase="done", status="done", finished_at=_now())
+    except RunCancelled:
+        _cancelled(run)
+    except asyncio.CancelledError:
+        if not evaluate.stop_requested(task):
+            raise
+        task.uncancel()
+        _cancelled(run)
     except ProviderLimited as exc:
         run.save(status="error", finished_at=_now(), error=f"Arama durdu: {exc}")
     except ProviderNotConfigured:
@@ -240,7 +284,33 @@ async def execute(run_id: int) -> dict:
         run.save(status="error", finished_at=_now(), error="Arama beklenmeyen bir hatayla yarıda kaldı.")
     finally:
         _live.pop(_key(run_id), None)
+        evaluate._stopping.discard(task)
     return get(run_id)
+
+
+def stop_user() -> dict:
+    """POST /api/ai/stop: bu kullanıcının süren toplu değerlendirmesini ve arama çalışmasını
+    durdurur. Başka kullanıcıları etkilemez (anahtar kullanıcının DB yolu)."""
+    from app.ai import evaluate
+
+    what, tasks = [], []
+    key = evaluate._user_key()
+    t = evaluate._running.get(key)
+    if t and not t.done():
+        what.append("evaluate")
+        tasks.append(t)
+    cur = active()
+    if cur:
+        rt = _live.get(_key(cur["id"]))
+        what.append("search")
+        if isinstance(rt, asyncio.Task) and not rt.done():
+            if rt not in tasks:
+                tasks.append(rt)
+        else:  # yürüten görev yok: satırı doğrudan kapat
+            _cancelled(_Run(cur["id"]))
+    for t in tasks:
+        evaluate.request_stop(t)
+    return {"stopped": bool(what), "what": what}
 
 
 async def _evaluate(limit: int) -> dict:
@@ -248,7 +318,7 @@ async def _evaluate(limit: int) -> dict:
 
     stats = await evaluate.evaluate_pending(_store(), limit=limit, notify=True)
     if stats.get("skipped"):
-        return {"evaluated": 0, "apply": [], "skipped": stats["skipped"]}
+        return {"evaluated": 0, "apply": [], "calls": 0, "skipped": stats["skipped"]}
     return stats
 
 
@@ -269,8 +339,11 @@ async def _saved_phase(run: _Run) -> None:
     if stats.get("skipped"):
         run.notes.append(stats["skipped"])
     run.counts["saved_evaluated"] = stats.get("evaluated", 0)
+    run.counts["evaluated_calls"] += stats.get("calls", 0)
     run.counts["recommended"] += len(stats.get("apply", []))
     run.save()
+    if stats.get("stopped"):
+        raise RunCancelled
     n, k = run.counts["saved_evaluated"], len(stats.get("apply", []))
     activity.record("run_saved", f"{_who()} kayıtlı {n} ilana baktı, {k}'sini önerdi" if n
                     else f"{_who()} kayıtlı ilanlara baktı, değerlendirilecek ilan yoktu")
@@ -302,9 +375,12 @@ async def _internet_phase(run: _Run) -> None:
     if stats.get("skipped"):
         run.notes.append(stats["skipped"])
     run.counts["internet_evaluated"] = stats.get("evaluated", 0)
+    run.counts["evaluated_calls"] += stats.get("calls", 0)
     k = len(stats.get("apply", []))
     run.counts["recommended"] += k
     run.save()
+    if stats.get("stopped"):
+        raise RunCancelled
     if run.counts["internet_evaluated"]:
         activity.record("run_internet_eval",
                         f"{_who()} yeni {run.counts['internet_evaluated']} ilana baktı, {k}'sini önerdi")

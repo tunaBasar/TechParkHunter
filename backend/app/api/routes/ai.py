@@ -237,3 +237,12 @@ async def send_email(
         "application_status": ApplicationStatus.APPLIED.value,
         "notes": notes,
     }
+
+
+@router.post("/stop")
+async def stop_ai():
+    """Bu kullanıcının süren toplu değerlendirmesini ve arama çalışmasını durdurur. O an çalışan
+    sağlayıcı çağrısı kesilir (CLI alt süreci sonlandırılır). Yanıt: {stopped, what}."""
+    from app.search import runs
+
+    return runs.stop_user()

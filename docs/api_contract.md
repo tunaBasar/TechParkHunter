@@ -96,7 +96,8 @@ Ayar anahtarları (varsayılanlar): `ai_eval_threshold` (40),
 | GET | `/api/ai/recommendations` | sağlayıcı başına görev bazlı model + düşünme önerisi (giriş ister). Bkz. "Düşünme seviyesi" |
 | POST | `/api/jobs/{id}/evaluate` | yapay zeka uyum puanı (50 + artı/eksi döküm, puansız notlar, karar) |
 | POST | `/api/jobs/evaluate` | toplu değerlendirme `{force, limit}`: `ai_eval_threshold` üstündeki ilanlar; `{outdated: true, limit}`: eski yöntemle puanlanmış açık ilanları yeniden puanlar (bkz. "Uyum puanı") |
-| GET | `/api/jobs/eval-stats` | `{outdated_evals, evaluated, unevaluated}` açık ilanlarda (bkz. "Uyum puanı") |
+| GET | `/api/jobs/eval-stats` | `{outdated_evals, evaluated, unevaluated, evaluating}` açık ilanlarda (bkz. "Uyum puanı") |
+| POST | `/api/ai/stop` | süren toplu değerlendirmeyi ve arama çalışmasını durdurur; bkz. "Durdurma" |
 | GET | `/api/knowledge/enrich` | zenginleştirme işinin durumu |
 
 ### Görev bazlı model
@@ -220,8 +221,22 @@ gönderdiği decision yok sayılır.
   ```
   Kilitliyken: `{"mode": "outdated", "skipped": "Başka bir değerlendirme sürüyor", "evaluated": 0, "remaining_outdated": 71}`.
 - `GET /api/jobs/eval-stats` (activity/today'e eklenmedi; ayrı uç): açık ilanlar (status skipped/applied değil):
-  `{"outdated_evals": 71, "evaluated": 12, "unevaluated": 300}`. `outdated_evals` eski yöntemle puanlanmış,
+  `{"outdated_evals": 71, "evaluated": 12, "unevaluated": 300, "evaluating": false}`. `evaluating`: bu kullanıcı
+  için süren toplu değerlendirme var mı (Durdur düğmesi için). `outdated_evals` eski yöntemle puanlanmış,
   ön süzgeç kayıtları sayılmaz; `unevaluated` kararı olmayanlar (eşik altı dahil).
+- **Yalın değerlendirme (2026-12-09):** puanlama kuralları aynı, istek biçimi değişti.
+  - Sistem metni SABİT: güvenlik kuralları + Arama Profili + Hayat Belgesinin TAMAMI (bütün belgeler, id sırasıyla;
+    30 000 karakteri aşarsa ilk belgeler, sığmayan ilk belge sınırda kesilir) + görev. İlana göre değişmez; aynı
+    kullanıcının ardışık değerlendirmelerinde birebir aynıdır (sağlayıcının istem önbelleği). İlana özgü her şey
+    kullanıcı mesajında. Diğer görevler (cv, cover_letter...) eskisi gibi ilgili parçaları arar.
+  - Toplu: bir çağrıda en çok 5 ilan, şema `{"results": [{"job_id", "breakdown", "notes", "profile_conflict", ...}]}`;
+    her sonuç tekli ile aynı temizleme/karar kodundan geçer. Eksik, yanlış `job_id`'li ya da bozuk sonuç gelen ilan
+    (ya da toplu çağrı hatası) tek başına yeniden değerlendirilir. Grupta tek ilan kaldıysa tekli şema.
+    `POST /api/jobs/evaluate` (bekleyen ve `outdated`) ve arama çalışmaları bunu kullanır; yanıtlara `calls`
+    (yapay zeka çağrısı sayısı) eklendi. `POST /api/jobs/{id}/evaluate` tek ilan, aynı sabit sistem metni.
+  - İlan metni en çok 6000 karakter; uzun ilanda gereksinim/nitelik satırları önce gelir, şirket tanıtımı ve yan
+    haklar sondan kırpılır. Düşünme seviyesi değişmedi. Kullanım sınırında kalan ilanlar sonraki çalışmaya kalır.
+  - Log'a yalnız sayılar yazılır: ilan sayısı, sistem ve mesaj karakter sayısı.
 - MCP `search_jobs` aracına `sort: "" | "fit"` eklendi; `get_job`/`evaluate_job` ai_eval'i aynen döner.
 Sağlayıcı atanmamışsa 409, sağlayıcı hatasında 502. Routing anahtarlarına `validate`
 eklenmiştir. İlan özetinde `ats.signals` (bilgi amaçlı işaretler) vardır;
@@ -543,8 +558,14 @@ Plan nesnesi (kullanıcının DB'sinde, ayar `search_plan`):
 - LinkedIn: `keywords`, `location` (yer adı; Türkçe/aksanlı harfler ASCII'ye indirilir: İzmir -> Izmir, Türkiye -> Turkey, çünkü LinkedIn "İzmir"i çözemeyip ABD ilanları döndürür), `f_E` (intern=1, entry=2, junior=3; virgüllü), `f_WT=2` yalnız `remote`
   yerlerde, `f_TPR=r<gün*86400>`, `start=0`. Liste yanıtı sayfa başına 10 kart; telefon `start`'ı 10 artırarak en çok
   2 sayfa açar (`max_per_url` 20). İlan ayrıntısı `detail_url_template`'teki `{id}` ilan kimliğiyle.
-- Indeed: `q`, `sort=date`, `l`. `explvl`/`fromage`/`remotejob` kullanılmaz (doğrulanamadı: Indeed otomatik tarayıcıyı
-  403 ile engelliyor). Uzaktan yer için `l` yer adıdır.
+- Indeed: `q`, `sort=date`, `l`, `fromage` (gün; yalnız 1, 3, 7, 14: pencereyi kapsayan en küçüğü, 14'ü aşarsa yok).
+  `explvl`/`remotejob` kullanılmaz (doğrulanamadı). Uzaktan yer için `l` yer adıdır.
+- **Artımlı pencere (2026-12-09):** kullanıcının son `done` arama çalışması 24 saatten yeni bittiyse pencere 1 gün
+  (LinkedIn `f_TPR=r86400`, Indeed `fromage=1`); değilse planın `posted_within_days`'i. `error`/`cancelled` çalışmalar
+  sayılmaz. Sunucu toplayıcıları (RSS/API) değişmedi.
+- **`known_ids` (ek alan, her sitede):** `["4000000002", "4000000001"]`, kullanıcının o siteden (`<site>` ve
+  `<site>_phone` kaynakları) son 30 günde ilk kez kaydettiği `external_id`'ler, yeni önce, en çok 500. Telefon bu
+  ilanların ayrıntısını çekmeden atlar. Kullanıcı başına; eski uygulamalar alanı yok sayar.
 - LinkedIn guest ucu `f_E` ve `f_WT` süzgeçlerini yok sayar (ölçüldü); adreste kalırlar ama seviye süzgeci sunucudadır:
   plan `levels` yalnız {intern, entry, junior} içeriyorsa başlığında senior/sr/lead/staff/principal/head of/manager/
   director/architect/vp/kıdemli/lider/müdür/yönetici/direktör geçen ilanlar (telefon toplaması ve sunucu toplayıcıları,
@@ -576,12 +597,16 @@ onaylanmış kuyruk), `outreach_inbox` (deterministik), `gmail_alerts_capture` (
 Yeni çalışma başlatır, hemen döner (arka planda sürer). Yanıt (ve `GET /api/search/runs/latest`):
 ```json
 {"id": 12, "trigger": "manual", "phase": "saved", "status": "running",
- "counts": {"saved_found": 14, "saved_evaluated": 14, "internet_found": 38, "internet_evaluated": 30, "recommended": 2},
+ "counts": {"saved_found": 14, "saved_evaluated": 14, "internet_found": 38, "internet_evaluated": 30, "recommended": 2,
+            "evaluated_calls": 9},
+ "evaluating": false,
  "notes": ["Gmail alarmlarından 3 yeni ilan kaydedildi."], "extra_queries": ["Mavi Bulut Go geliştirici"],
  "phone": {"status": "pending", "found": null},
  "started_at": "2026-12-09T09:00:00+00:00", "finished_at": null, "error": null}
 ```
-- `phase`: `saved` | `internet` | `done`. `status`: `running` | `waiting_phone` | `done` | `error`. `trigger`: `manual` | `schedule`.
+- `evaluated_calls`: çalışmada yapılan değerlendirme çağrısı sayısı (toplu çağrı 5 ilana kadar). `evaluating` yalnız
+  `GET /api/search/runs/latest` yanıtında: bu kullanıcı için süren toplu değerlendirme var mı.
+- `phase`: `saved` | `internet` | `done`. `status`: `running` | `waiting_phone` | `done` | `error` | `cancelled`. `trigger`: `manual` | `schedule`.
 - Aşama `saved`: Gmail iş alarmları o an okunur (Gmail bilgisi ve `gmail_alerts` kaynağı açıksa; yalnız deterministik
   ayrıştırma, ilan sayfası açılmaz), işlenmemiş bildirim ipuçları Claude'a (görev `alerts`) verilir (adresi bildirimde
   birebir geçen ilan kaydedilir, diğerleri `extra_queries`'e en çok 5 sorgu), sonra eşik üstü değerlendirilmemiş kayıtlı
@@ -598,6 +623,15 @@ Yeni çalışma başlatır, hemen döner (arka planda sürer). Yanıt (ve `GET /
   başlarsa yarıda kalan çalışma `error` ile kapanır.
 - Olaylar (`GET /api/activity/today` `items`, `kind` `run_saved` | `run_internet` | `run_internet_eval`): "Claude kayıtlı 14
   ilana baktı, 2'sini önerdi", "İnternette 38 yeni ilan buldu", "Claude yeni 30 ilana baktı, 1'sini önerdi" (sağlayıcı etiketiyle).
+
+### Durdurma: `POST /api/ai/stop` `{}`
+Bu kullanıcının süren toplu değerlendirmesini (`POST /api/jobs/evaluate`, `outdated` dahil) ve etkin arama çalışmasını
+durdurur. O an beklenen sağlayıcı çağrısı kesilir (claude/codex/gemini CLI alt süreci sonlandırılır, API isteği iptal
+edilir); sağlayıcı yeniden çağrılmaz. Yanıt `{"stopped": true, "what": ["evaluate", "search"]}` (`what` alt kümesi;
+süren bir şey yoksa `{"stopped": false, "what": []}`). Arama çalışması `status: "cancelled"`, `finished_at` dolu, `counts`
+o ana kadarki değerler; etkinlik `kind:"run_cancelled"` "Arama durduruldu". Durdurulan `POST /api/jobs/evaluate` isteği
+200 ile o ana kadarki sayıları ve `"stopped": true` döner. Kullanıcı başına: başka kullanıcının işleri etkilenmez.
+Değerlendirilmeyen ilanlar sonraki çalışmaya kalır.
 
 ### `GET /api/search/runs/latest`
 Son çalışma (yukarıdaki biçim) ya da hiç çalışma yoksa `null` (200).

@@ -691,12 +691,12 @@ def test_eval_system_excludes_preferences_from_score(env, tmp_path):
     assert q.startswith("Backend Developer") and "Python experience" in q and "Docker" in q
 
 
-def test_eval_uses_more_knowledge_chunks(env, monkeypatch):
+def test_eval_uses_full_life_document_not_chunk_search(env, monkeypatch):
     from app.ai import evaluate, router
 
-    seen = {}
     monkeypatch.setattr(router, "_knowledge_context",
-                        lambda q, limit=10: seen.update(q=q, limit=limit) or "")
+                        lambda q, limit=10: pytest.fail("değerlendirme parça araması yapmamalı"))
+    monkeypatch.setattr(router, "_knowledge_full", lambda max_chars=0: "TAM BELGE")
     assign_all(env)
     env.responder = lambda s, p, sc: {"profile_conflict": "none", "breakdown": []}
 
@@ -705,7 +705,7 @@ def test_eval_uses_more_knowledge_chunks(env, monkeypatch):
             return True
 
     r = asyncio.run(evaluate.evaluate_job(_job("a", 80), S()))
-    assert seen["limit"] == evaluate.EVAL_KNOWLEDGE_CHUNKS and r["score"] == 50
+    assert "TAM BELGE" in env.calls[-1]["system"] and r["score"] == 50
 
 
 def _ev(score, version=None, **kw):

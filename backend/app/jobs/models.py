@@ -222,6 +222,19 @@ class JobStore:
                 params + [limit, offset])
             return [_row_to_job(r) for r in await cur.fetchall()], total
 
+    async def known_external_ids(self, sources: list[str], since: str, limit: int = 500) -> list[str]:
+        """`sources` kaynaklarından `since` (ISO) sonrası ilk kez kaydedilen ilanların
+        external_id'leri, yeni önce, tekrarsız, en çok `limit`."""
+        if not sources:
+            return []
+        marks = ",".join("?" * len(sources))
+        async with aiosqlite.connect(self.db_path) as db:
+            cur = await db.execute(
+                f"SELECT external_id FROM jobs WHERE source IN ({marks}) AND collected_at >= ? "
+                "GROUP BY external_id ORDER BY MAX(collected_at) DESC LIMIT ?",
+                [*sources, since, limit])
+            return [r[0] for r in await cur.fetchall()]
+
     async def list_outdated_evals(self, version: int) -> list[JobPosting]:
         """Kararı olan ama `version` sürümüyle puanlanmamış, açık (skipped/applied değil) ilanlar;
         önceki puan azalan. Ön süzgeç süzmesi çağıranda (is_prefilter_eval)."""

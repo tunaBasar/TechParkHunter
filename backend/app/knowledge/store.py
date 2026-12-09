@@ -141,6 +141,26 @@ def corpus(db_path: str | None = None) -> str:
     return "\n\n".join(r["content"] for r in rows)
 
 
+def full_text(max_chars: int = 30000, db_path: str | None = None) -> str:
+    """Bütün belgeler, sabit sırayla (id). Toplam sınırı aşarsa ilk belgeler alınır, sığmayan ilk
+    belge sınıra kadar kesilir; seçim ilana göre değişmez."""
+    init(db_path)
+    with connect(db_path) as c:
+        rows = c.execute("SELECT filename, content FROM knowledge_docs ORDER BY id").fetchall()
+    out, used = [], 0
+    for r in rows:
+        block = f"[{r['filename']}]\n{r['content'].strip()}"
+        room = max_chars - used
+        if room <= 0:
+            break
+        if len(block) > room:
+            out.append(block[:room])
+            break
+        out.append(block)
+        used += len(block) + 2
+    return "\n\n".join(out)
+
+
 def _fts_query(text: str) -> str:
     words = {w.lower() for w in re.findall(r"[\wçğıöşüÇĞİÖŞÜ+#.]{3,}", text)}
     words = {w.strip(".") for w in words if w.strip(".")}

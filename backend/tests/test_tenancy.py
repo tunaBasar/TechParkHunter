@@ -789,9 +789,9 @@ def test_fit_sort_and_eval_stats_isolated(app_client, multiuser):
         store = get_job_store()
         asyncio.run(store.update(jid, {"ai_eval": {"score": 55, "decision": "maybe", "reasons": []}}))
     assert c.get("/api/jobs/eval-stats", headers=ha).json() == {
-        "outdated_evals": 1, "evaluated": 0, "unevaluated": 0}
+        "outdated_evals": 1, "evaluated": 0, "unevaluated": 0, "evaluating": False}
     assert c.get("/api/jobs/eval-stats", headers=hb).json() == {
-        "outdated_evals": 0, "evaluated": 0, "unevaluated": 0}
+        "outdated_evals": 0, "evaluated": 0, "unevaluated": 0, "evaluating": False}
     assert c.get("/api/jobs/?sort=fit", headers=ha).json()["jobs"][0]["id"] == jid
     assert c.get("/api/jobs/?sort=fit", headers=hb).json()["total"] == 0
     r = c.post("/api/jobs/evaluate", headers=hb, json={"outdated": True})

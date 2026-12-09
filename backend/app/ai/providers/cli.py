@@ -54,6 +54,10 @@ async def run_cli(args: list[str], stdin: str, env: dict[str, str], cwd: str,
     except asyncio.TimeoutError:
         proc.kill()
         raise ProviderError(f"'{args[0]}' zaman aşımına uğradı") from None
+    except asyncio.CancelledError:  # kullanıcı durdurdu: alt süreç de sonlansın
+        if proc.returncode is None:
+            proc.kill()
+        raise
     if proc.returncode != 0:
         full = ((err or b"") + b"\n" + (out or b"")).decode(errors="replace")
         ptype = {"claude": "anthropic", "codex": "openai", "gemini": "gemini"}.get(args[0])

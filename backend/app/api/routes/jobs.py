@@ -1,6 +1,7 @@
 import json
 import hashlib
 import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -157,13 +158,20 @@ async def add_manual_job(
     return {"id": scored.id, "existing": False}
 
 
+KNOWN_IDS_DAYS = 30
+KNOWN_IDS_MAX = 500
+
+
 @router.get("/phone-sources")
-async def phone_sources(settings: Settings = Depends(get_settings)):
+async def phone_sources(settings: Settings = Depends(get_settings),
+                        store: JobStore = Depends(get_job_store)):
     """Telefonun kendi tarayıcısında açacağı arama adresleri; YALNIZ telefonu bekleyen bir arama
     çalışması (status `waiting_phone`) varken dolu döner, her öğede `run_id` bulunur. Çalışma yokken
     boş liste: eski uygulamalar açılışta kendiliğinden toplama yapmaz. Arama planı varsa LinkedIn
     (jobs-guest) ve Indeed adresleri plandan (bildirim ipuçlarından gelen ek sorgularla) üretilir;
-    yoksa eski davranış (Indeed kaynak ayarındaki sorgular)."""
+    yoksa eski davranış (Indeed kaynak ayarındaki sorgular). Son tamamlanmış arama 24 saatten
+    yeniyse pencere 1 gün. Her sitede `known_ids`: kullanıcının o siteden son 30 günde kaydettiği
+    external_id'ler (en çok 500, yeni önce); telefon bunların ayrıntısını çekmez."""
     from app.jobs import search_plan as sp
     from app.jobs.collectors.indeed import build_url
     from app.jobs.sources import load_sources
@@ -172,10 +180,18 @@ async def phone_sources(settings: Settings = Depends(get_settings)):
     run = runs.waiting_phone_run()
     if not run:
         return []
-    tag = lambda items: [{**i, "run_id": run["id"]} for i in items]  # noqa: E731
+    since = (datetime.now(timezone.utc) - timedelta(days=KNOWN_IDS_DAYS)).isoformat()
+
+    async def tag(items):
+        out = []
+        for i in items:
+            known = await store.known_external_ids([i["site"], f"{i['site']}_phone"], since,
+                                                   KNOWN_IDS_MAX)
+            out.append({**i, "run_id": run["id"], "known_ids": known})
+        return out
     plan = runs.phone_plan_with_extras(sp.load_plan(), run["extra_queries"])
     if plan:
-        return tag(sp.phone_urls(plan))
+        return await tag(sp.phone_urls(plan, recent=runs.last_done_recent()))
 
     src = next((x for x in load_sources(settings.DATA_DIR).get("sources", []) if x.get("id") == "indeed"), None)
     if not src:
@@ -184,7 +200,7 @@ async def phone_sources(settings: Settings = Depends(get_settings)):
     locs = src.get("locations") or ([src["location"]] if src.get("location") else [])
     locs = [str(x).strip() for x in locs if str(x).strip()][:5] or [""]
     urls = [build_url(src, q, loc, 0) for q in queries for loc in locs][:30]
-    return tag([{"site": "indeed", "urls": urls, "max_per_url": 30}]) if urls else []
+    return await tag([{"site": "indeed", "urls": urls, "max_per_url": 30}]) if urls else []
 
 
 class IngestJob(BaseModel):
@@ -303,7 +319,9 @@ async def eval_stats(store: JobStore = Depends(get_job_store)):
         cur = await db.execute("SELECT ai_eval FROM jobs WHERE COALESCE(status, 'new') "
                                "NOT IN ('skipped', 'applied')")
         rows = await cur.fetchall()
-    out = {"outdated_evals": 0, "evaluated": 0, "unevaluated": 0}
+    from app.ai.evaluate import evaluating
+
+    out = {"outdated_evals": 0, "evaluated": 0, "unevaluated": 0, "evaluating": evaluating()}
     for (raw,) in rows:
         try:
             ev = json.loads(raw or "{}")
