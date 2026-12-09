@@ -77,7 +77,7 @@ export function PhoneCollectProvider({ children }: { children: ReactNode }) {
           cancelled: () => !alive.current,
           linkedinStopped: async () => stoppedToday(await readJson<LinkedinStop>(LI_STOP_KEY), Date.now()),
           stopLinkedin: async (reason) => {
-            const v: LinkedinStop = { day: dayKey(Date.now()), reason };
+            const v: LinkedinStop = { day: dayKey(Date.now()), reason, at: Date.now() };
             setLiStop(v);
             await setItem(LI_STOP_KEY, JSON.stringify(v));
           },

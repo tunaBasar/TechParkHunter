@@ -21,6 +21,12 @@ export const STOP_TEXT: Record<StopReason, string> = {
   empty: 'LinkedIn boş yanıt verdi, bugünlük toplama durdu.',
 };
 
+/** 429: aralıklı gelebilir, tek başına günlük durdurma sebebi değil (yeniden denenir). */
+export const isThrottled = (m: { status?: number } | null | undefined): boolean => m?.status === 429;
+
+/** rate_limited kilidi bu kadar sonra açılır (verify/empty gün sonuna kadar). */
+export const RATE_LIMIT_LOCK_MS = 2 * 3600_000;
+
 /** Adres LinkedIn'in herkese açık arama adresine çevrilir (www.linkedin.com/jobs/search da kabul). */
 export function toGuestListUrl(url: string): string {
   const m = /^https?:\/\/[^/]*linkedin\.com(\/[^?#]*)?(\?[^#]*)?/i.exec(url || '');
@@ -63,11 +69,11 @@ export function detailUrl(template: string | null | undefined, id: string): stri
 }
 
 /**
- * Yanıt durdurma gerektiriyor mu? 429 ve 999 (LinkedIn'in bot yanıtı), authwall/checkpoint/giriş sayfası,
+ * Yanıt durdurma gerektiriyor mu? 999 (LinkedIn'in bot yanıtı), authwall/checkpoint/giriş sayfası,
  * captcha. Boş gövde ayrıca `empty` olarak ele alınır.
  */
 export function stopReason(m: { url?: string; title?: string; html?: string; status?: number }): StopReason | null {
-  if (m.status === 429 || m.status === 999) return 'rate_limited';
+  if (m.status === 999) return 'rate_limited';
   const u = (m.url || '').toLowerCase();
   if (/\/(authwall|checkpoint|uas\/login|login|signup)/.test(u)) return 'verify';
   const t = (m.title || '').toLowerCase();

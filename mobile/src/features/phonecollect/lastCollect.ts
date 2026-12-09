@@ -4,12 +4,12 @@
  */
 import type { SiteStatus } from '@/api/schemas';
 import { ago } from '@/lib/format';
-import { STOP_TEXT, dayKey, type StopReason } from './linkedin';
+import { RATE_LIMIT_LOCK_MS, STOP_TEXT, dayKey, type StopReason } from './linkedin';
 import type { CollectSummary } from './run';
 
 export type SiteLast = { at: number; count: number };
 export type LastMap = Record<string, SiteLast>;
-export type LinkedinStop = { day: string; reason: StopReason };
+export type LinkedinStop = { day: string; reason: StopReason; at?: number };
 
 /** Toplama özetinden telefonun kendi kaydı: yalnız sayfası açılan siteler güncellenir. */
 export function mergeLast(prev: LastMap, s: CollectSummary, now: number): LastMap {
@@ -19,7 +19,9 @@ export function mergeLast(prev: LastMap, s: CollectSummary, now: number): LastMa
 }
 
 export function stoppedToday(stop: LinkedinStop | null | undefined, now: number): boolean {
-  return !!stop && stop.day === dayKey(now);
+  if (!stop || stop.day !== dayKey(now)) return false;
+  if (stop.reason === 'rate_limited' && typeof stop.at === 'number' && now - stop.at >= RATE_LIMIT_LOCK_MS) return false;
+  return true;
 }
 
 export function stopLine(stop: LinkedinStop | null | undefined, now: number): string | null {

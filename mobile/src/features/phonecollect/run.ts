@@ -11,6 +11,7 @@ import {
   STOP_TEXT,
   detailUrl,
   extractLinkedinList,
+  isThrottled,
   parseLinkedinDetail,
   planQueries,
   startOf,
@@ -80,6 +81,9 @@ async function collectIndeed(src: PhoneSource, d: CollectDeps, sum: CollectSumma
   return mergeJobs(lists);
 }
 
+const LI_TRIES = 3;
+const LI_STREAK = 3;
+
 async function collectLinkedin(src: PhoneSource, d: CollectDeps, sum: CollectSummary): Promise<IngestJob[]> {
   let requests = 0;
   const wait = async () => {
@@ -89,18 +93,51 @@ async function collectLinkedin(src: PhoneSource, d: CollectDeps, sum: CollectSum
     sum.linkedinStop = reason;
     await d.stopLinkedin?.(reason).catch(() => {});
   };
+  /** İstek; 429'da 5-12 sn bekleyip en çok 2 kez daha dener. 'throttled': 3 denemede de 429. */
+  const fetchLi = async (url: string): Promise<Msg | null | 'throttled'> => {
+    for (let t = 0; t < LI_TRIES; t++) {
+      if (t > 0) await d.sleep(5000 + Math.random() * 7000);
+      const m = asMsg(await d.load(url), url);
+      if (!isThrottled(m)) return m;
+    }
+    return 'throttled';
+  };
   const lists: IngestJob[][] = [];
+  let streak = 0;
   outer: for (const pages of planQueries(src.urls)) {
     const todo = [...pages];
     for (let p = 0; p < todo.length && p < 2; p++) {
       if (d.cancelled?.()) break outer;
       await wait();
-      const m = asMsg(await d.load(todo[p]), todo[p]);
+      let m = await fetchLi(todo[p]);
+      if (m === 'throttled') {
+        sum.failed++;
+        if (++streak >= LI_STREAK) {
+          await stop('rate_limited');
+          break outer;
+        }
+        break; // bu adres (sorgu) atlanır
+      }
+      streak = 0;
       if (!m) {
         sum.failed++;
         continue;
       }
-      const r = extractLinkedinList(m, src.max_per_url);
+      let r = extractLinkedinList(m, src.max_per_url);
+      if (r.kind === 'stop' && r.reason === 'empty' && p === 0) {
+        // İlk sayfada boş gövde ağ/yükleme aksaklığı olabilir: bir kez yeniden dene.
+        await wait();
+        m = await fetchLi(todo[p]);
+        if (m === 'throttled' || !m) {
+          sum.failed++;
+          if (m === 'throttled' && ++streak >= LI_STREAK) {
+            await stop('rate_limited');
+            break outer;
+          }
+          break;
+        }
+        r = extractLinkedinList(m, src.max_per_url);
+      }
       if (r.kind === 'stop') {
         // İkinci sayfada boş gövde sonuçların bittiği anlamına gelir.
         if (r.reason === 'empty' && p > 0) break;
@@ -115,11 +152,18 @@ async function collectLinkedin(src: PhoneSource, d: CollectDeps, sum: CollectSum
   const jobs = mergeJobs(lists);
   const limit = Math.min(MAX_DETAILS, src.max_details ?? MAX_DETAILS);
   if (!sum.linkedinStop) {
+    let detailStreak = 0;
     for (const job of jobs.slice(0, limit)) {
       if (d.cancelled?.()) break;
       await wait();
       const url = detailUrl(src.detail_url_template, job.external_id);
-      const m = asMsg(await d.load(url), url);
+      const m = await fetchLi(url);
+      if (m === 'throttled') {
+        // Açıklamasız bırak; ardışık 3 olursa ayrıntıları bırak (günlük durdurma yok).
+        if (++detailStreak >= LI_STREAK) break;
+        continue;
+      }
+      detailStreak = 0;
       if (!m) continue;
       const r = stopReason(m);
       if (r) {

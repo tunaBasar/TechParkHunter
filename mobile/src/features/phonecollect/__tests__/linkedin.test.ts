@@ -55,7 +55,7 @@ describe('LinkedIn liste ayrıştırıcı (gerçek fixture)', () => {
     expect(isEmptyBody(LIST)).toBe(false);
     expect(extractLinkedinList({ url: 'https://www.linkedin.com/authwall?trk=x', html: '<body>Sign in</body>' })).toEqual({ kind: 'stop', reason: 'verify' });
     expect(extractLinkedinList({ url: 'u', title: 'Security Verification | LinkedIn', html: '<body>x</body>' })).toEqual({ kind: 'stop', reason: 'verify' });
-    expect(stopReason({ status: 429 })).toBe('rate_limited');
+    expect(stopReason({ status: 429 })).toBeNull();
     expect(stopReason({ status: 999 })).toBe('rate_limited');
     expect(stopReason({ url: 'https://www.linkedin.com/jobs-guest/x', html: LIST })).toBeNull();
     expect(stopReason({ url: 'https://www.linkedin.com/jobs-guest/x', html: DETAIL })).toBeNull();
@@ -154,13 +154,13 @@ describe('runPhoneCollect LinkedIn', () => {
   });
 
   it('429/999 ya da boş yanıtta durur, o güne yazar, eldekini gönderir', async () => {
-    for (const bad of [{ status: 999 }, { status: 429 }, { title: '', html: '<html><body></body></html>' }]) {
+    for (const bad of [{ status: 999 }, { title: '', html: '<html><body></body></html>' }]) {
       const { d, ingest, load, stopLinkedin } = deps((url) => (url === Q1 ? { url, title: '', html: LIST } : { url, ...bad }));
       const s = await runPhoneCollect(d);
       expect(stopLinkedin).toHaveBeenCalledTimes(1);
       expect(s.linkedinStop).toBe('status' in bad ? 'rate_limited' : 'empty');
-      // Q1 açıldı, Q2 durdurdu, ayrıntıya geçilmedi.
-      expect(load).toHaveBeenCalledTimes(2);
+      // Q1 açıldı, Q2 durdurdu (boşta bir yeniden deneme), ayrıntıya geçilmedi.
+      expect(load).toHaveBeenCalledTimes('status' in bad ? 2 : 3);
       expect(ingest).toHaveBeenCalledTimes(1);
       expect(summaryText(s)).toContain('bugünlük toplama durdu');
     }
@@ -180,6 +180,88 @@ describe('runPhoneCollect LinkedIn', () => {
     const { d, load } = deps(() => null, { linkedinStopped: async () => true });
     await runPhoneCollect(d);
     expect(load).not.toHaveBeenCalled();
+  });
+});
+
+describe('LinkedIn 429 dayanıklılığı', () => {
+  const isList = (u: string) => u.includes('seeMoreJobPostings');
+  const q = (n: number) => `https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=k${n}&start=0`;
+  const many3 = (over: Partial<CollectDeps> = {}) => ({ sources: async () => PhoneSources.parse([{ site: 'linkedin', urls: [q(1), q(2), q(3), q(4)], max_per_url: 20 }]), ...over });
+
+  it('aralıklı 429 sonrası 200 ile ilanlar toplanır', async () => {
+    let n = 0;
+    const { d, ingest, sleep, stopLinkedin } = deps((url) => (url === Q1 && n++ < 2 ? { url, status: 429, title: '', html: '<html><body>x</body></html>' } : url.includes('/jobPosting/') ? { url, title: '', html: DETAIL } : { url, title: '', html: LIST }));
+    const s = await runPhoneCollect(d);
+    expect(s.linkedinStop).toBeUndefined();
+    expect(stopLinkedin).not.toHaveBeenCalled();
+    expect(ingest).toHaveBeenCalledTimes(1);
+    const waits = sleep.mock.calls.map((c) => c[0]).filter((ms) => ms !== 5000);
+    expect(waits).toHaveLength(2);
+    for (const w of waits) expect(w >= 5000 && w <= 12000).toBe(true);
+  });
+
+  it('3 denemede de 429 veren adres atlanır, diğerleri sürer', async () => {
+    const { d, load, ingest, stopLinkedin } = deps((url) => (url === Q1 ? { url, status: 429, title: '', html: '' } : url.includes('/jobPosting/') ? { url, title: '', html: DETAIL } : { url, title: '', html: LIST }));
+    const s = await runPhoneCollect(d);
+    expect(load.mock.calls.filter((c) => c[0] === Q1)).toHaveLength(3);
+    expect(s.failed).toBe(1);
+    expect(s.linkedinStop).toBeUndefined();
+    expect(stopLinkedin).not.toHaveBeenCalled();
+    expect(ingest).toHaveBeenCalledTimes(1);
+  });
+
+  it('ardışık 3 adres atlanırsa rate_limited ile günlük durdurur', async () => {
+    const { d, load, stopLinkedin } = deps((url) => ({ url, status: 429, title: '', html: '' }), many3());
+    const s = await runPhoneCollect(d);
+    expect(s.linkedinStop).toBe('rate_limited');
+    expect(stopLinkedin).toHaveBeenCalledWith('rate_limited');
+    expect(load).toHaveBeenCalledTimes(9);
+    expect(s.failed).toBe(3);
+  });
+
+  it('araya giren 200 ardışık sayacı sıfırlar', async () => {
+    const { d, stopLinkedin, ingest } = deps((url) => (url === q(3) ? { url, title: '', html: LIST } : isList(url) ? { url, status: 429, title: '', html: '' } : { url, title: '', html: DETAIL }), many3());
+    const s = await runPhoneCollect(d);
+    expect(s.linkedinStop).toBeUndefined();
+    expect(stopLinkedin).not.toHaveBeenCalled();
+    expect(s.failed).toBe(3);
+    expect(ingest).toHaveBeenCalledTimes(1);
+  });
+
+  it('999 anında durdurur', async () => {
+    const { d, load, stopLinkedin } = deps((url) => ({ url, status: 999, title: '', html: '' }));
+    const s = await runPhoneCollect(d);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(stopLinkedin).toHaveBeenCalledWith('rate_limited');
+    expect(s.linkedinStop).toBe('rate_limited');
+  });
+
+  it('ayrıntı 429: ilan açıklamasız kalır, devam eder; ardışık 3 ayrıntıda bırakır ama ingest eder', async () => {
+    const { d, load, ingest, stopLinkedin } = deps((url) => (url.includes('/jobPosting/') ? { url, status: 429, title: '', html: '' } : { url, title: '', html: LIST }));
+    const s = await runPhoneCollect(d);
+    expect(s.linkedinStop).toBeUndefined();
+    expect(stopLinkedin).not.toHaveBeenCalled();
+    expect(load.mock.calls.filter((c) => c[0].includes('/jobPosting/'))).toHaveLength(9);
+    expect(ingest).toHaveBeenCalledTimes(1);
+    expect((ingest.mock.calls[0][1] as { description?: string }[]).some((j) => j.description)).toBe(false);
+  });
+
+  it('ilk sayfada boş gövde bir kez yeniden denenir', async () => {
+    let n = 0;
+    const { d, load, stopLinkedin, ingest } = deps((url) => (url === Q1 && n++ === 0 ? { url, title: '', html: '<html><body></body></html>' } : url.includes('/jobPosting/') ? { url, title: '', html: DETAIL } : { url, title: '', html: LIST }));
+    const s = await runPhoneCollect(d);
+    expect(load.mock.calls.filter((c) => c[0] === Q1)).toHaveLength(2);
+    expect(s.linkedinStop).toBeUndefined();
+    expect(stopLinkedin).not.toHaveBeenCalled();
+    expect(ingest).toHaveBeenCalledTimes(1);
+  });
+
+  it('rate_limited kilidi 2 saat sonra açılır, verify gün sonuna kadar kalır', () => {
+    const t = new Date(2026, 11, 9, 15).getTime();
+    expect(stoppedToday({ day: '2026-12-09', reason: 'rate_limited', at: t - 3600_000 }, t)).toBe(true);
+    expect(stoppedToday({ day: '2026-12-09', reason: 'rate_limited', at: t - 2 * 3600_000 }, t)).toBe(false);
+    expect(stoppedToday({ day: '2026-12-09', reason: 'verify', at: t - 5 * 3600_000 }, t)).toBe(true);
+    expect(stoppedToday({ day: '2026-12-09', reason: 'rate_limited' }, t)).toBe(true);
   });
 });
 
