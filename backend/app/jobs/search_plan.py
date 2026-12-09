@@ -223,11 +223,22 @@ def ascii_fold(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
 
 
+# LinkedIn jobs-guest yalnız İngilizce bölge/ülke adlarını çözer ("Avrupa" -> ABD ilanları).
+# Canlıda doğrulananlar: Europe, Germany, Turkey (Worldwide 429 verdi, doğrulanamadı: eklenmedi). (anahtar ASCII ve küçük harf).
+LINKEDIN_PLACES = {
+    "turkiye": "Turkey", "avrupa": "Europe", "almanya": "Germany", "hollanda": "Netherlands",
+    "ingiltere": "United Kingdom", "birlesik krallik": "United Kingdom", "amerika": "United States",
+    "abd": "United States", "kanada": "Canada", "fransa": "France", "ispanya": "Spain",
+    "italya": "Italy", "polonya": "Poland", "isvec": "Sweden", "irlanda": "Ireland",
+    "avusturya": "Austria", "isvicre": "Switzerland", "portekiz": "Portugal",
+}
+
+
 def linkedin_location(name: str) -> str:
-    """LinkedIn jobs-guest Türkçe harfli yeri çözemiyor (İzmir -> ABD ilanları): ASCII'ye indirilir,
-    "Türkiye" -> "Turkey"."""
+    """LinkedIn jobs-guest Türkçe adları çözemiyor (İzmir -> ABD ilanları): ASCII'ye indirilir,
+    bilinen Türkçe bölge/ülke adları İngilizceye çevrilir ("Türkiye" -> "Turkey")."""
     folded = ascii_fold(name).strip()
-    return "Turkey" if folded.casefold() in ("turkiye", "turkey") else folded
+    return LINKEDIN_PLACES.get(" ".join(folded.casefold().split()), folded)
 
 
 def linkedin_url(keyword: str, place: dict, plan: dict, start: int = 0) -> str:

@@ -205,7 +205,8 @@ SHARED_SQL = [
 
 @contextmanager
 def shared_connect():
-    conn = sqlite3.connect(shared_db_path(), timeout=15)
+    from app.platform.db import open_conn
+    conn = open_conn(shared_db_path())
     conn.row_factory = sqlite3.Row
     try:
         yield conn

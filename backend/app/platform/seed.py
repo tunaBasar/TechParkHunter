@@ -22,7 +22,8 @@ def copy_master_companies(user_db: str) -> int:
     Kullanıcı alanları (başvuru durumu, notlar) varsayılanla başlar."""
     tenancy.init_shared()
     cols = ", ".join(COMPANY_COLS)
-    conn = sqlite3.connect(user_db, timeout=15)
+    from app.platform.db import open_conn
+    conn = open_conn(user_db)
     try:
         conn.execute("ATTACH DATABASE ? AS shared", (tenancy.shared_db_path(),))
         cur = conn.execute(f"INSERT OR IGNORE INTO main.companies ({cols}) "

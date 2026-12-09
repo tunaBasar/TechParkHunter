@@ -26,12 +26,12 @@ def _settings_view() -> dict:
 
 
 @router.get("/settings")
-async def read_settings():
+def read_settings():
     return _settings_view()
 
 
 @router.put("/settings")
-async def update_settings(body: dict[str, Any]):
+def update_settings(body: dict[str, Any]):
     from app.platform.settings import REMOVED
 
     # salt okunur ve kaldırılmış ayarlar yok sayılır
@@ -77,12 +77,12 @@ class SecretBody(BaseModel):
 
 
 @router.get("/secrets")
-async def list_secrets():
+def list_secrets():
     return get_secret_store().describe()
 
 
 @router.put("/secrets/{name}")
-async def put_secret(name: str, body: SecretBody):
+def put_secret(name: str, body: SecretBody):
     if not body.value:
         raise HTTPException(400, "Değer boş olamaz.")
     get_secret_store().set(name, body.value)
@@ -90,18 +90,18 @@ async def put_secret(name: str, body: SecretBody):
 
 
 @router.delete("/secrets/{name}")
-async def del_secret(name: str):
+def del_secret(name: str):
     get_secret_store().delete(name)
     return {"ok": True}
 
 
 @router.get("/push/vapid-key")
-async def vapid_key():
+def vapid_key():
     return {"key": push.ensure_vapid_keys()}
 
 
 @router.post("/push/subscribe")
-async def subscribe(sub: dict[str, Any]):
+def subscribe(sub: dict[str, Any]):
     if not sub.get("endpoint"):
         raise HTTPException(400, "Geçersiz abonelik.")
     push.save_subscription(sub)
@@ -115,7 +115,7 @@ class DeviceBody(BaseModel):
 
 
 @router.post("/push/devices")
-async def push_device_add(body: DeviceBody):
+def push_device_add(body: DeviceBody):
     if not body.token.strip():
         raise HTTPException(400, "Token boş olamaz.")
     push.save_device(body.token.strip(), body.platform, body.app_version)
@@ -123,13 +123,13 @@ async def push_device_add(body: DeviceBody):
 
 
 @router.delete("/push/devices/{token:path}")
-async def push_device_del(token: str):
+def push_device_del(token: str):
     push.delete_device(token)
     return {"ok": True}
 
 
 @router.put("/push/fcm")
-async def push_fcm_put(body: dict[str, Any], request: Request):
+def push_fcm_put(body: dict[str, Any], request: Request):
     require_admin(request)  # sunucu düzeyi sır: yalnızca yönetici
     try:
         info = push.validate_service_account(body)
@@ -140,19 +140,19 @@ async def push_fcm_put(body: dict[str, Any], request: Request):
 
 
 @router.delete("/push/fcm")
-async def push_fcm_del(request: Request):
+def push_fcm_del(request: Request):
     require_admin(request)
     get_shared_secret_store().delete(push.FCM_SECRET)
     return {"ok": True}
 
 
 @router.get("/push/status")
-async def push_status():
+def push_status():
     return {"web_push": True, **push.fcm_status(), "devices": push.list_devices()}
 
 
 @router.get("/notifications")
-async def notifications(since: str | None = None, limit: int = 50):
+def notifications(since: str | None = None, limit: int = 50):
     return push.list_notifications(since, limit)
 
 
@@ -161,7 +161,7 @@ class ReadBody(BaseModel):
 
 
 @router.post("/notifications/read")
-async def notifications_read(body: ReadBody):
+def notifications_read(body: ReadBody):
     return {"updated": push.mark_read(body.ids)}
 
 
@@ -202,7 +202,7 @@ async def app_version(request: Request, variant: str | None = None):
 
 
 @router.get("/applications")
-async def applications(grouped: int = 0):
+def applications(grouped: int = 0):
     rows = apps.list_applications()
     return apps.group_applications(rows) if grouped else rows
 
@@ -213,7 +213,7 @@ class StageBody(BaseModel):
 
 
 @router.patch("/applications/{app_id}")
-async def patch_application(app_id: int, body: StageBody):
+def patch_application(app_id: int, body: StageBody):
     if body.stage not in apps.STAGES:
         raise HTTPException(400, f"Geçersiz aşama. Geçerliler: {', '.join(apps.STAGES)}")
     note = body.note[:1000] if body.note is not None else None

@@ -29,6 +29,7 @@ def sqlite_backup(src: str, dest: Path) -> None:
     d = sqlite3.connect(str(dest))
     try:
         s.backup(d)
+        d.execute("PRAGMA journal_mode=DELETE")  # yedek tek dosya olsun (-wal gerekmez)
     finally:
         d.close()
         s.close()

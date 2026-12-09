@@ -94,8 +94,9 @@ def eval_for(reason: str) -> dict:
 _JUNIOR_LEVELS = {"intern", "entry", "junior"}
 # ASCII'ye indirilmiş (kıdemli->kidemli, müdür->mudur ...) başlıkla karşılaştırılır.
 _SENIOR_RX = re.compile(
-    r"(?<![a-z0-9])(senior|sr\.?|lead|staff|principal|head of|manager|director|architect|vp|"
-    r"kidemli|lider|mudur|yonetici|direktor)(?![a-z0-9])")
+    r"(?<![a-z0-9])(?:(senior|sr\.?|lead|staff|principal|head of|manager|director|architect|vp)(?![a-z0-9])|"
+    # Türkçe kökler: kelime başı + ek serbest (liderı, muduru, yoneticisi, kidemli'si ...)
+    r"((?:kidemli|lider|mudur|yonetici|direktor)[a-z]*))")
 
 
 def level_check(job, plan: dict | None) -> str | None:
@@ -107,7 +108,7 @@ def level_check(job, plan: dict | None) -> str | None:
 
     title = ascii_fold(getattr(job, "title", "") or "").lower()
     m = _SENIOR_RX.search(title)
-    return f"Seviye: {m.group(1)}" if m else None
+    return f"Seviye: {m.group(1) or m.group(2)}" if m else None
 
 
 def apply_prefilter(jobs: list, allowed: list[str] | None = None, plan: dict | None = None) -> list:

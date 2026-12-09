@@ -68,12 +68,21 @@ def _now() -> str:
 # ---- mobil cihazlar ----
 
 def save_device(token: str, platform: str, app_version: str = "") -> None:
-    init()
+    import sqlite3
+
     now = _now()
-    with connect() as c:
-        c.execute("INSERT INTO push_devices (token, platform, app_version, created_at, last_seen) VALUES (?,?,?,?,?) "
-                  "ON CONFLICT(token) DO UPDATE SET platform=excluded.platform, app_version=excluded.app_version, "
-                  "last_seen=excluded.last_seen", (token, platform, app_version, now, now))
+    for attempt in range(4):  # kilitte 500 yerine kısa yeniden deneme
+        try:
+            init()
+            with connect() as c:
+                c.execute("INSERT INTO push_devices (token, platform, app_version, created_at, last_seen) VALUES (?,?,?,?,?) "
+                          "ON CONFLICT(token) DO UPDATE SET platform=excluded.platform, app_version=excluded.app_version, "
+                          "last_seen=excluded.last_seen", (token, platform, app_version, now, now))
+            break
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e) or attempt == 3:
+                raise
+            time.sleep(0.25 * (attempt + 1))
     _release_from_other_users(token)
 
 
@@ -82,6 +91,7 @@ def _release_from_other_users(token: str) -> None:
     import sqlite3
 
     from app.platform import tenancy
+    from app.platform.db import open_conn
 
     me = tenancy.current()
     if me.legacy:
@@ -91,7 +101,7 @@ def _release_from_other_users(token: str) -> None:
             continue
         path = tenancy.user_db_path(uid)
         try:
-            c = sqlite3.connect(path, timeout=15)
+            c = open_conn(path)
             try:
                 c.execute("DELETE FROM push_devices WHERE token=?", (token,))
                 c.commit()
