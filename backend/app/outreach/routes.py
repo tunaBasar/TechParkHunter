@@ -56,6 +56,10 @@ def validate_for_approval(item: dict) -> str | None:
         if item["attachment"] and not Path(item["attachment"]).exists():
             return "Eklenecek CV dosyası bulunamadı."
     elif item["type"] == "linkedin_invite":
+        from app.live.sites import INVITES_OFF, linkedin_server_enabled
+
+        if not linkedin_server_enabled():
+            return INVITES_OFF
         if not item["profile_url"]:
             return "Profil bağlantısı yok."
         if len(item["body"]) > drafts.NOTE_LIMIT:

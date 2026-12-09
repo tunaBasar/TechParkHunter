@@ -432,3 +432,69 @@ Mevcut kayıtlar için (sunucuda, `backend/` içinde): `uv run python -m scripts
 - Kariyer.net alarm ilanları (robots.txt `/is-ilani/` yoluna izin veriyor; alınamazsa çekilmez) ilan başına tek istekle JSON-LD'den zenginleştirilir (`app/alerts/enrich.py`). Indeed'e dokunulmaz.
 - Ön süzgeç (`app/jobs/prefilter.py`): "US Only", "must reside in ..." gibi açık bölge kısıtı olan yeni ilanlar yapay zekaya gitmeden `status=skipped`, `ai_eval={decision:"skip", prefilter:true, reason}` olur. Kabul edilen bölgeler `prefilter_allowed_regions` ayarından gelir (varsayılan Türkiye, Worldwide, Anywhere, Europe, EMEA). Belirsiz ilan süzülmez.
 - Onarım: `cd backend && uv run python -m scripts.repair_jobs [--apply] [--user ID] [--limit N]` (varsayılan kuru çalışma, idempotent, silme yok).
+
+## LinkedIn yalnız telefonda, arama planı (`search-plan`, 2026-12-09)
+
+Bu bölüm yukarıdaki eski `/api/live/cookies`, `/api/live/sites/status`, `/api/jobs/phone-sources`, `/api/jobs/ingest`
+satırlarını genişletir; çakışmada bu bölüm geçerlidir.
+
+### LinkedIn yalnız telefonda
+- `GET /api/live/sites`: `linkedin` -> `server_reachable:false, phone_collect:true, check:"phone"`, `note` dolu.
+- `POST /api/live/cookies` `site:"linkedin"`: çerez **saklanmaz**, tarayıcı açılmaz, doğrulama yapılmaz; her zaman 200
+  `{"ok":true,"site":"linkedin","added":0,"stored":false,"logged_in":null,"reason":"phone_only","rejected":0}`.
+  Diğer sitelerde yanıta `"stored":true` eklendi (geri kalanı aynı).
+- `POST /api/live/sites/linkedin/check`: 409 (telefonda kontrol edilir). Günlük oturum tazeleme ve "bağlantı koptu"
+  bildirimi LinkedIn için çalışmaz. `/sites/status` linkedin satırında `cookies_present:false, last_check:null,
+  needs_reconnect:false`.
+- Sunucu LinkedIn toplayıcısı (`/api/jobs/sources` `linkedin`) varsayılan kapalı; açılsa bile çalışmaz, durum
+  `{"status":"phone_only"}` ve `session:"phone_only"`.
+- Onay kuyruğu: LinkedIn davet taslağı üretilmez (taslak sonucunda `skipped`: "LinkedIn davetleri şimdilik kapalı ...").
+  Kuyruktaki `linkedin_invite` onaylanırsa `rejected[].reason` "LinkedIn davetleri şimdilik kapalı (sunucuda LinkedIn
+  oturumu yok)."; önceden onaylanmış davet gönderimde tarayıcı açılmadan `failed` + aynı `error`. Mail taslakları değişmedi.
+  LinkedIn İK araması (sunucu tarayıcısı) da yapılmaz.
+- Tek seferlik temizlik (sunucuda, `backend/` içinde): `uv run python -m scripts.drop_linkedin_server_session [--apply]
+  [--user ID]`. Varsayılan kuru; kullanıcı başına `{cookies, state_keys, source_disabled}` sayıları yazar. İdempotent.
+
+### `GET|PUT /api/search-plan`, `POST /api/search-plan/suggest`
+Plan nesnesi (kullanıcının DB'sinde, ayar `search_plan`):
+```json
+{"keywords": ["backend developer", "yazılım geliştirici", "Go"],
+ "places": [{"name": "İzmir", "mode": "office"}, {"name": "Türkiye", "mode": "remote"}],
+ "levels": ["entry", "junior"], "posted_within_days": 7,
+ "updated_at": "2026-12-09T08:40:00+00:00", "source": "user", "stale": false}
+```
+- `GET`: plan yoksa `{"keywords":[],"places":[],"levels":[],"posted_within_days":null,"updated_at":null,"source":null,"stale":false}`.
+- `PUT` gövdesi `{keywords, places?, levels?, posted_within_days?}`; yanıt kaydedilen plan (`source:"user"`, `stale:false`).
+  400 (Türkçe `detail`): anahtar kelime yok/boş, 8'den çok anahtar kelime ya da 6'dan çok yer, `mode` office|remote|any
+  dışında, `levels` intern|entry|junior dışında, `posted_within_days` 1-30 dışında, yer adı boş (yalnız `remote`'ta boş olabilir).
+- `suggest`: `evaluate` görevine atanmış sağlayıcı Arama Profili'nden plan üretir (katı JSON şeması; taşan listeler 8/6'ya
+  kırpılır), kaydeder ve planı döner (`source:"ai"`). Sağlayıcı yok: 409 "Yapay zeka sağlayıcısı atanmamış; ...";
+  Arama Profili boş: 409; sağlayıcı geçersiz yanıt/hata: 502 (eski plan bozulmaz).
+- Arama Profili kaydedilince (`PUT /api/profile/prompt`) plan `stale:true` olur; yeni PUT/suggest `stale:false` yapar.
+
+### `GET /api/jobs/phone-sources` (plan varsa)
+```json
+[{"site": "linkedin", "max_per_url": 20,
+  "detail_url_template": "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{id}",
+  "urls": ["https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=backend%20developer&location=%C4%B0zmir&f_E=2%2C3&f_TPR=r604800&start=0",
+           "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=Go&location=T%C3%BCrkiye&f_E=2%2C3&f_WT=2&f_TPR=r604800&start=0"]},
+ {"site": "indeed", "max_per_url": 30,
+  "urls": ["https://tr.indeed.com/jobs?q=backend%20developer&sort=date&l=%C4%B0zmir"]}]
+```
+- Anahtar kelime x yer çiftleri, her kelime ve yer erken temsil edilecek sırada; site başına en çok 12 adres.
+- LinkedIn: `keywords`, `location` (yer adı), `f_E` (intern=1, entry=2, junior=3; virgüllü), `f_WT=2` yalnız `remote`
+  yerlerde, `f_TPR=r<gün*86400>`, `start=0`. Liste yanıtı sayfa başına 10 kart; telefon `start`'ı 10 artırarak en çok
+  2 sayfa açar (`max_per_url` 20). İlan ayrıntısı `detail_url_template`'teki `{id}` ilan kimliğiyle.
+- Indeed: `q`, `sort=date`, `l`. `explvl`/`fromage`/`remotejob` kullanılmaz (doğrulanamadı: Indeed otomatik tarayıcıyı
+  403 ile engelliyor). Uzaktan yer için `l` yer adıdır.
+- Plan yoksa eski davranış (yalnız Indeed, kaynak ayarındaki sorgular).
+
+### `POST /api/jobs/ingest` `site:"linkedin"`
+`url` https ve `linkedin.com` alan adında olmalı; `external_id` içindeki 6+ haneli sayı ilan kimliği olur (yoksa
+`skipped`). Kayıt: kaynak `linkedin_phone`, `url` ve `apply_url` `https://www.linkedin.com/jobs/view/<id>`. Tüm sitelerde
+ingest artık ön süzgeci (`app/jobs/prefilter.py`) ve ATS puanlamasını uygular ve toplama olayı yazar.
+
+### Toplama olayları
+- `GET /api/activity/today` `kind:"collected"` metni kaynak başına bugünkü yeni ilan sayısı: "LinkedIn'den 12, Indeed'den 8
+  ilan geldi" (sunucu toplaması + telefon ingest; etiket site adı ya da kaynak adı). Bugün sayım yoksa eski metin.
+- `GET /api/live/sites/status` her öğede `last_collect: {"at","found","new"} | null` (son sunucu ya da telefon toplaması).

@@ -7,13 +7,19 @@ from urllib.parse import urlsplit
 INDEED_NOTE = ("Indeed, sunucu tarayıcısını güvenlik kontrolünde durduruyor; Indeed ilanları iş alarmı "
                "e-postalarından gelir, başvuruyu telefondan yap.")
 
+LINKEDIN_NOTE = ("LinkedIn oturumu yalnız telefonda kalır; sunucu LinkedIn çerezlerini saklamaz. "
+                 "LinkedIn ilanları telefondan herkese açık arama sayfalarıyla toplanır.")
+
 # check_url: oturum isteyen sayfa (giriş yoksa giriş sayfasına yönlenir). None: kontrol edilemez.
 # check: "server" (sunucu tarayıcısı kontrol eder) | "phone" (yalnız telefon) | "none" (güvenilir adres yok).
 # Kontrol adresleri robots.txt'e uyar ve oturumsuz açılınca giriş sayfasına yönlenir (2026-12-08 denemesi).
 SITES: list[dict] = [
+    # LinkedIn yalnız telefonda: veri merkezi IP'sinden kullanılan li_at iptal ediliyor (2026-12-09).
+    # Sunucu çerez saklamaz, kontrol etmez, tazelemez; ilanlar telefonda jobs-guest sayfalarından gelir.
     {"site": "linkedin", "label": "LinkedIn", "login_url": "https://www.linkedin.com/login",
-     "cookie_urls": ["https://www.linkedin.com"], "check_url": "https://www.linkedin.com/feed/",
-     "server_reachable": True, "phone_collect": False, "check": "server"},
+     "cookie_urls": ["https://www.linkedin.com"], "check_url": None, "note": LINKEDIN_NOTE,
+     "server_reachable": False, "phone_collect": True, "check": "phone",
+     "domains": ["linkedin.com"], "store_cookies": False},
     {"site": "indeed", "label": "Indeed", "login_url": "https://secure.indeed.com/auth",
      "cookie_urls": ["https://secure.indeed.com", "https://www.indeed.com", "https://tr.indeed.com"],
      "check_url": None, "remote_login": False, "note": INDEED_NOTE,
@@ -36,6 +42,14 @@ SITES: list[dict] = [
 
 SITE_BY_NAME = {s["site"]: s for s in SITES}
 LOGIN_URLS = {s["site"]: s["login_url"] for s in SITES}
+
+
+INVITES_OFF = "LinkedIn davetleri şimdilik kapalı (sunucuda LinkedIn oturumu yok)."
+
+
+def linkedin_server_enabled() -> bool:
+    """Sunucu LinkedIn oturumunu kullanabilir mi (İK araması, davet gönderimi). Şimdilik hayır."""
+    return bool(SITE_BY_NAME["linkedin"].get("server_reachable"))
 
 
 def public_sites() -> list[dict]:

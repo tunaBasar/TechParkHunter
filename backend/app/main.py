@@ -8,7 +8,7 @@ from app.api.deps import get_db, get_job_store
 from app.alerts import routes as alerts_routes
 from app.outreach import routes as outreach_routes
 from app.apply import routes as apply_routes
-from app.api.routes import ai, companies, core_ai, jobs, scraping
+from app.api.routes import ai, companies, core_ai, jobs, scraping, search_plan
 from app.mcp import routes as mcp_routes, server as mcp_server
 from app.platform import setup as platform_setup
 from app.utils.logger import get_logger
@@ -68,6 +68,7 @@ app.include_router(scraping.router, prefix="/api/scrape", tags=["scraping"])
 app.include_router(ai.router, prefix="/api/ai", tags=["ai"])
 app.include_router(jobs.router, prefix="/api/jobs", tags=["jobs"])
 app.include_router(jobs.ats_router, prefix="/api/ats", tags=["ats"])
+app.include_router(search_plan.router, prefix="/api/search-plan", tags=["search-plan"])
 app.include_router(alerts_routes.router, prefix="/api/alerts", tags=["alerts"])
 app.include_router(outreach_routes.router, prefix="/api", tags=["outreach"])
 core_ai.include(app)

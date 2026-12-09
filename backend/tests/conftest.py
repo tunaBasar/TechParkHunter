@@ -38,3 +38,17 @@ def _legacy_tenant(request, tmp_path_factory, monkeypatch):
         tenancy.reset(tok)
         auth.set_legacy_requests(False)
         tenancy.set_shared_db_path(None)
+
+
+@pytest.fixture
+def server_linkedin(monkeypatch):
+    """Eski düzen: LinkedIn sunucu tarayıcısıyla kontrol edilen site. Sunucu sitelerinin genel
+    mekanizmasını (çerez, kontrol, tazeleme, davet) LinkedIn örneğiyle sınayan eski testler için.
+    Gerçek yapılandırmada LinkedIn yalnız telefondadır (tests/test_search_plan.py)."""
+    from app.live.sites import SITE_BY_NAME
+
+    li = SITE_BY_NAME["linkedin"]
+    for k, v in {"check_url": "https://www.linkedin.com/feed/", "server_reachable": True,
+                 "phone_collect": False, "check": "server", "store_cookies": True, "note": ""}.items():
+        monkeypatch.setitem(li, k, v)
+    yield li

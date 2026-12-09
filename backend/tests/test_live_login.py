@@ -16,6 +16,16 @@ FIX = Path(__file__).parent / "fixtures" / "live"
 SECRET = "SUPER-SECRET-COOKIE-VALUE"
 
 
+@pytest.fixture(autouse=True)
+def _linkedin_as_server_site(request):
+    """Bu dosyadaki mekanizma testleri LinkedIn'i sunucu sitesi olarak kullanır (eski düzen)."""
+    if request.node.name in ['test_sites_shape_and_auth']:
+        yield
+        return
+    request.getfixturevalue("server_linkedin")
+    yield
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     from app.apply import routes
@@ -96,7 +106,8 @@ def test_sites_shape_and_auth(client):
         assert s["login_url"].startswith("https://") and s["cookie_urls"]
     by = {s["site"]: s for s in data}
     assert by["indeed"]["remote_login"] is False and "telefondan yap" in by["indeed"]["note"]
-    assert by["linkedin"]["remote_login"] is True and by["linkedin"]["note"] == ""
+    assert by["youthall"]["remote_login"] is True and by["youthall"]["note"] == ""
+    assert by["linkedin"]["note"]  # yalnız telefon açıklaması
     assert next(s for s in data if s["site"] == "linkedin")["login_url"] == "https://www.linkedin.com/login"
 
 

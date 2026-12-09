@@ -33,7 +33,8 @@ def due_sites(now: datetime | None = None) -> list[str]:
     out = []
     for s in SITES:
         site = s["site"]
-        if s.get("check") != "server" or not s.get("check_url") or site not in marked:
+        if (s.get("check") != "server" or not s.get("check_url") or not s.get("server_reachable", True)
+                or site not in marked):
             continue
         if ck.rate_limited_recently(site, now):
             continue

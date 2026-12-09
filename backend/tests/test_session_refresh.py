@@ -9,6 +9,16 @@ from tests.test_live_login import FakeCtx, SECRET, _ck, _fake_session, client  #
 
 
 @pytest.fixture(autouse=True)
+def _linkedin_as_server_site(request):
+    """Bu dosyadaki mekanizma testleri LinkedIn'i sunucu sitesi olarak kullanır (eski düzen)."""
+    if request.node.name in []:
+        yield
+        return
+    request.getfixturevalue("server_linkedin")
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _restore_state():
     from app.platform import portability, scheduler
 

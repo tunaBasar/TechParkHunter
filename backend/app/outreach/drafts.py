@@ -191,7 +191,12 @@ async def draft_for_job(job, *, ensure_packet: bool = False, force: bool = False
                 out["created"].append(iid)
             break
 
-    # --- LinkedIn daveti: en çok iki kişi ---
+    # --- LinkedIn daveti: en çok iki kişi (sunucuda LinkedIn oturumu yoksa hiç üretilmez) ---
+    from app.live.sites import INVITES_OFF, linkedin_server_enabled
+
+    if not linkedin_server_enabled():
+        out["skipped"].append(INVITES_OFF)
+        return out
     people = [c for c in contacts if c["profile_url"]]
     people.sort(key=lambda c: c["kind"] != "hiring_team")
     made = 0

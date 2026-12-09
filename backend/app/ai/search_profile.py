@@ -45,4 +45,11 @@ def set_profile(text: str, db_path: str | None = None) -> dict:
     with connect(db_path) as c:
         c.execute("UPDATE search_profile SET text=?, updated_at=? WHERE id=1",
                   (text, datetime.now(timezone.utc).isoformat()))
+    if db_path is None:
+        try:
+            from app.jobs.search_plan import mark_stale
+
+            mark_stale()
+        except Exception:  # noqa: BLE001  plan işareti profil kaydını bozmasın
+            pass
     return get_profile(db_path)

@@ -8,6 +8,16 @@ from tests.test_tenancy import (_h, _two_users, app_client, multiuser)  # noqa: 
 
 
 @pytest.fixture(autouse=True)
+def _linkedin_as_server_site(request):
+    """Bu dosyadaki mekanizma testleri LinkedIn'i sunucu sitesi olarak kullanır (eski düzen)."""
+    if request.node.name in ['test_sites_contract_fields', 'test_ingest_validation_dedup_and_isolation', 'test_phone_sources_shape']:
+        yield
+        return
+    request.getfixturevalue("server_linkedin")
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _restore_portability():
     from app.platform import portability
 
@@ -119,10 +129,11 @@ def test_check_409_for_phone_sites_and_none(client, monkeypatch):
 
 def test_sites_contract_fields(client):
     by = {s["site"]: s for s in client.get("/api/live/sites", headers=client.h).json()}
-    assert (by["indeed"]["server_reachable"], by["indeed"]["phone_collect"], by["indeed"]["check"]) == (False, True, "phone")
-    for n in ("linkedin", "youthall", "kariyernet", "secretcv"):
+    for n in ("indeed", "linkedin"):
+        assert (by[n]["server_reachable"], by[n]["phone_collect"], by[n]["check"]) == (False, True, "phone")
+    for n in ("youthall", "kariyernet", "secretcv"):
         assert by[n]["server_reachable"] is True and by[n]["phone_collect"] is False
-    assert by["linkedin"]["check"] == by["youthall"]["check"] == "server"
+    assert by["youthall"]["check"] == "server"
     assert by["secretcv"]["login_url"].startswith("https://www.secretcv.com/")
 
 
@@ -139,7 +150,9 @@ def test_ingest_validation_dedup_and_isolation(app_client, multiuser):
     a, b = _two_users(c)
     ha, hb = _h(a["token"]), _h(b["token"])
     post = lambda h, body: c.post("/api/jobs/ingest", json=body, headers=h)
-    assert post(ha, {"site": "linkedin", "jobs": [_job(1)]}).status_code == 400
+    assert post(ha, {"site": "kariyernet", "jobs": [_job(1)]}).status_code == 400
+    # linkedin kabul edilir ama Indeed adresli ilan alan adı tutmadığı için atlanır
+    assert post(ha, {"site": "linkedin", "jobs": [_job(1)]}).json()["skipped"] == 1
     assert post(ha, {"site": "yok", "jobs": []}).status_code == 400
     assert post(ha, {"site": "indeed", "jobs": [_job(i) for i in range(201)]}).status_code == 422
     assert post(ha, {"site": "indeed", "jobs": [_job(1, title="x" * 301)]}).status_code == 422

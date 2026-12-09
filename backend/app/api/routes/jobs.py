@@ -1,4 +1,5 @@
 import hashlib
+import re
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -155,9 +156,15 @@ async def add_manual_job(
 
 @router.get("/phone-sources")
 async def phone_sources(settings: Settings = Depends(get_settings)):
-    """Telefonun kendi tarayıcısında açacağı arama adresleri (şimdilik yalnız Indeed)."""
+    """Telefonun kendi tarayıcısında açacağı arama adresleri. Arama planı varsa LinkedIn (jobs-guest)
+    ve Indeed adresleri plandan üretilir; yoksa eski davranış (Indeed kaynak ayarındaki sorgular)."""
+    from app.jobs import search_plan as sp
     from app.jobs.collectors.indeed import build_url
     from app.jobs.sources import load_sources
+
+    plan = sp.load_plan()
+    if plan:
+        return sp.phone_urls(plan)
 
     src = next((x for x in load_sources(settings.DATA_DIR).get("sources", []) if x.get("id") == "indeed"), None)
     if not src:
@@ -199,6 +206,9 @@ async def ingest_jobs(
     info = SITE_BY_NAME.get(body.site)
     if info is None or not info.get("phone_collect"):
         raise HTTPException(400, "Bu site için telefondan ilan toplama desteklenmiyor.")
+    from app.jobs.prefilter import apply_prefilter
+    from app.platform import activity
+
     domains = info.get("domains") or []
     source = f"{body.site}_phone"
     ctx = _ctx_optional(settings)
@@ -209,20 +219,33 @@ async def ingest_jobs(
         host = (p.hostname or "").lower()
         ok = p.scheme == "https" and any(host == d or host.endswith("." + d) for d in domains)
         eid = j.external_id.strip()
+        url = j.url.strip()
+        if body.site == "linkedin":
+            # LinkedIn: ilan kimliği rakam; adres kanonik /jobs/view/<id> (izleme parametresiz).
+            m = re.search(r"(\d{6,})", eid) if ok else None
+            eid = m.group(1) if m else ""
+            url = f"https://www.linkedin.com/jobs/view/{eid}"
         if not ok or not eid or not j.title.strip() or eid in seen:
             skipped += 1
             continue
         seen.add(eid)
-        job = JobPosting(source=source, external_id=eid, url=j.url.strip(), title=j.title.strip(),
+        job = JobPosting(source=source, external_id=eid, url=url, title=j.title.strip(),
                          company=j.company.strip(), location=j.location.strip(),
-                         description=j.description, posted_at=j.posted_at)
+                         description=j.description, posted_at=j.posted_at,
+                         apply_url=url if body.site == "linkedin" else "")
         postings.append(score_posting(ctx, job) if ctx else job)
+    postings = apply_prefilter(postings)  # açık bölge kısıtı: yapay zekaya gitmeden elenir
     created = 0
     for job in postings:
         if await store.get(job.id) is None:
             created += 1
     if postings:
         await store.upsert(postings)
+    try:
+        activity.record_collect({info["label"]: created},
+                                {body.site: {"found": len(postings), "new": created}})
+    except Exception:  # noqa: BLE001  günlük yazılamasa da ilanlar kaydedildi
+        pass
     return {"received": len(body.jobs), "created": created, "updated": len(postings) - created,
             "skipped": skipped}
 

@@ -49,6 +49,67 @@ def record(kind: str, text: str = "", job_id: str = "") -> None:
                   (kind, job_id, text, datetime.now(timezone.utc).isoformat()))
 
 
+SITE_COLLECT_KEY = "site_last_collect"
+# Büyük "I" Latin adlarda (LinkedIn) ince okunur.
+_BACK_VOWELS, _FRONT_VOWELS, _HARD = "aıouAOU", "eiöüEİIÖÜ", "fstkçşhpFSTKÇŞHP"
+
+
+def ablative(name: str) -> str:
+    """"LinkedIn" -> "LinkedIn'den", "RemoteOK" -> "RemoteOK'tan" (büyük ünlü ve ünsüz uyumu)."""
+    word = (name or "").strip()
+    vowel = next((ch for ch in reversed(word) if ch in _BACK_VOWELS + _FRONT_VOWELS), "e")
+    suffix = "dan" if vowel in _BACK_VOWELS else "den"
+    if word[-1:] in _HARD:
+        suffix = "t" + suffix[1:]
+    return f"{word}'{suffix}"
+
+
+def record_collect(by_label: dict[str, int], by_site: dict[str, dict] | None = None) -> None:
+    """Toplama olayı: kaynak etiketine göre yeni ilan sayıları (activity_log `collect_counts`)
+    ve site başına son toplama ({at, found, new}, ayar `site_last_collect`)."""
+    from app.platform.settings import get_setting, set_setting
+
+    record("collect_counts", json.dumps({k: int(v) for k, v in by_label.items()}, ensure_ascii=False))
+    if by_site:
+        now = datetime.now(timezone.utc).isoformat()
+        data = dict(get_setting(SITE_COLLECT_KEY, {}) or {})
+        for site, c in by_site.items():
+            data[site] = {"at": now, "found": int(c.get("found", 0)), "new": int(c.get("new", 0))}
+        set_setting(SITE_COLLECT_KEY, data)
+
+
+def site_last_collect() -> dict:
+    from app.platform.settings import get_setting
+
+    try:
+        return dict(get_setting(SITE_COLLECT_KEY, {}) or {})
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _collect_counts_today(start: str, end: str) -> tuple[dict[str, int], str | None]:
+    init()
+    with connect() as c:
+        rows = c.execute("SELECT text, at FROM activity_log WHERE kind='collect_counts' AND at>=? AND at<? "
+                         "ORDER BY at", (start, end)).fetchall()
+    totals: dict[str, int] = {}
+    last = None
+    for r in rows:
+        try:
+            d = json.loads(r["text"] or "{}")
+        except ValueError:
+            continue
+        for k, v in d.items():
+            totals[k] = totals.get(k, 0) + int(v or 0)
+        last = r["at"]
+    return totals, last
+
+
+def collected_text(totals: dict[str, int]) -> str:
+    parts = [f"{ablative(k)} {v}" for k, v in sorted(totals.items(), key=lambda kv: -kv[1]) if v > 0]
+    return (", ".join(parts) + " ilan geldi") if parts else ""
+
+
 def count_today(kind: str, now: datetime | None = None) -> int:
     init()
     _, start, end = day_bounds(now)
@@ -169,7 +230,12 @@ def today(now: datetime | None = None) -> dict:
     if pending:
         items.append({"kind": "approvals", "at": datetime.now(timezone.utc).isoformat(),
                       "text": f"{pending} öğe onayını bekliyor"})
-    if last_collect and start <= last_collect < end:
+    totals, counts_at = _collect_counts_today(start, end)
+    text = collected_text(totals)
+    if text:
+        at = max(x for x in (counts_at, last_collect) if x)
+        items.append({"kind": "collected", "at": at, "text": text})
+    elif last_collect and start <= last_collect < end:
         items.append({"kind": "collected", "at": last_collect,
                       "text": f"Yeni ilanlar {_to_local_hhmm(last_collect)}'de toplandı"})
     items.sort(key=lambda i: i.get("at") or "", reverse=True)

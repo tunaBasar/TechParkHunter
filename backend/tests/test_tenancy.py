@@ -271,6 +271,14 @@ def _make_data_for_a(c, ha, aid, root):
         "title": f"{M} Backend Developer", "url": JOB_URL, "company": f"{M} Yazılım A.Ş.", "location": "Ankara"})
     assert r.status_code in (200, 201), r.text
     ids["job_id"] = r.json()["id"]
+    # Arama planı ve telefon toplaması (LinkedIn): plan, phone-sources, sites/status, activity
+    r = c.put("/api/search-plan", headers=ha, json={"keywords": [f"{M} backend"],
+                                                     "places": [{"name": f"{M}şehir", "mode": "office"}]})
+    assert r.status_code == 200, r.text
+    r = c.post("/api/jobs/ingest", headers=ha, json={"site": "linkedin", "jobs": [{
+        "external_id": "4100000001", "title": f"{M} Go Developer", "company": f"{M} Ltd",
+        "url": "https://www.linkedin.com/jobs/view/4100000001"}]})
+    assert r.status_code == 200 and r.json()["created"] == 1, r.text
     r = c.post(f"/api/jobs/{ids['job_id']}/packet", headers=ha, json={})
     assert r.status_code == 200, r.text
     ids["packet_id"] = r.json()["id"]
@@ -338,11 +346,11 @@ def test_isolation_all_get_endpoints(app_client, multiuser):
     for path in ["/api/jobs/", "/api/profile/prompt", "/api/knowledge/docs", "/api/ai/providers",
                  "/api/secrets", "/api/notifications", "/api/applications", "/api/queue",
                  "/api/mcp/clients", "/api/applicant", f"/api/companies/{ids['company_id']}", "/api/alerts",
-                 "/api/fill/saved-answers", "/api/fill/profile"]:
+                 "/api/fill/saved-answers", "/api/fill/profile", "/api/search-plan", "/api/jobs/phone-sources"]:
         r = c.get(path, headers=ha)
         assert r.status_code == 200, (path, r.text)
         seen_by_a += M in r.text
-    assert seen_by_a == 14
+    assert seen_by_a == 16
 
     routes = _get_routes(app)
     fill = {"job_id": ids["job_id"], "packet_id": ids["packet_id"], "company_id": ids["company_id"],

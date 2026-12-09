@@ -155,13 +155,21 @@ async def live_sites_status():
     from app.live.cookies import cookies_marked, load_last_checks
     from app.live.sites import SITES
 
-    checks, marked = load_last_checks(), cookies_marked()
+    from app.platform.activity import site_last_collect
+
+    checks, marked, collects = load_last_checks(), cookies_marked(), site_last_collect()
     out = []
     for s in SITES:
+        lc = collects.get(s["site"])
+        lc = lc if isinstance(lc, dict) else None
+        if s.get("store_cookies") is False:  # yalnız telefon: sunucu oturum durumu tutmaz
+            out.append({"site": s["site"], "cookies_present": False, "last_check": None,
+                        "needs_reconnect": False, "last_collect": lc})
+            continue
         last = checks.get(s["site"])
         out.append({"site": s["site"], "cookies_present": s["site"] in marked or bool(isinstance(last, dict) and last.get("logged_in")),
                     "last_check": last if isinstance(last, dict) else None,
-                    "needs_reconnect": ck.needs_reconnect(s["site"], last, marked)})
+                    "needs_reconnect": ck.needs_reconnect(s["site"], last, marked), "last_collect": lc})
     return out
 
 
@@ -215,6 +223,10 @@ async def live_cookies(body: CookiesBody):
 
     if body.site not in SITE_BY_NAME:
         raise HTTPException(400, "Bilinmeyen site.")
+    if SITE_BY_NAME[body.site].get("store_cookies") is False:
+        # Eski uygulamalar bozulmasın: 200, ama çerez saklanmaz, tarayıcı açılmaz.
+        return {"ok": True, "site": body.site, "added": 0, "stored": False, "logged_in": None,
+                "reason": "phone_only", "rejected": 0}
     if not body.cookies:
         raise HTTPException(400, "Çerez listesi boş.")
     good, rejected = ck.validate(body.site, [c.model_dump() for c in body.cookies])
@@ -226,7 +238,7 @@ async def live_cookies(body: CookiesBody):
         raise HTTPException(409, "Tarayıcı şu an meşgul, birazdan tekrar dene")
     except Exception as exc:
         raise HTTPException(502, f"Çerezler eklenemedi: {type(exc).__name__}")
-    return {"ok": True, "site": body.site, "added": res["added"], "logged_in": res["logged_in"],
+    return {"ok": True, "site": body.site, "added": res["added"], "stored": True, "logged_in": res["logged_in"],
             "reason": res.get("reason", "error"), "rejected": rejected}
 
 

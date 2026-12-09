@@ -82,8 +82,45 @@ async def collect_and_score(data_dir: str, inventory_path: str, store: JobStore,
     scored = [score_posting(ctx, j) for j in jobs] if ctx else jobs
     scored = apply_prefilter(scored)  # açık bölge kısıtı: yapay zekaya gitmeden elenir
     scored = await _keep_or_resolve_apply_urls(store, scored)
+    known = await _known_ids(store)
     new = await store.upsert(scored)
+    _record_collect(data_dir, scored, known, report)
     return {"collected": len(scored), "new": new, "sources": report.per_source}
+
+
+async def _known_ids(store: JobStore) -> set[str]:
+    import aiosqlite
+
+    try:
+        async with aiosqlite.connect(store.db_path) as db:
+            cur = await db.execute("SELECT id FROM jobs")
+            return {r[0] for r in await cur.fetchall()}
+    except Exception:  # noqa: BLE001  tablo yoksa hepsi yeni
+        return set()
+
+
+def _record_collect(data_dir: str, jobs: list[JobPosting], known: set[str], report) -> None:
+    """Etkinlik günlüğüne kaynak başına yeni ilan sayısı ve site başına son toplama."""
+    from app.jobs.sources import load_sources
+    from app.live.sites import SITE_BY_NAME
+    from app.platform import activity
+
+    try:
+        srcs = {s["id"]: s for s in load_sources(data_dir).get("sources", [])}
+        by_label: dict[str, int] = {}
+        by_site: dict[str, dict] = {}
+        for sid, rep in report.per_source.items():
+            if rep.get("status") != "ok":
+                continue
+            src = srcs.get(sid, {})
+            label = SITE_BY_NAME.get(src.get("type"), {}).get("label") or src.get("name") or sid
+            n_new = sum(1 for j in jobs if j.source == sid and j.id not in known)
+            by_label[label] = by_label.get(label, 0) + n_new
+            if src.get("type") in SITE_BY_NAME:
+                by_site[src["type"]] = {"found": rep.get("found", 0), "new": n_new}
+        activity.record_collect(by_label, by_site)
+    except Exception:  # noqa: BLE001  günlük yazılamasa da toplama sürer
+        logger.exception("Toplama olayı yazılamadı")
 
 
 async def _keep_or_resolve_apply_urls(store: JobStore, jobs: list[JobPosting]) -> list[JobPosting]:

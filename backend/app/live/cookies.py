@@ -103,7 +103,7 @@ async def check_login(context, site: str) -> tuple[bool | None, str]:
     prev = known_state(site)
     info = SITE_BY_NAME[site]
     url = info.get("check_url")
-    if not url or info.get("check") != "server":
+    if not url or info.get("check") != "server" or not info.get("server_reachable", True):
         res: tuple[bool | None, str] = (None, "no_check")
     else:
         logged_in, reason, retry = await _check_once(context, site, url)
@@ -175,6 +175,8 @@ async def import_cookies(site: str, cookies: list[dict], *, headless: bool | Non
     """
     from app.automation.browser import browser_session
 
+    if SITE_BY_NAME[site].get("store_cookies") is False:
+        return {"added": 0, "logged_in": None, "reason": "phone_only"}
     cookies = with_expiry(cookies)
 
     async with browser_session(headless=headless, lock_timeout=5) as ctx:
@@ -268,6 +270,8 @@ async def _notify_if_dropped(site: str, prev, logged_in) -> None:
 
     if not (prev is True and logged_in is False):
         return
+    if SITE_BY_NAME.get(site, {}).get("check") != "server":
+        return  # yalnız telefon siteleri için sunucu kopma bildirimi göndermez
     from app.platform.push import send_push
 
     label = SITE_BY_NAME[site]["label"]

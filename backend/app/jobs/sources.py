@@ -39,7 +39,7 @@ DEFAULT_SOURCES = {
          "url": "https://weworkremotely.com/categories/remote-back-end-programming-jobs.rss"},
         {"id": "wwr_fullstack", "type": "rss", "name": "We Work Remotely — Full-Stack", "enabled": True,
          "url": "https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss"},
-        # Faz 2: girişli tarayıcı profiliyle çalışır.
+        # LinkedIn yalnız telefonda (sunucu oturumu yok); sunucu kaynağı kapalı kalır.
         {"id": "linkedin", "type": "linkedin", "name": "LinkedIn", "enabled": False,
          "queries": ["backend developer", "java developer", "junior software engineer", "stajyer yazılım"],
          "location": "Türkiye"},
@@ -248,7 +248,8 @@ async def collect_gmail(src: dict, cfg: dict) -> list[JobPosting]:
 COLLECTORS = {"remoteok": collect_remoteok, "rss": collect_rss, "gmail_alerts": collect_gmail,
               **BROWSER_COLLECTORS}
 
-LOGIN_SOURCES = set(BROWSER_COLLECTORS)  # tarayıcı profili gerektiren kaynak türleri
+LOGIN_SOURCES = set(BROWSER_COLLECTORS)
+PHONE_ONLY_TYPES = {"linkedin"}  # sunucu oturumu kullanılmaz; toplayıcı çalışmaz  # tarayıcı profili gerektiren kaynak türleri
 
 
 def state_path(data_dir: str) -> Path:
@@ -310,7 +311,10 @@ def describe_sources(data_dir: str) -> dict:
         item = dict(src)
         needs_browser = src["type"] in LOGIN_SOURCES
         item["needs_browser"] = needs_browser
-        item["session"] = session_state(src["type"]) if needs_browser else "not_required"
+        if src["type"] in PHONE_ONLY_TYPES:
+            item["session"] = "phone_only"
+        else:
+            item["session"] = session_state(src["type"]) if needs_browser else "not_required"
         item["last_run"] = state.get(src["id"])
         out.append(item)
     return {**cfg, "sources": out}
@@ -332,6 +336,12 @@ async def collect_all(data_dir: str, only: list[str] | None = None) -> tuple[lis
         if not src.get("enabled") and not only:
             continue
         collector = COLLECTORS.get(src["type"])
+        if src["type"] in PHONE_ONLY_TYPES:
+            # Sunucuda oturum yok: LinkedIn yalnız telefondan toplanır (açıkça açılsa bile).
+            report.per_source[src["id"]] = {"status": "phone_only",
+                                            "reason": "LinkedIn ilanları telefondan toplanır."}
+            state[src["id"]] = {**report.per_source[src["id"]], "at": datetime.now(timezone.utc).isoformat()}
+            continue
         if not collector:
             report.per_source[src["id"]] = {"status": "skipped",
                                             "reason": "Bu kaynak türü henüz desteklenmiyor (Faz 2)."}

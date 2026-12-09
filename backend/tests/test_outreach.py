@@ -22,6 +22,16 @@ FX = Path(__file__).parent / "fixtures" / "outreach"
 run = asyncio.run
 
 
+@pytest.fixture(autouse=True)
+def _linkedin_as_server_site(request):
+    """Bu dosyadaki mekanizma testleri LinkedIn'i sunucu sitesi olarak kullanır (eski düzen)."""
+    if request.node.name in []:
+        yield
+        return
+    request.getfixturevalue("server_linkedin")
+    yield
+
+
 def fx(name):
     return (FX / name).read_text(encoding="utf-8")
 

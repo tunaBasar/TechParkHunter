@@ -200,7 +200,11 @@ async def find_contacts(job, *, browser_factory=None, http_get=None, db_path: st
         contacts.append({"kind": "teknokent_email", "email": tk["contact_email"].lower(), "name": "",
                          "title": "", "website": website, "tk_company_id": tk["id"], "source": "teknokent"})
 
-    if "linkedin.com" in (job.url or ""):
+    from app.live.sites import linkedin_server_enabled
+
+    if "linkedin.com" in (job.url or "") and not linkedin_server_enabled():
+        notes.append("LinkedIn İK araması kapalı (sunucuda LinkedIn oturumu yok).")
+    elif "linkedin.com" in (job.url or ""):
         factory = browser_factory or _default_browser
         try:
             async with factory() as ctx:

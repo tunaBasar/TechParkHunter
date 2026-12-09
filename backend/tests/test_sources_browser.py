@@ -186,10 +186,10 @@ def test_collector_returns_needs_login_without_opening_browser(tmp_path, monkeyp
     def boom(*a, **k):
         raise AssertionError("tarayıcı açılmamalıydı")
     monkeypatch.setattr("app.jobs.collectors.common.browser_session", boom)
-    jobs, report = asyncio.run(sources.collect_all(str(tmp_path), only=["linkedin"]))
+    jobs, report = asyncio.run(sources.collect_all(str(tmp_path), only=["indeed"]))
     assert jobs == []
-    assert report.per_source["linkedin"]["status"] == "needs_login"
-    assert sources.load_state(str(tmp_path))["linkedin"]["status"] == "needs_login"
+    assert report.per_source["indeed"]["status"] == "needs_login"
+    assert sources.load_state(str(tmp_path))["indeed"]["status"] == "needs_login"
 
 
 def test_blocked_source_status(tmp_path, monkeypatch):
@@ -205,7 +205,8 @@ def test_sources_listing_and_update(tmp_path):
     listing = sources.describe_sources(data)
     by_id = {s["id"]: s for s in listing["sources"]}
     assert by_id["remoteok"]["session"] == "not_required"
-    assert by_id["linkedin"]["needs_browser"] and by_id["linkedin"]["session"] in ("logged_in", "logged_out")
+    assert by_id["indeed"]["needs_browser"] and by_id["indeed"]["session"] in ("logged_in", "logged_out")
+    assert by_id["linkedin"]["session"] == "phone_only" and by_id["linkedin"]["enabled"] is False
     assert "gmail_alerts" in by_id
     assert not any("secretcv" in (s["id"] + s["type"]).lower() for s in listing["sources"])
     upd = sources.update_source(data, "linkedin", {"enabled": True, "queries": ["  data  ", ""], "locations": ["Ankara"]})

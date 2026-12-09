@@ -268,6 +268,12 @@ async def send_invite_item(item_id: int, *, driver_factory=None) -> dict:
     item = store.get(item_id)
     if item is None or item["type"] != "linkedin_invite" or item["status"] != "approved":
         raise NotApproved(f"Öğe {item_id} onaylı bir LinkedIn daveti değil; gönderilmez.")
+    from app.live.sites import INVITES_OFF, linkedin_server_enabled
+
+    if not linkedin_server_enabled():
+        # Önceden onaylanmış davet: tarayıcı açılmaz, öğe düzgün hata ile düşer.
+        store.transition(item_id, "approved", "failed", extra={"error": INVITES_OFF})
+        return store.get(item_id)
     if pause := linkedin_pause():
         raise LinkedInHalt(pause["reason"])
     if remaining_today("linkedin_invite") <= 0:
