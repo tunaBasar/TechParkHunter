@@ -412,6 +412,36 @@ ilanın WWR sayfası, form GitLab'ın sitesinde). Koyu tema kullanıyor, Linear 
   kalkar. Claude'un yaptığı her yerde adıyla görünür. "Başvur"da paket yoksa üretim başlatılır ve ilerleme
   gösterilir, hazır olunca CV forma eklenir. Tarayıcıda form yoksa açık bir mesaj ve `open_links` düğmesi.
 
+### LinkedIn ve Indeed telefondan, arama planı (2026-12-09 08:31)
+Kullanıcı: "LinkedIn'den de Indeed'den de ilan gelmiyor, yalnız WWR gibi sitelerden. Her güncellemede Platformlar'dan
+LinkedIn'e, Indeed'e yeniden girmem gerekiyor." Sunucuda görülen: LinkedIn sunucu toplayıcısı `ERR_TOO_MANY_REDIRECTS`
+(sunucudaki oturum ölü, hiç LinkedIn ilanı yok). Telefondan çerez alınıp Oracle'ın veri merkezi IP'sinden kullanılan
+`li_at` LinkedIn tarafından iptal ediliyor; aynı belirteç telefonda da geçersiz kalıyor. Indeed telefondan 47 ilan
+getirdi ama sorgular sabit ("backend developer", "java developer", Türkiye): çoğu İstanbul ofis ve kıdemli, yapay zeka
+haklı olarak eledi. Koordinatör kullanıcının LinkedIn sunucu kaynağını kapattı.
+
+- **LinkedIn yalnız telefonda.** Sunucu kullanıcının LinkedIn oturumunu hiçbir zaman kullanmaz: LinkedIn çerezleri
+  sunucuya gönderilmez ve kabul edilmez (`/api/live/cookies` linkedin için 400 değil, `{ok:true, stored:false}` +
+  açıklama; eski uygulamalar bozulmasın), sunucu LinkedIn kontrolü ve günlük tazeleme yok, sunucu profilindeki
+  LinkedIn çerezleri tek seferlik betikle silinir. `SITES` linkedin: `server_reachable: false, phone_collect: true,
+  check: "phone"`. Sunucu LinkedIn toplayıcısı varsayılan kapalı. LinkedIn davetleri (onay kuyruğu) sunucuda
+  oturum olmadığı için taslak üretilmez; mevcut taslaklar düzgün hata verir.
+- **Telefon toplama, LinkedIn:** gizli WebView'da LinkedIn'in herkese açık iş arama sayfaları (giriş gerektirmeyen
+  `jobs-guest` liste ve ilan ayrıntısı), kullanıcının oturumu kullanılmaz ve oturuma dokunulmaz. Düşük hacim: sorgu
+  başına en çok 2 sayfa, toplamda en çok 30 ilan ayrıntısı, istekler arası insan hızında bekleme, 429/999/doğrulama
+  görülünce o günkü LinkedIn toplaması durur. Çıkarılan alanlar: başlık, şirket, konum, ilan adresi
+  (`https://www.linkedin.com/jobs/view/<id>`), yayın zamanı, açıklama. Kaynak `linkedin_phone`.
+- **Arama planı:** sorgular koda ya da sabit YAML'a gömülmez. `GET/PUT /api/search-plan` -> `{keywords: [..],
+  places: [{name, mode: "office"|"remote"|"any"}], levels: ["intern"|"entry"|"junior"], posted_within_days,
+  updated_at, source: "ai"|"user"}`. `POST /api/search-plan/suggest`: yapay zeka (görev `evaluate` sağlayıcısı)
+  Arama Profili'nden planı önerir ve kaydeder; sağlayıcı yoksa 409. Arama Profili değişince plan "eski" işaretlenir.
+  `GET /api/jobs/phone-sources` LinkedIn ve Indeed adreslerini plandan üretir: `[{site, urls, max_per_url}]`;
+  seviye ve tarih süzgeçleri (LinkedIn `f_E`, `f_WT`, `f_TPR`; Indeed `explvl`, `fromage`, uzaktan) gerçek sayfada
+  denenip doğrulanır. Plan boşsa eski davranış.
+- **Mobil:** Ben > Arama Profili ekranında planın kısa hali ("Aranıyor: Backend, Java, Go. İzmir, Isparta, uzaktan.
+  Yeni mezun ve junior."), düzenleme ve "Claude'a yeniden hazırlat". Platformlar: LinkedIn yalnız telefon satırı;
+  her site için "Son toplama: 2 saat önce, 12 ilan". Bugün özetinde kaynak başına gelen ilan sayısı
+  (`activity/today` `items` kind `collected` metni: "LinkedIn'den 12, Indeed'den 8 ilan geldi").
 ## Kod ilkeleri
 
 - Kullanıcı tercihleri (şehir, maaş, başlangıç, hariç şirketler, yazım tarzı)
