@@ -492,3 +492,7 @@ kullanım hakkını hızlı bitiriyor. Koordinatör kullanıcıya sormadan kulla
   `cd mobile && npx tsc --noEmit && npx jest`).
 - Koordinatöre rapor: değişen/eklenen dosyalar, uç noktalar, testler, bilinen
   eksikler, kullanıcının yapması gerekenler.
+
+## Bildirim dinleyici derlemesi
+
+Varsayılan APK bildirim dinleyicisiz derlenir. Dinleyicili derleme `TPH_NOTIFY_LISTENER=1` ile yapılır ve Play Protect yüzünden yalnız adb ile kurulabilir.

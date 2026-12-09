@@ -6,6 +6,7 @@ import { api } from '@/api';
 import { ApiError } from '@/api/client';
 import * as Native from '../../../modules/tph-notify';
 import { appName } from './apps';
+import { notifyCaptureEnabled } from './enabled';
 
 export const BATCH = 50;
 const MAX_ROUNDS = 5;
@@ -38,6 +39,7 @@ let running: Promise<UploadResult> | null = null;
 
 /** "Ara" çalışmasından önce ve uygulama öne gelince çağrılır. Aynı anda tek yükleme. */
 export function uploadCapturedNotifications(deps: UploadDeps = defaultDeps): Promise<UploadResult> {
+  if (deps === defaultDeps && !notifyCaptureEnabled()) return Promise.resolve({ uploaded: 0 });
   if (running) return running;
   running = run(deps).finally(() => {
     running = null;

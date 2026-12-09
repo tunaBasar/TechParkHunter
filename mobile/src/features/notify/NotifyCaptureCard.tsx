@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, Platform, View } from 'react-native';
+import { AppState, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api';
 import { fmtDateTime } from '@/lib/format';
@@ -7,6 +7,7 @@ import { space } from '@/theme';
 import { Button, Card, ListRow, Notice, Stack, Toggle, Txt } from '@/ui';
 import * as Native from '../../../modules/tph-notify';
 import { KNOWN_APPS, appName, loadAllowed, saveAllowed, toggleAllowed } from './apps';
+import { notifyCaptureEnabled } from './enabled';
 import { T } from './texts';
 
 type Row = { key: string; app: string; title: string; text: string; at: string | number | null };
@@ -29,6 +30,10 @@ export function useRecentCaptured() {
 }
 
 export function NotifyCaptureCard() {
+  return notifyCaptureEnabled() ? <CaptureBody /> : null;
+}
+
+function CaptureBody() {
   const [granted, setGranted] = useState(Native.isAccessGranted());
   const [allowed, setAllowed] = useState<string[]>([]);
   const [help, setHelp] = useState(false);
@@ -50,14 +55,6 @@ export function NotifyCaptureCard() {
     });
     return () => sub.remove();
   }, [refresh, recent]);
-
-  if (Platform.OS !== 'android' || !Native.tphNotifyAvailable) {
-    return (
-      <Card>
-        <Txt muted>{T.androidOnly}</Txt>
-      </Card>
-    );
-  }
 
   const toggle = (pkg: string, on: boolean) => {
     const next = toggleAllowed(allowed, pkg, on);

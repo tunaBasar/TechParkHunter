@@ -7,7 +7,7 @@ import { api } from '@/api';
 import { apiUrl, authHeaders, requestBlob } from '@/api/client';
 import type { Settings as SettingsT } from '@/api/schemas';
 import { PushStatusRow } from '@/features/push';
-import { NotifyCaptureCard, NOTIFY_TEXT } from '@/features/notify';
+import { NotifyCaptureCard, NOTIFY_TEXT, notifyCaptureEnabled } from '@/features/notify';
 import { useAuth } from '@/lib/auth';
 import { clearCvCache, listCachedCvs, openCachedFile, type CvEntry } from '@/lib/cvCache';
 import { errMsg, fmtDateTime, fmtSize, isTime } from '@/lib/format';
@@ -271,8 +271,12 @@ export default function Settings() {
         <PushStatusRow />
       </Card>
 
-      <SectionTitle>{NOTIFY_TEXT.title}</SectionTitle>
-      <NotifyCaptureCard />
+      {notifyCaptureEnabled() ? (
+        <>
+          <SectionTitle>{NOTIFY_TEXT.title}</SectionTitle>
+          <NotifyCaptureCard />
+        </>
+      ) : null}
 
       <SectionTitle>Gmail</SectionTitle>
       <GmailCard />

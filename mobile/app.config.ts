@@ -19,12 +19,13 @@ const PLEX = './node_modules/@expo-google-fonts/ibm-plex-sans';
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   const gsf = googleServicesFile();
+  const notifyListener = process.env.TPH_NOTIFY_LISTENER === '1';
   return {
     ...config,
     name: 'TechPark Hunter',
     slug: 'techparkhunter',
     scheme: 'techparkhunter',
-    version: '1.4.1',
+    version: '1.4.2',
     orientation: 'portrait',
     icon: './assets/icon.png',
     userInterfaceStyle: 'automatic',
@@ -36,7 +37,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       package: 'dev.tunabasar.techparkhunter',
-      versionCode: 7,
+      versionCode: 8,
       adaptiveIcon: {
         backgroundColor: INK,
         foregroundImage: './assets/android-icon-foreground.png',
@@ -73,8 +74,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       'expo-screen-orientation',
       ['expo-share-intent', { disableIOS: true, androidIntentFilters: ['text/*'] }],
       './plugins/withReleaseSigning',
-      './modules/tph-notify/app.plugin.js',
+      ...(notifyListener ? ['./modules/tph-notify/app.plugin.js'] : []),
     ],
+    extra: { ...config.extra, notifyListener },
     experiments: { typedRoutes: true },
   };
 };
