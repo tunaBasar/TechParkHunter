@@ -32,16 +32,15 @@ export function useAiName(): string {
   return aiName(a.data, p.data as never);
 }
 
-/** Özet cümleleri: "Claude bugün 9 ilan okudu. 2 tanesi sana uygun, 2 tanesi için CV hazır." */
-export function summaryLines(a: Activity, name: string): { title: string; detail: string } {
+/** Bugün özeti, veriyle: "3 uygun ilan" / "Bugün 40 ilan puanlandı, 2 CV hazır". `detail` boşsa gösterilmez. */
+export function summaryLines(a: Activity, _name?: string): { title: string; detail: string } {
   const n = (v: number | null | undefined) => v ?? 0;
   if (!n(a.evaluated) && !n(a.packets_ready) && !n(a.packets_generating)) {
-    return { title: `${name} bugün henüz ilan okumadı.`, detail: "Ara'ya basınca ilanları okuyup puanlar." };
+    return { title: 'Bugün puanlanan ilan yok', detail: '' };
   }
-  const title = `${name} bugün ${n(a.evaluated)} ilan okudu.`;
-  const parts: string[] = [];
-  parts.push(n(a.recommended) ? `${n(a.recommended)} tanesi sana uygun` : 'Hiçbiri sana yeterince uygun değil');
-  if (n(a.packets_ready)) parts.push(`${n(a.packets_ready)} tanesi için CV ve ön yazı hazır`);
-  if (n(a.packets_generating)) parts.push(`${n(a.packets_generating)} tanesi hazırlanıyor`);
-  return { title, detail: `${parts.join(', ')}.` };
+  const title = n(a.recommended) ? `${n(a.recommended)} uygun ilan` : 'Uygun ilan yok';
+  const parts = [`Bugün ${n(a.evaluated)} ilan puanlandı`];
+  if (n(a.packets_ready)) parts.push(`${n(a.packets_ready)} CV hazır`);
+  if (n(a.packets_generating)) parts.push(`${n(a.packets_generating)} CV hazırlanıyor`);
+  return { title, detail: parts.join(', ') };
 }

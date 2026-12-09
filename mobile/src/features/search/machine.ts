@@ -9,6 +9,7 @@ export const POLL_MS = 2500;
 export const RETRY_MS = [2500, 5000, 10000];
 /** Ardışık hatalar bu süreyi geçerse sürüş durur. */
 export const GIVE_UP_MS = 90000;
+export const STOPPED_TEXT = 'Durduruldu';
 export const RETRY_TEXT = 'Bağlantı koptu, yeniden deneniyor';
 
 export type DriveDeps = {
@@ -33,7 +34,7 @@ export type DriveDeps = {
 };
 
 export const isActive = (r: SearchRun | null | undefined): r is SearchRun => !!r && (r.status === 'running' || r.status === 'waiting_phone');
-export const isFinished = (r: SearchRun | null | undefined) => !!r && (r.status === 'done' || r.status === 'error');
+export const isFinished = (r: SearchRun | null | undefined) => !!r && (r.status === 'done' || r.status === 'error' || r.status === 'cancelled');
 
 /**
  * Çalışmayı bitene ya da durdurulana kadar sürer. `start` false ise yalnız süren çalışmaya bağlanır
@@ -126,6 +127,7 @@ function savedLine(r: SearchRun, ai: string): string {
 export function progressText(r: SearchRun, ai = 'Claude'): string {
   const c = r.counts;
   if (r.status === 'error') return r.error || 'Arama durdu.';
+  if (r.status === 'cancelled') return STOPPED_TEXT;
   if (r.status === 'done') return c.recommended ? `Bitti: ${c.recommended} yeni öneri` : 'Bitti: yeni öneri yok';
   if (r.status === 'waiting_phone') return 'Telefondan LinkedIn ve Indeed toplanıyor';
   if (r.phase === 'saved') return 'Kayıtlı ilanlara bakılıyor';
@@ -141,6 +143,7 @@ export function lastRunText(r: SearchRun | null | undefined, ai = 'Claude'): str
   const when = Number.isNaN(d.getTime()) ? '' : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   const at = when ? `Son arama ${when}` : 'Son arama';
   if (r.status === 'error') return `${at}: ${r.error || 'durdu'}`;
+  if (r.status === 'cancelled') return `${at}: durduruldu`;
   const c = r.counts;
   const seen = c.saved_evaluated + c.internet_evaluated;
   return `${at}: ${ai} ${seen} ilana baktı, ${c.recommended} öneri`;
@@ -158,11 +161,12 @@ export function searchLine(
   if (o.lost) return { text: RETRY_TEXT, failed: false };
   if (o.run && (o.run.status === 'running' || o.run.status === 'waiting_phone')) return { text: progressText(o.run, ai), failed: false };
   if (o.run?.status === 'error') return { text: progressText(o.run, ai), failed: true };
+  if (o.run?.status === 'cancelled') return { text: STOPPED_TEXT, failed: false };
   const t = lastRunText(isFinished(o.run) ? o.run : o.last, ai);
   return t ? { text: t, failed: false } : null;
 }
 
 /** Bugün ekranı kayıtlı ilan satırı. */
 export function savedWaitingText(n: number | null | undefined, ai = 'Claude'): string | null {
-  return n && n > 0 ? `Kayıtlı ${n} ilan var. Ara'ya basınca ${ai} bakar.` : null;
+  return n && n > 0 ? `${n} kayıtlı ilan bekliyor` : null;
 }

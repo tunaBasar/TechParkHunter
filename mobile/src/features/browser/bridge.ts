@@ -18,6 +18,8 @@ export type FrameState = {
   finalStep: boolean;
   seen: boolean;
   openLinks: { text: string; href: string }[];
+  /** `fill` gönderildikten sonra fill_result geldi mi. */
+  resulted: boolean;
 };
 
 export type Frames = Record<string, FrameState>;
@@ -34,7 +36,7 @@ export type RouteAction =
   | { kind: 'error'; frameId: string; message: string };
 
 function blank(m: Meta): FrameState {
-  return { frameId: m.frameId, isMainFrame: m.isMainFrame, origin: m.sourceOrigin, url: '', ats: null, hasForm: false, fillSent: false, filled: [], missing: [], files: [], finalStep: false, seen: false, openLinks: [] };
+  return { frameId: m.frameId, isMainFrame: m.isMainFrame, origin: m.sourceOrigin, url: '', ats: null, hasForm: false, fillSent: false, filled: [], missing: [], files: [], finalStep: false, seen: false, openLinks: [], resulted: false };
 }
 
 /**
@@ -55,7 +57,7 @@ export function route(frames: Frames, meta: Meta, msg: EngineMsg, canFill: boole
       break;
     }
     case 'fill_result':
-      f = { ...prev, hasForm: true, fillSent: true, filled: msg.filled, missing: msg.missing, files: msg.files };
+      f = { ...prev, hasForm: true, fillSent: true, resulted: true, filled: msg.filled, missing: msg.missing, files: msg.files };
       break;
     case 'questions':
       if (msg.items.length) actions.push({ kind: 'ask_answers', frameId: meta.frameId, items: msg.items.slice(0, 30) });
@@ -90,7 +92,7 @@ export function pendingFills(frames: Frames): string[] {
 /** Yeni yük (ör. CV hazırlandı) geldiğinde formlu çerçevelere `fill` yeniden gönderilsin. */
 export function resetFills(frames: Frames): Frames {
   const out: Frames = {};
-  for (const [id, f] of Object.entries(frames)) out[id] = f.hasForm ? { ...f, fillSent: false } : f;
+  for (const [id, f] of Object.entries(frames)) out[id] = f.hasForm ? { ...f, fillSent: false, resulted: false } : f;
   return out;
 }
 
@@ -110,17 +112,20 @@ export type Totals = {
   finalStep: boolean;
   /** Motorun yüklendiği çerçeve sayısı; formu olmasa da. */
   seen: number;
+  /** `fill` gitmiş ya da bekleyen ama sonucu gelmemiş formlu çerçeve sayısı. */
+  filling: number;
   /** Form yoksa önerilen başvuru bağlantıları, tekilleştirilmiş. */
   openLinks: { text: string; href: string }[];
 };
 
 export function totals(frames: Frames): Totals {
-  const t: Totals = { frames: 0, filled: 0, missing: 0, missingItems: [], filesOk: 0, filesFailed: 0, finalStep: false, seen: 0, openLinks: [] };
+  const t: Totals = { filling: 0, frames: 0, filled: 0, missing: 0, missingItems: [], filesOk: 0, filesFailed: 0, finalStep: false, seen: 0, openLinks: [] };
   for (const f of Object.values(frames)) {
     if (f.seen) t.seen += 1;
     for (const l of f.openLinks ?? []) if (t.openLinks.length < 3 && !t.openLinks.some((x) => x.href === l.href)) t.openLinks.push(l);
     if (!f.hasForm) continue;
     t.frames += 1;
+    if (!f.resulted) t.filling += 1;
     t.filled += f.filled.length;
     t.missing += f.missing.length;
     for (const m of f.missing) t.missingItems.push({ ...m, frameId: f.frameId });
@@ -128,4 +133,52 @@ export function totals(frames: Frames): Totals {
     t.finalStep = t.finalStep || f.finalStep;
   }
   return t;
+}
+
+// --- klavye: yalnız uygulamanın `fill` isteğinden sonraki ilk fill_result kapatır ------------------
+
+/** Klavye kapatma bekleyen çerçeveler. Kullanıcı dokununca (user_active) hepsi düşer. */
+export type KbArm = ReadonlySet<string>;
+
+export type KbEvent = { t: 'fill_sent'; frameId: string } | { t: 'msg'; frameId: string; type: string };
+
+export function kbStep(armed: KbArm, e: KbEvent): { armed: KbArm; dismiss: boolean } {
+  if (e.t === 'fill_sent') return { armed: new Set(armed).add(e.frameId), dismiss: false };
+  if (e.type === 'user_active') return { armed: new Set(), dismiss: false };
+  if (e.type === 'fill_result' && armed.has(e.frameId)) {
+    const next = new Set(armed);
+    next.delete(e.frameId);
+    return { armed: next, dismiss: true };
+  }
+  return { armed, dismiss: false };
+}
+
+// --- durum çubuğu ----------------------------------------------------------------------------
+
+export type StatusIn = {
+  totals: Totals;
+  noForm: boolean;
+  /** Sunucudan cevabı beklenen soru sayısı. */
+  asking: number;
+  packetWait: 'idle' | 'waiting' | 'ready' | 'failed';
+  ai: string;
+  error: string | null;
+  loading: boolean;
+};
+
+export type Status = { text: string; busy: boolean; tone: 'neutral' | 'ok' | 'warn' | 'err' };
+
+const counts = (t: Totals) => `${t.filled} doldu · ${t.missing} eksik`;
+
+export function statusLine(s: StatusIn): Status {
+  const t = s.totals;
+  if (s.error) return { text: s.error.length > 60 ? `${s.error.slice(0, 57)}...` : s.error, busy: false, tone: 'err' };
+  if (t.frames === 0) {
+    if (s.noForm) return { text: s.packetWait === 'waiting' ? 'Form yok · CV hazırlanıyor' : 'Form yok', busy: s.packetWait === 'waiting', tone: 'neutral' };
+    return { text: s.packetWait === 'waiting' ? 'Form aranıyor · CV hazırlanıyor' : 'Form aranıyor', busy: true, tone: 'neutral' };
+  }
+  if (s.asking > 0) return { text: `${s.ai} ${s.asking} soruyu yanıtlıyor`, busy: true, tone: 'neutral' };
+  if (t.filling > 0) return { text: 'Dolduruluyor', busy: true, tone: 'neutral' };
+  if (s.packetWait === 'waiting') return { text: `CV hazırlanıyor · ${counts(t)}`, busy: true, tone: 'neutral' };
+  return { text: counts(t), busy: false, tone: t.missing ? 'warn' : 'ok' };
 }

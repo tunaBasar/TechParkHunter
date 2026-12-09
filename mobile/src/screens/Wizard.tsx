@@ -54,7 +54,7 @@ export default function Wizard() {
     } catch {
       // sonra Sağlayıcılar ekranından atanır
     }
-    toast('Sağlayıcı eklendi, önerilen model dağılımıyla tüm görevlere atandı.');
+    toast('Sağlayıcı eklendi');
     await qc.invalidateQueries({ queryKey: ['providers'] });
     await qc.invalidateQueries({ queryKey: ['routing'] });
   }
@@ -85,24 +85,22 @@ export default function Wizard() {
       <Steps step={step} />
       {step === 0 ? (
         <>
-          <Txt variant="h1">Yapay zeka sağlayıcısı ekle</Txt>
-          <Txt muted>Varsayılan sağlayıcı yok. Kendi anahtarınla ya da aboneliğinle bir tane ekle. Sonra Sağlayıcılar ekranından görev bazında değiştirebilirsin.</Txt>
-          {hasProvider ? <Notice kind="ok">{`Ekli: ${providers.data!.map((p) => p.label).join(', ')}. İstersen bir tane daha ekleyebilir ya da devam edebilirsin.`}</Notice> : null}
+          <Txt variant="h1">Yapay zeka</Txt>
+          {hasProvider ? <Notice kind="ok">{`Ekli: ${providers.data!.map((p) => p.label).join(', ')}`}</Notice> : null}
           <Card>
             <ProviderForm onAdded={onAdded} />
           </Card>
           <Button title="Devam" kind="primary" disabled={!hasProvider} onPress={() => setStep(1)} />
-          {!hasProvider ? <Txt variant="tiny" muted>Devam etmek için bir sağlayıcı ekle.</Txt> : null}
           <Button title="Şimdilik atla" kind="ghost" onPress={() => setStep(1)} />
         </>
       ) : null}
       {step === 1 ? (
         <>
-          <Txt variant="h1">Hayat Belgeni yükle</Txt>
-          <Txt muted>Yaptığın her şeyin anlatıldığı belge: .md, .txt ya da .pdf. CV ve ön yazı yalnızca bu belgedeki bilgilerle yazılır.</Txt>
+          <Txt variant="h1">Hayat Belgesi</Txt>
+          <Txt muted>.md, .txt ya da .pdf</Txt>
           <Button title="Dosya seç" icon="cloud-upload-outline" busy={uploading} onPress={upload} />
           <Card style={hasDoc ? { paddingVertical: 0 } : undefined}>
-            {!hasDoc ? <Txt variant="small" muted>Henüz dosya yok.</Txt> : null}
+            {!hasDoc ? <Txt variant="small" muted>Dosya yok</Txt> : null}
             {(docs.data ?? []).map((d) => (
               <ListRow key={String(d.id)} icon="document-outline" title={d.filename} subtitle={fmtSize(d.size)} />
             ))}
@@ -114,16 +112,14 @@ export default function Wizard() {
       {step === 2 ? (
         <>
           <Txt variant="h1">Arama Profili</Txt>
-          <Txt muted>Ne aradığını düz yazıyla anlat: şehir, maaş beklentisi, başlangıç tarihi, hariç tutulacak şirketler, yazım tarzı. Her yapay zeka işine eklenir.</Txt>
-          <Field label="Arama Profili metni" multiline style={{ minHeight: 200 }} value={profileText} onChangeText={setText} placeholder="Örn: Ankara ve uzaktan. Junior pozisyonlar. Savunma sanayi hariç." />
+                    <Field label="Şehir, maaş, başlangıç, hariç şirketler, yazım tarzı" multiline style={{ minHeight: 200 }} value={profileText} onChangeText={setText} placeholder="Ankara ya da uzaktan. Junior. Savunma sanayi hariç." />
           <Button title="Kaydet ve devam" kind="primary" busy={saveProfile.isPending} onPress={() => saveProfile.mutate(undefined)} />
           <Button title="Şimdilik atla" kind="ghost" onPress={() => setStep(3)} />
         </>
       ) : null}
       {step === 3 ? (
         <>
-          <Txt variant="h1">Kaynakları aç</Txt>
-          <Txt muted>İlanların toplanacağı siteler. Girişli kaynakların oturumu sunucudaki tarayıcıda açılır; girişi sonra Kaynaklar ekranından yaparsın.</Txt>
+          <Txt variant="h1">Kaynaklar</Txt>
           <Card style={{ paddingVertical: 0 }}>
             {sources.isError ? <Notice kind="err">{errMsg(sources.error)}</Notice> : null}
             {(sources.data?.sources ?? []).map((s) => (

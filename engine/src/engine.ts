@@ -10,6 +10,7 @@ import type { Transport } from "./transport";
 
 export const PROTOCOL_VERSION = 1;
 const MAX_STEPS = 12;
+const USER_QUIET_MS = 5000;
 const MAX_QUESTIONS = 30;
 
 export interface FileSpec { kind: "cv" | "cover_letter"; name: string; mime: string; base64: string }
@@ -27,7 +28,12 @@ interface Seen { label: string; type: string; sensitive: boolean; engine?: strin
 const TEXTY = new Set(["text", "email", "tel", "url", "number", "textarea", "select", "radio", "date"]);
 const SUCCESS_URL = /thank|confirm|success|submitted|complete|tesekkur|basari/i;
 
-export interface EngineOptions { helloThrottleMs?: number; debounceMs?: number }
+export interface EngineOptions {
+  helloThrottleMs?: number;
+  debounceMs?: number;
+  /** Kullanıcı olayı mı? Varsayılan e.isTrusted (testler sahte dokunuş için değiştirir). */
+  trusted?: (e: Event) => boolean;
+}
 
 export class Engine {
   readonly doc: Document;
@@ -69,6 +75,14 @@ export class Engine {
   private observedRoots = new WeakSet<Node>();
   private comboBusy = false;
   private lastUserInput = 0;
+  /** Kullanıcının son gerçek dokunuşu (pointerdown/touchstart/keydown, isTrusted). */
+  private lastUserTouch = 0;
+  private lastUserActiveSent = 0;
+  /** Motorun kendi taşıdığı odak: yalnız bu öğe releaseFocus ile bırakılır. */
+  private engineFocused: Element | null = null;
+  private comboRetry: any = undefined;
+  /** Kullanıcının dokunduğu/odakladığı alanlar: hiçbir geçiş bunlara yazmaz. */
+  private userKeys = new Set<string>();
   private comboOptions = new Map<string, string[]>();
   private comboTried = new Map<string, string>();
   private pressTried = new Map<string, string>();
@@ -80,7 +94,7 @@ export class Engine {
     this.win = win;
     this.doc = win.document;
     this.t = transport;
-    this.opts = { helloThrottleMs: opts.helloThrottleMs ?? 1000, debounceMs: opts.debounceMs ?? 250 };
+    this.opts = { helloThrottleMs: opts.helloThrottleMs ?? 1000, debounceMs: opts.debounceMs ?? 250, trusted: opts.trusted ?? ((e: Event) => e.isTrusted) };
     const self = this;
     this.gate = {
       enabled: false, readyHash: null, dirty: false, used: false,
@@ -109,6 +123,9 @@ export class Engine {
     const track = (e: Event) => this.onInput(e);
     this.doc.addEventListener("input", track, true);
     this.doc.addEventListener("change", track, true);
+    const touch = (e: Event) => this.onUserTouch(e);
+    for (const ev of ["pointerdown", "touchstart", "keydown"]) this.doc.addEventListener(ev, touch, true);
+    this.doc.addEventListener("focusin", (e) => this.onFocusIn(e), true);
     this.win.addEventListener("popstate", () => this.checkUrl());
     this.win.addEventListener("hashchange", () => this.checkUrl());
   }
@@ -200,7 +217,7 @@ export class Engine {
       if (u.protocol !== "http:" && u.protocol !== "https:") continue;
       const target = new URL(u.href); target.hash = "";
       if (target.href === here.href || seen.has(u.href)) continue;
-      if (/\/(log-?in|sign-?in|sign-?up|register|session|users?\/(new|sign))\b/i.test(u.pathname)) continue; // kilit/giriş bağlantısı başvuru sayfası değil
+      if (/\/(log[-_]?in|sign[-_]?in|sign[-_]?up|register|session|users?\/(new|sign))\b/i.test(u.pathname)) continue; // kilit/giriş bağlantısı başvuru sayfası değil
       const text = (a.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120);
       const aria = (a.getAttribute("aria-label") || "").trim();
       const cands = [text, aria].filter(Boolean);
@@ -316,6 +333,26 @@ export class Engine {
   }
 
   private apply(f: Field, value: string): boolean {
+    // Kullanıcının odağındaki alan yazma sonrası ona geri verilir (motor odağı çalmaz).
+    const prev = this.deepActive();
+    const userHeld = prev && prev !== this.doc.body && prev !== this.engineFocused ? prev as HTMLElement : null;
+    this.writing++;
+    try {
+      return this.applyInner(f, value);
+    } finally {
+      this.writing--;
+      // Gölge kök içinde odak geçişleri belgeye focusin olarak ulaşmaz: motorun odağını burada kaydet.
+      const now = this.deepActive();
+      if (now && now !== prev && now !== this.doc.body) this.engineFocused = now;
+      if (userHeld && userHeld.isConnected && this.deepActive() !== userHeld) {
+        this.writing++;
+        try { userHeld.focus({ preventScroll: true } as FocusOptions); } catch { /* yok */ } finally { this.writing--; }
+        this.engineFocused = null;
+      }
+    }
+  }
+
+  private applyInner(f: Field, value: string): boolean {
     this.writing++;
     try {
       if (f.type === "select") {
@@ -447,6 +484,7 @@ export class Engine {
           this.missing.delete(f.key); unmark(f.markEl);
           continue;
         }
+        if (this.userKeys.has(f.key)) { this.addMissing(f); continue; }
         const r = this.resolve(f, s);
         const sig = r ? r.value : "";
         if (this.comboTried.get(f.key) === sig) { this.addMissing(f); continue; }
@@ -489,7 +527,7 @@ export class Engine {
         unmark(f.markEl);
         continue;
       }
-      const r = this.resolve(f, s);
+      const r = this.userKeys.has(f.key) ? null : this.resolve(f, s);
       if (r && this.apply(f, r.value)) {
         seen.engine = fieldValue(f);
         seen.last = seen.engine;
@@ -508,6 +546,13 @@ export class Engine {
       for (const f of items) this.asked.add(f.key);
       this.waitingAnswers = true;
       this.send("questions", { items: items.map(describe) });
+    }
+    if (comboJobs.length && this.userHolding()) {
+      // Kullanıcı bir alanda: açılır listeler odağı alacağı için sonra denenir.
+      for (const { f } of comboJobs) this.addMissing(f);
+      comboJobs.length = 0;
+      clearTimeout(this.comboRetry);
+      this.comboRetry = setTimeout(() => { if (!this.writing) this.refresh(false); }, USER_QUIET_MS);
     }
     if (comboJobs.length) {
       if (!(forceResult || after !== before)) this.sendResult();
@@ -593,6 +638,7 @@ export class Engine {
         }
         if (!picked) { this.writing++; try { closeCombo(el); } finally { this.writing--; } }
         await new Promise((res) => setTimeout(res, 150)); // menü kapanışı ve odak geri dönüşü otursun (odak sonda releaseFocus ile bırakılır)
+        { const now = this.deepActive(); if (now && now !== this.doc.body && Date.now() - this.lastUserTouch >= USER_QUIET_MS) this.engineFocused = now; }
         const v = fieldValue(f);
         if (picked && v) {
           this.seen.get(f.key)!.engine = v;
@@ -615,17 +661,56 @@ export class Engine {
     if (s.present) this.fillPass(s, true); else { this.sendResult(); this.stepLogic(s); }
   }
 
-  /** Doldurma bitince odak motorun yazdığı alanda kalmasın (telefonda klavye açılmasın). Kullanıcı yazıyorsa dokunma. */
+  /** Doldurma bitince odak motorun taşıdığı alanda kalmasın (telefonda klavye açılmasın).
+   *  Yalnız motorun odakladığı öğe bırakılır; kullanıcı son 5 sn'de dokunduysa hiçbir şey yapılmaz. */
   releaseFocus() {
     if (this.comboBusy) return; // açılır liste işi sürerken odağı bırakmak menüyü kapatır
-    if (Date.now() - this.lastUserInput < 1000) return;
+    if (Date.now() - this.lastUserInput < USER_QUIET_MS || Date.now() - this.lastUserTouch < USER_QUIET_MS) return;
+    const a = this.deepActive();
+    if (!a || a === this.doc.body || !this.engineFocused || a !== this.engineFocused) return;
+    this.engineFocused = null;
+    try { (a as HTMLElement).blur(); } catch { /* yok */ }
+  }
+
+  /** Kullanıcı son 5 sn'de dokundu ve odak motorun olmayan bir öğede. */
+  private userHolding(): boolean {
+    if (Date.now() - this.lastUserTouch >= USER_QUIET_MS) return false;
+    const a = this.deepActive();
+    return !!a && a !== this.doc.body && a !== this.engineFocused;
+  }
+
+  private deepActive(): Element | null {
     let a: Element | null = this.doc.activeElement;
     while (a && (a as any).shadowRoot && (a as any).shadowRoot.activeElement) a = (a as any).shadowRoot.activeElement;
-    if (!a || a === this.doc.body) return;
-    const key = a.getAttribute("data-tph-key") || a.closest("[data-tph-key]")?.getAttribute("data-tph-key");
-    const touched = key && (this.filled.has(key) || this.missing.has(key) || this.seen.get(key)?.engine !== undefined);
-    const comboInput = a.getAttribute("role") === "combobox";
-    if (touched || comboInput) { try { (a as HTMLElement).blur(); } catch { /* yok */ } }
+    return a;
+  }
+
+  private keyOf(el: Element | null): string | null {
+    if (!el || !el.getAttribute) return null;
+    return el.getAttribute("data-tph-key") || el.closest?.("[data-tph-key]")?.getAttribute("data-tph-key") || null;
+  }
+
+  private onUserTouch(e: Event) {
+    if (!this.opts.trusted(e)) return;
+    this.lastUserTouch = Date.now();
+    const t = ((e as any).composedPath?.()[0] || e.target) as Element | null;
+    const k = this.keyOf(t);
+    if (k) this.userKeys.add(k);
+    if (Date.now() - this.lastUserActiveSent > 2000) {
+      this.lastUserActiveSent = Date.now();
+      this.send("user_active", {});
+    }
+  }
+
+  private onFocusIn(e: Event) {
+    const t = ((e as any).composedPath?.()[0] || e.target) as Element | null;
+    if (this.writing || this.comboBusy) {
+      this.engineFocused = this.deepActive() || t; // gölge DOM: olay hedefi kök olabilir
+      return;
+    }
+    // Motor dışı odak (kullanıcı ya da sayfa): motorun değil, bırakılmaz.
+    this.engineFocused = null;
+    if (this.opts.trusted(e) && Date.now() - this.lastUserTouch < USER_QUIET_MS) { const k = this.keyOf(t); if (k) this.userKeys.add(k); }
   }
 
   private sendResult() {

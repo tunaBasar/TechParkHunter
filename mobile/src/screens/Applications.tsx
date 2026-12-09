@@ -66,7 +66,7 @@ function StageSheet({ a, onClose }: { a: Application | null; onClose: () => void
   const [unsupported, setUnsupported] = useState(false);
   const current = a ? stageOf(a) : 'applied';
   const save = useAction((stage: Stage) => api.setApplicationStage(a!.id, stage, note.trim() || undefined), {
-    ok: 'Aşama güncellendi.',
+    ok: 'Aşama güncellendi',
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['applications'] });
       onClose();
@@ -94,7 +94,7 @@ function StageSheet({ a, onClose }: { a: Application | null; onClose: () => void
   return (
     <Sheet visible title={a.company || 'Başvuru'} onClose={onClose}>
       <Txt muted>{meta(a.title || a.position, a.location, a.channel, a.applied_at && fmtDate(a.applied_at))}</Txt>
-      {a.stage_changed_at ? <Txt variant="small" color="faint">{`Aşama son değişiklik: ${fmtDateTime(a.stage_changed_at)}`}</Txt> : null}
+      {a.stage_changed_at ? <Txt variant="small" color="faint">{`Son değişiklik ${fmtDateTime(a.stage_changed_at)}`}</Txt> : null}
       <Txt variant="small" weight="600" muted>
         Aşama
       </Txt>
@@ -121,8 +121,8 @@ function StageSheet({ a, onClose }: { a: Application | null; onClose: () => void
           );
         })}
       </View>
-      <Field label="Not" placeholder="Mülakat salı 14:00" value={note} onChangeText={setNote} hint="Aşamayla birlikte kaydedilir." />
-      {unsupported ? <Txt variant="small" color="danger">Sunucu aşama değiştirmeyi henüz desteklemiyor. Sunucu güncellenince tekrar dene.</Txt> : null}
+      <Field label="Not" placeholder="Mülakat salı 14:00" value={note} onChangeText={setNote} />
+      {unsupported ? <Txt variant="small" color="danger">Sunucu aşama değiştirmeyi desteklemiyor.</Txt> : null}
       {a.notes ? <Txt variant="small" muted>{a.notes}</Txt> : null}
       {a.packet_id ? <Button small title="Gönderilen CV'yi aç" icon="document-text-outline" busy={cvBusy} onPress={cv} style={{ alignSelf: 'flex-start' }} /> : null}
     </Sheet>
@@ -160,9 +160,7 @@ export default function Applications() {
           q.data?.length ? (
             <View style={{ gap: 2, paddingHorizontal: space.xs, marginBottom: space.sm }}>
               <Txt variant="h1">{`${q.data.length} başvuru`}</Txt>
-              <Txt variant="small" muted>
-                {active ? `${active} tanesi ilerliyor. Aşamayı değiştirmek için başvuruya dokun.` : 'Aşamayı değiştirmek için başvuruya dokun.'}
-              </Txt>
+              {active ? <Txt variant="small" muted>{`${active} ilerliyor`}</Txt> : null}
             </View>
           ) : undefined
         }
@@ -172,9 +170,7 @@ export default function Applications() {
           ) : q.isError ? (
             <ErrorBox error={q.error} onRetry={() => q.refetch()} />
           ) : (
-            <Empty icon="briefcase-outline" title="Henüz başvuru yok">
-              Başvurduğun ya da içe aktardığın başvurular burada aşamalarına göre durur.
-            </Empty>
+            <Empty icon="briefcase-outline" title="Başvuru yok" />
           )
         }
       />

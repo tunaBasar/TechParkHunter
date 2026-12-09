@@ -64,8 +64,9 @@ describe('yapay zeka özeti', () => {
     expect(aiName(null, [])).toBe('Yapay zeka');
   });
   it('cümleler', () => {
-    expect(summaryLines(base as never, 'Claude')).toEqual({ title: 'Claude bugün 9 ilan okudu.', detail: '2 tanesi sana uygun, 2 tanesi için CV ve ön yazı hazır.' });
-    expect(summaryLines({ ...base, evaluated: 0, packets_ready: 0 } as never, 'Claude').title).toBe('Claude bugün henüz ilan okumadı.');
+    expect(summaryLines(base as never, 'Claude')).toEqual({ title: '2 uygun ilan', detail: 'Bugün 9 ilan puanlandı, 2 CV hazır' });
+    expect(summaryLines({ ...base, recommended: 0 } as never).title).toBe('Uygun ilan yok');
+    expect(summaryLines({ ...base, evaluated: 0, packets_ready: 0 } as never, 'Claude').title).toBe('Bugün puanlanan ilan yok');
   });
 });
 

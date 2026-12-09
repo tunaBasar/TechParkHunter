@@ -32,7 +32,7 @@ function Item({ a }: { a: SavedAnswer }) {
           </Row>
         </>
       )}
-      <ConfirmSheet visible={ask} danger title="Cevap silinsin mi?" text="Sonraki formlarda bu soru için cevap otomatik girilmez." confirmLabel="Sil" busy={del.isPending} onClose={() => setAsk(false)} onConfirm={() => del.mutate(undefined)} />
+      <ConfirmSheet visible={ask} danger title="Cevap silinsin mi?" text={a.question} confirmLabel="Sil" busy={del.isPending} onClose={() => setAsk(false)} onConfirm={() => del.mutate(undefined)} />
     </Card>
   );
 }
@@ -48,11 +48,11 @@ export default function SavedAnswers() {
       {q.isLoading ? (
         <Loading rows={3} />
       ) : missing ? (
-        <Empty icon="cloud-offline-outline" title="Sunucu bu özelliği henüz desteklemiyor">Sunucu güncellenince burada görünür.</Empty>
+        <Empty icon="cloud-offline-outline" title="Sunucu bu özelliği desteklemiyor" />
       ) : q.isError ? (
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
       ) : !q.data?.length ? (
-        <Empty icon="chatbox-ellipses-outline" title="Kayıtlı cevap yok">Formda bir soruyu kendin doldurup gönderdiğinde burada görünür.</Empty>
+        <Empty icon="chatbox-ellipses-outline" title="Kayıtlı cevap yok" />
       ) : (
         q.data.map((a) => <Item key={a.id} a={a} />)
       )}

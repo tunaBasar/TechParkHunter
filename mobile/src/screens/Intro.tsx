@@ -7,11 +7,7 @@ import { Button, Txt } from '@/ui';
 
 const KEY = 'tph_intro_seen';
 
-export const INTRO_LINES = [
-  ['İlanları senin için bulur.', 'Teknoparklar, LinkedIn ve iş sitelerinden her gün toplar.'],
-  ['Yapay zeka CV’ni hazırlar.', 'Her uygun ilan için puan verir, CV ve ön yazıyı Hayat Belgenden yazar.'],
-  ['Gönder’e sen basarsın.', 'Formu doldurur ama senin onayın olmadan hiçbir şey gitmez.'],
-] as const;
+export const INTRO_LINES = ['İlanları bulur.', 'CV ve ön yazıyı hazırlar.', 'Gönder’e sen basarsın.'] as const;
 
 /** İlk açılışta bir kez görünen tek ekranlık açıklama. */
 export default function Intro() {
@@ -30,11 +26,10 @@ export default function Intro() {
       <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: insets.top + space.xxl * 2, paddingBottom: insets.bottom + space.xl, paddingHorizontal: space.xl, justifyContent: 'space-between' }}>
         <View style={{ gap: space.xxl, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
           <Txt variant="h1">TechPark Hunter</Txt>
-          {INTRO_LINES.map(([t, d]) => (
-            <View key={t} style={{ gap: space.xs }}>
-              <Txt variant="h2">{t}</Txt>
-              <Txt muted>{d}</Txt>
-            </View>
+          {INTRO_LINES.map((t) => (
+            <Txt key={t} variant="h2">
+              {t}
+            </Txt>
           ))}
         </View>
         <Button kind="primary" title="Başla" onPress={close} style={{ maxWidth: 480, width: '100%', alignSelf: 'center' }} />

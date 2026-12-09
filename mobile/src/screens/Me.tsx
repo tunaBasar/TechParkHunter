@@ -9,23 +9,23 @@ import { space } from '@/theme';
 import { ListRow, Pill, Screen, Section, Txt, type IconName } from '@/ui';
 
 const ITEMS: [Href, string, IconName, string][] = [
-  ['/basvuran', 'Başvuran bilgileri', 'id-card-outline', 'Formlara ve CV başlığına girer'],
-  ['/kayitli-cevaplar' as Href, 'Kayıtlı cevaplar', 'chatbox-ellipses-outline', 'Formlarda yazdığın cevaplar'],
-  ['/hayat-belgesi', 'Hayat Belgesi', 'document-text-outline', 'Belgeler ve zenginleştirme önerileri'],
-  ['/profil', 'Arama Profili', 'compass-outline', 'Ne aradığın, her puanlamada kullanılır'],
+  ['/basvuran', 'Başvuran bilgileri', 'id-card-outline', ''],
+  ['/kayitli-cevaplar' as Href, 'Kayıtlı cevaplar', 'chatbox-ellipses-outline', ''],
+  ['/hayat-belgesi', 'Hayat Belgesi', 'document-text-outline', ''],
+  ['/profil', 'Arama Profili', 'compass-outline', ''],
 ];
 export const ACCOUNT: [Href, string, IconName, string][] = [
-  ['/hesap' as Href, 'Hesap', 'person-circle-outline', 'Şifre, verini indir, çıkış'],
+  ['/hesap' as Href, 'Hesap', 'person-circle-outline', ''],
 ];
-export const FRIENDS: [Href, string, IconName, string] = ['/arkadaslar' as Href, 'Arkadaşlar', 'people-outline', 'Davetler ve kullanıcılar'];
+export const FRIENDS: [Href, string, IconName, string] = ['/arkadaslar' as Href, 'Arkadaşlar', 'people-outline', ''];
 const SYSTEM: [Href, string, IconName, string][] = [
-  ['/saglayicilar', 'Sağlayıcılar', 'hardware-chip-outline', 'Yapay zeka anahtarları ve görev ataması'],
-  ['/platformlar' as Href, 'Platformlar', 'link-outline', 'Site girişleri ve oturum durumu'],
-  ['/kaynaklar', 'Kaynaklar', 'radio-outline', 'İlan siteleri ve iş alarmları'],
-  ['/firmalar', 'Teknokent firmaları', 'business-outline', 'Firma arama ve detay'],
-  ['/claude', 'Claude bağlayıcısı', 'extension-puzzle-outline', 'Claude içinden ilanlara eriş'],
-  ['/ayarlar', 'Ayarlar', 'settings-outline', 'Eşikler, saatler, limitler, yedek, çıkış'],
-  ['/kurulum', 'Kurulum sihirbazı', 'rocket-outline', 'İlk kurulum adımlarını yeniden aç'],
+  ['/saglayicilar', 'Sağlayıcılar', 'hardware-chip-outline', ''],
+  ['/platformlar' as Href, 'Platformlar', 'link-outline', ''],
+  ['/kaynaklar', 'Kaynaklar', 'radio-outline', ''],
+  ['/firmalar', 'Teknokent firmaları', 'business-outline', ''],
+  ['/claude', 'Claude bağlayıcısı', 'extension-puzzle-outline', ''],
+  ['/ayarlar', 'Ayarlar', 'settings-outline', ''],
+  ['/kurulum', 'Kurulum sihirbazı', 'rocket-outline', ''],
 ];
 
 export default function Me() {
@@ -41,7 +41,7 @@ export default function Me() {
         key={String(href)}
         icon={icon}
         title={title}
-        subtitle={sub}
+        subtitle={sub || undefined}
         chevron
         onPress={() => router.push(href)}
         right={

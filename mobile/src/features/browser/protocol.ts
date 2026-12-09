@@ -68,7 +68,11 @@ export const ErrorMsg = z.object({ ...Base, type: z.literal('error'), message: z
 /** Motorun easy_apply_ready'den sonra sayfada değişiklik gördüğünü bildirmesi (isteğe bağlı, kartı geçersiz kılar). */
 export const EasyApplyInvalidatedMsg = z.object({ ...Base, type: z.literal('easy_apply_invalidated') }).loose();
 
+/** Kullanıcının gerçek dokunuşu/tuşu (motor en çok 2 sn'de bir yollar). */
+export const UserActiveMsg = z.object({ ...Base, type: z.literal('user_active') }).loose();
+
 export const EngineMsg = z.discriminatedUnion('type', [
+  UserActiveMsg,
   HelloMsg,
   FillResultMsg,
   QuestionsMsg,

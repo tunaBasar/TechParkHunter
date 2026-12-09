@@ -146,6 +146,41 @@ describe('runPhoneCollect LinkedIn', () => {
     expect(s.linkedinStop).toBeUndefined();
   });
 
+  it('known_ids: bilinen ilana ayrıntı isteği yok, sınır yenilere harcanır, liste yine gönderilir', async () => {
+    const page = (url: string) => {
+      if (url.includes('/jobPosting/')) return { url, title: '', html: DETAIL };
+      const base = url.includes('java') ? 2000000 : 1000000;
+      return { url, title: '', html: many(10, base + Number(/start=(\d+)/.exec(url)![1])) };
+    };
+    const known = Array.from({ length: 20 }, (_, i) => String(1000000 + i));
+    const { d, ingest, load } = deps(page, {
+      sources: async () => PhoneSources.parse([{ site: 'linkedin', urls: [Q1, Q2], max_per_url: 20, detail_url_template: DEFAULT_DETAIL_TEMPLATE, known_ids: known }]),
+    });
+    await runPhoneCollect(d);
+    const details = load.mock.calls.map((c) => c[0]).filter((u) => u.includes('/jobPosting/'));
+    expect(details).toHaveLength(20);
+    expect(details.some((u) => known.some((k) => u.endsWith(`/${k}`)))).toBe(false);
+    const jobs = ingest.mock.calls[0][1] as { external_id: string; description?: string }[];
+    expect(jobs).toHaveLength(40);
+    expect(jobs.filter((j) => known.includes(j.external_id)).every((j) => !j.description)).toBe(true);
+    expect(jobs.filter((j) => !known.includes(j.external_id) && j.description)).toHaveLength(20);
+  });
+
+  it('known_ids yok ya da null: eski davranış, ilk 30 ilana ayrıntı', async () => {
+    const page = (url: string) => {
+      if (url.includes('/jobPosting/')) return { url, title: '', html: DETAIL };
+      const base = url.includes('java') ? 2000000 : 1000000;
+      return { url, title: '', html: many(10, base + Number(/start=(\d+)/.exec(url)![1])) };
+    };
+    const { d, load } = deps(page, {
+      sources: async () => PhoneSources.parse([{ site: 'linkedin', urls: [Q1, Q2], max_per_url: 20, detail_url_template: DEFAULT_DETAIL_TEMPLATE, known_ids: null }]),
+    });
+    await runPhoneCollect(d);
+    const details = load.mock.calls.map((c) => c[0]).filter((u) => u.includes('/jobPosting/'));
+    expect(details).toHaveLength(30);
+    expect(details[0]).toContain('/1000000');
+  });
+
   it('az sonuçta ikinci sayfa istenmez', async () => {
     const { d, load } = deps((url) => (url.includes('/jobPosting/') ? { url, title: '', html: DETAIL } : { url, title: '', html: LIST }));
     await runPhoneCollect(d);

@@ -9,7 +9,6 @@ import { useAction, useRefresh } from '@/lib/hooks';
 import { space, scoreBand, useTheme } from '@/theme';
 import { Button, ConfirmSheet, ErrorBox, Loading, Notice, Row, Score, Screen, Section, Stack, Txt } from '@/ui';
 import PacketPanel, { PacketLine, useCreatePacket, usePacket } from './PacketPanel';
-import { useAiName } from '@/lib/ai';
 
 const VERDICT = { apply: 'Uygun', maybe: 'Belki uygun', skip: 'Zayıf eşleşme' } as const;
 
@@ -50,18 +49,19 @@ export function FitLines({ items, tone }: { items: FitItem[]; tone: 'apply' | 'd
   );
 }
 
-/** Puan dökümü: büyük puan, 50 referansı, artılar, eksiler, puana girmeyen tercihler. */
-export function FitBreakdown({ score, base, items, notes, verdict }: { score: number | null; base: number; items: FitItem[]; notes: string[]; verdict?: string }) {
+/** Puan dökümü: büyük puan ve karar, artılar, eksiler, notlar. */
+export function FitBreakdown({ score, items, notes, verdict }: { score: number | null; base?: number; items: FitItem[]; notes: string[]; verdict?: string }) {
   const plus = items.filter((x) => x.points > 0).sort((a, b) => b.points - a.points);
   const minus = items.filter((x) => x.points < 0).sort((a, b) => a.points - b.points);
   return (
     <Stack gap={space.lg}>
       <Row gap={space.md} style={{ alignItems: 'center' }}>
         <Score score={score} size="lg" bare={!!verdict} />
-        <View style={{ flex: 1, gap: 2 }}>
-          {verdict ? <Txt variant="title" color={score != null ? scoreBand(score) : 'text'}>{verdict}</Txt> : null}
-          <Txt variant="small" color="faint">{`${base}'den başlar`}</Txt>
-        </View>
+        {verdict ? (
+          <Txt variant="title" style={{ flex: 1 }} color={score != null ? scoreBand(score) : 'text'}>
+            {verdict}
+          </Txt>
+        ) : null}
       </Row>
       {plus.length ? (
         <Stack gap={space.sm}>
@@ -77,8 +77,7 @@ export function FitBreakdown({ score, base, items, notes, verdict }: { score: nu
       ) : null}
       {notes.length ? (
         <Stack gap={space.sm}>
-          <Txt variant="small" weight="600" muted>Tercihlerin</Txt>
-          <Txt variant="tiny" color="faint">Puana girmez.</Txt>
+          <Txt variant="small" weight="600" muted>Notlar</Txt>
           <Lines items={notes} mark="·" color="muted" />
         </Stack>
       ) : null}
@@ -95,7 +94,6 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
   const [askHr, setAskHr] = useState(false);
   const [more, setMore] = useState(false);
   const q = useQuery({ queryKey: ['job', id], queryFn: () => api.jobs.get(id) });
-  const ai = useAiName();
   const packet = usePacket(id);
   const createPacket = useCreatePacket(id);
   const refresh = useRefresh(q.refetch);
@@ -111,16 +109,16 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
       return true;
     }
   };
-  const evaluate = useAction(() => api.jobs.evaluate(id, true), { ok: 'Puanlandı.', invalidate: [['job', id], ['jobs']], onError: noProvider });
+  const evaluate = useAction(() => api.jobs.evaluate(id, true), { ok: 'Puanlandı', invalidate: [['job', id], ['jobs']], onError: noProvider });
   const skip = useAction(() => api.jobs.patch(id, { status: 'skipped' }), {
-    ok: 'İlan geçildi.',
+    ok: 'Geçildi',
     invalidate: [['jobs']],
     onSuccess: () => (embedded ? onSkipped?.() : router.back()),
   });
   const hr = useAction(() => api.jobs.outreach(id, { force: true, ensure_packet: true }), {
     ok: (r) => {
       const n = r.created?.length ?? 0;
-      return n ? `${n} taslak Onay kuyruğuna eklendi.` : r.skipped[0] ? `Taslak oluşmadı: ${r.skipped[0]}` : 'İK kişisi bulunamadı.';
+      return n ? `${n} taslak hazır` : r.skipped[0] ? `Taslak yok: ${r.skipped[0]}` : 'İK kişisi bulunamadı';
     },
     invalidate: [['queue']],
     onSuccess: () => setAskHr(false),
@@ -185,7 +183,7 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
         </Txt>
       </Stack>
 
-      <Section title={`${ai} ne diyor`}>
+      <Section title="Uyum">
         {e.prefilter ? (
           <Txt muted>{e.reason ? `Elendi: ${e.reason}` : 'Elendi'}</Txt>
         ) : e.decision && e.breakdown.length ? (
@@ -203,39 +201,38 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
             </Row>
             {e.reasons.length ? <Lines items={e.reasons} mark="+" color="apply" /> : null}
             {e.risks.length ? <Lines items={e.risks} mark="!" color="maybe" /> : null}
-            {e.version == null ? <Txt variant="small" color="faint">Bu puan eski yöntemle verildi.</Txt> : null}
           </>
         ) : (
           <Row gap={space.md}>
             <Score score={null} size="lg" />
             <View style={{ flex: 1, gap: space.sm }}>
-              <Txt>{`${ai} bu ilanı henüz okumadı.`}</Txt>
-              <Button small title="Şimdi okut" icon="refresh" busy={evaluate.isPending} onPress={() => evaluate.mutate(undefined)} style={{ alignSelf: 'flex-start' }} />
+              <Txt muted>Puanlanmadı</Txt>
+              <Button small title="Puanla" icon="refresh" busy={evaluate.isPending} onPress={() => evaluate.mutate(undefined)} style={{ alignSelf: 'flex-start' }} />
             </View>
           </Row>
         )}
-        {ats.matched.length || ats.missing.length ? (
+        {!e.breakdown.length && (ats.matched.length || ats.missing.length) ? (
           <Stack gap={4} style={{ marginTop: space.xs }}>
             {ats.matched.length ? (
               <Txt variant="small">
-                <Txt variant="small" muted>Sende de olanlar: </Txt>
+                <Txt variant="small" muted>Eşleşen: </Txt>
                 {ats.matched.join(', ')}
               </Txt>
             ) : null}
             {ats.missing.length ? (
               <Txt variant="small">
-                <Txt variant="small" muted>Sende görünmeyenler: </Txt>
+                <Txt variant="small" muted>Eksik: </Txt>
                 {ats.missing.join(', ')}
               </Txt>
             ) : null}
           </Stack>
         ) : null}
         {ats.signals.length || ats.flags.length ? (
-          <Notice kind="warn" icon="shield-outline">{`İlanda dikkat çeken şartlar: ${[...ats.signals, ...ats.flags].join(', ')}`}</Notice>
+          <Notice kind="warn" icon="shield-outline">{`Şartlar: ${[...ats.signals, ...ats.flags].join(', ')}`}</Notice>
         ) : null}
         {noProv ? (
-          <Notice kind="warn" action={<Button small title="Sağlayıcılar" onPress={() => router.push('/saglayicilar')} />}>
-            Bu iş için yapay zeka sağlayıcısı atanmamış.
+          <Notice kind="warn" action={<Button small title="Bağla" onPress={() => router.push('/saglayicilar')} />}>
+            Yapay zeka bağlı değil
           </Notice>
         ) : null}
         {e.decision ? (
@@ -257,11 +254,11 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
         </Row>
       </Section>
 
-      <ConfirmSheet visible={askSkip} title="İlan geçilsin mi?" text="Akıştan kalkar. Tümü filtresinde görünmeye devam eder." confirmLabel="Geç" danger busy={skip.isPending} onClose={() => setAskSkip(false)} onConfirm={() => skip.mutate(undefined)} />
+      <ConfirmSheet visible={askSkip} title="İlan geçilsin mi?" text="Tümü filtresinde kalır." confirmLabel="Geç" danger busy={skip.isPending} onClose={() => setAskSkip(false)} onConfirm={() => skip.mutate(undefined)} />
       <ConfirmSheet
         visible={askHr}
         title="İK'ya yazılsın mı?"
-        text="Şirketin İK kişileri aranır, e-posta ve LinkedIn daveti taslakları Onay kuyruğuna düşer. Sen onaylamadan hiçbir şey gönderilmez."
+        text="Taslaklar Onay bekleyenlere düşer."
         confirmLabel="Taslak hazırla"
         busy={hr.isPending}
         onClose={() => setAskHr(false)}

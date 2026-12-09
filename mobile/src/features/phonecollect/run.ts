@@ -166,7 +166,9 @@ async function collectLinkedin(src: PhoneSource, d: CollectDeps, sum: CollectSum
   const limit = Math.min(MAX_DETAILS, src.max_details ?? MAX_DETAILS);
   if (!sum.linkedinStop) {
     let detailStreak = 0;
-    for (const job of jobs.slice(0, limit)) {
+    // Bilinen ilanlar listede kalır (sunucu günceller), ayrıntı hakkı yalnız yenilere harcanır.
+    const known = new Set(src.known_ids ?? []);
+    for (const job of jobs.filter((j) => !known.has(j.external_id)).slice(0, limit)) {
       if (d.cancelled?.()) break;
       await wait();
       const url = detailUrl(src.detail_url_template, job.external_id);

@@ -71,9 +71,6 @@ export default function PlatformsScreen() {
 
   return (
     <Screen refresh={refresh} keyboard={false}>
-      <Txt variant="small" muted>
-        Sitelere telefondan giriş yap. Sunucunun açabildiği sitelerde oturum sunucuya da aktarılır.
-      </Txt>
       {sites.isLoading ? (
         <Loading rows={3} />
       ) : sites.isError ? (
@@ -140,7 +137,7 @@ function SiteCard({
       {pl ? <Line label="Telefon" tone={pl.tone} text={pl.text} /> : null}
       {sl ? <Line label="Sunucu" tone={sl.tone} text={sl.text} /> : null}
       {!sl && !hiddenSupported ? (
-        <Line label="Sunucu" tone="info" text="Bu site yalnızca telefondan bağlanır." />
+        <Line label="Sunucu" tone="info" text="Yalnız telefondan" />
       ) : null}
       {collectText ? <Txt variant="tiny" muted>{collectText}</Txt> : null}
       {stopText ? <Txt variant="tiny" color="maybe">{stopText}</Txt> : null}

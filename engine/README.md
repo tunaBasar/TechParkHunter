@@ -41,7 +41,11 @@ işaretlenmez ve işaretliyse kaldırılır (`skipped: marketing`). KVKK/onay ku
 ## Protokol
 Mesajlar JSON `{v: 1, type, ...}`. Ayrıntı: `docs/agents/WORKER_RULES.md` "Motor protokolü".
 - Motor -> host: `hello`, `fill_result`, `questions`, `step`, `submit_observed`, `easy_apply_ready`,
-  `easy_apply_invalidated {reason: "changed"}`, `easy_apply_result`, `error`.
+  `easy_apply_invalidated {reason: "changed"}`, `easy_apply_result`, `error`, `user_active {}`.
+- `user_active {}`: kullanıcının gerçek dokunuşu/tuşu (pointerdown, touchstart, keydown; isTrusted), en çok 2 sn'de bir.
+  Host bunu görünce bekleyen klavye kapatmayı iptal eder.
+- Odak: motor yalnız kendi odakladığı öğeyi bırakır (blur), kullanıcı son 5 sn'de dokunmadıysa. Kullanıcının
+  dokunduğu alana hiçbir geçiş yazmaz, odağını almaz; açılır liste işleri kullanıcı bir alandayken ertelenir.
 - Host -> motor: `fill` (çerçeve başına bir kez yeter; sonraki adımlar/SPA değişimleri aynı yükle doldurulur),
   `answers`, `easy_apply_submit`.
 - `hello.open_links: [{text, href}]` (en çok 3): yalnız sayfada form yokken; metni/aria-label'ı OPEN_WORDS'e uyan (ya da yalnız "Apply now"/"Apply"/"Başvur" yazan) görünür, başka sayfaya giden http(s) `<a href>`. Motor tıklamaz; host "Başvuru sayfasını aç" gösterir.

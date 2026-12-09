@@ -28,7 +28,7 @@ type WVRef = { goBack: () => void; reload: () => void; stopLoading: () => void }
 const WebView = RNWebView as unknown as React.ComponentType<AndroidWebViewProps & { ref?: React.Ref<WVRef> }>;
 
 export const GOOGLE_NOTE =
-  "Google ya da Apple ile giriş uygulama içinde çalışmaz; hesabın Google ile açıldıysa sitede 'şifremi unuttum' ile bir şifre belirle.";
+  "Google ya da Apple ile giriş burada çalışmaz. Sitede 'şifremi unuttum' ile şifre belirle.";
 
 type Phase =
   | { k: 'idle' }
@@ -41,7 +41,7 @@ type Phase =
 function errorText(e: unknown): Phase {
   if (e instanceof ApiError) {
     if (e.status === 409) return { k: 'busy' };
-    if (e.status === 404) return { k: 'error', text: 'Sunucu uygulama içi girişi henüz desteklemiyor. Sunucu güncellenince tekrar dene.' };
+    if (e.status === 404) return { k: 'error', text: 'Sunucu uygulama içi girişi desteklemiyor.' };
     if (e.status === 400) return { k: 'error', text: `Sunucu çerezleri kabul etmedi: ${e.message}` };
     return { k: 'error', text: e.message };
   }
@@ -53,9 +53,7 @@ export default function WebLoginScreen({ site }: { site: string }) {
   if (!cookiesSupported || Platform.OS === 'web') {
     return (
       <Centered>
-        <Empty icon="phone-portrait-outline" title="Uygulama içi giriş yalnızca telefonda">
-          Platform girişlerini telefondaki uygulamadan yap. Oturum sunucuya buradan aktarılır.
-        </Empty>
+        <Empty icon="phone-portrait-outline" title="Yalnız telefonda" />
       </Centered>
     );
   }
@@ -66,14 +64,14 @@ export default function WebLoginScreen({ site }: { site: string }) {
       <Centered>
         <Empty
           icon="cloud-offline-outline"
-          title={missing ? 'Sunucu bu özelliği henüz desteklemiyor' : 'Site listesi alınamadı'}
+          title={missing ? 'Sunucu bu özelliği desteklemiyor' : 'Site listesi alınamadı'}
           action={
             <View style={{ gap: space.sm, alignSelf: 'stretch' }}>
               {!missing ? <Button title="Tekrar dene" icon="refresh" onPress={() => sites.refetch()} /> : null}
             </View>
           }
         >
-          {missing ? 'Sunucu güncellenince uygulama içinden giriş yapabilirsin.' : (sites.error as Error).message}
+          {missing ? null : (sites.error as Error).message}
         </Empty>
       </Centered>
     );
@@ -131,7 +129,7 @@ function WebLogin({ s }: { s: LiveSite }) {
       // Yük yalnızca bu fonksiyonun yerel değişkenlerinde yaşar.
       const payload = buildCookiePayload(s.site, await readCookies(urls), ua.current);
       if (!payload.cookies.length) {
-        setPhase({ k: 'error', text: 'Bu sitede çerez bulunamadı. Önce sayfada giriş yap, sonra tekrar bas.' });
+        setPhase({ k: 'error', text: 'Çerez yok. Önce sayfada giriş yap.' });
         return;
       }
       const r = await api.live.cookies(payload);
@@ -179,7 +177,7 @@ function WebLogin({ s }: { s: LiveSite }) {
       <View style={{ flex: 1, backgroundColor: c.bg, padding: space.lg, paddingBottom: Math.max(insets.bottom, space.lg), gap: space.md, justifyContent: 'center' }}>
         <RouterStack.Screen options={{ title: `${title} bağlandı` }} />
         <Empty icon="checkmark-circle-outline" title={`${title} bağlandı`}>
-          {canSendCookies(s) ? 'Telefonda giriş tamam. Çerezler sunucu tarayıcısına aktarılıyor.' : PHONE_ONLY_TEXT}
+          {canSendCookies(s) ? 'Çerezler sunucuya aktarılıyor' : PHONE_ONLY_TEXT}
         </Empty>
         {canSendCookies(s) ? (
           phase.k === 'sending' ? (
@@ -190,7 +188,7 @@ function WebLogin({ s }: { s: LiveSite }) {
             </Notice>
           ) : phase.k === 'busy' ? (
             <Notice kind="warn" action={<Button small title="Yeniden dene" icon="refresh" onPress={submit} />}>
-              Sunucu tarayıcısı şu an meşgul. Biraz sonra yeniden dene.
+              Sunucu tarayıcısı meşgul. Biraz sonra yeniden dene.
             </Notice>
           ) : phase.k === 'error' ? (
             <Notice kind="err" action={<Button small title="Yeniden dene" icon="refresh" onPress={submit} />}>{phase.text}</Notice>
@@ -275,7 +273,7 @@ function WebLogin({ s }: { s: LiveSite }) {
               title={loadErr ? 'Sayfa açılamadı' : 'Sayfa boş kaldı'}
               action={<Button kind="primary" title="Yeniden yükle" icon="refresh" onPress={reload} />}
             >
-              {loadErr || 'Site bir sonraki sayfayı açmadı. Yeniden yükle; girişin tamamsa aşağıdan "Girişi tamamladım"a bas.'}
+              {loadErr || 'Site sonraki sayfayı açmadı.'}
             </Empty>
           </View>
         ) : null}

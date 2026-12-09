@@ -28,7 +28,7 @@ export default function BrowserScreen({ jobId, url }: BrowserParams) {
       <RouterStack.Screen options={{ title: 'Tarayıcı' }} />
       <Empty
         icon="phone-portrait-outline"
-        title="Bu özellik Android uygulamasında"
+        title="Yalnız Android uygulamasında"
         action={
           <View style={{ gap: space.sm, alignSelf: 'stretch' }}>
             {safe ? (
@@ -37,9 +37,7 @@ export default function BrowserScreen({ jobId, url }: BrowserParams) {
             <Button title="Geri dön" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
           </View>
         }
-      >
-        Formu otomatik doldurma telefondaki uygulama içi tarayıcıda çalışır. Masaüstünde ilanı yeni sekmede açıp kendin doldurabilirsin.
-      </Empty>
+      />
     </View>
   );
 }

@@ -12,6 +12,7 @@ export function fileForm(f: UploadFile): FormData {
   return fd;
 }
 
+export const RESCORE_TIMEOUT_MS = 600_000;
 const get = <T extends z.ZodType>(p: string, s: T) => request('GET', p, s);
 const send = <T extends z.ZodType>(m: string, p: string, s: T, body: unknown = {}) => request(m, p, s, { body });
 
@@ -72,6 +73,7 @@ export const api = {
   },
   ai: {
     providers: () => get('/ai/providers', S.Providers),
+    stop: () => send('POST', '/ai/stop', S.AiStop),
     addProvider: (p: ProviderInput) => send('POST', '/ai/providers', S.Provider, p),
     testProvider: (id: string) => send('POST', `/ai/providers/${id}/test`, S.ProviderTest),
     removeProvider: (id: string) => request('DELETE', `/ai/providers/${id}`, S.Ok),
@@ -88,7 +90,8 @@ export const api = {
     evaluate: (id: string, force = false) => send('POST', `/jobs/${encodeURIComponent(id)}/evaluate`, S.EvaluateOne, force ? { force: true } : {}),
     evaluateAll: (data: { force?: boolean; limit?: number }) => send('POST', '/jobs/evaluate', S.EvaluateBatch, data),
     /** Eski yöntemle puanlanmış açık ilanları yeniden puanlar. Yalnız kullanıcı basınca. */
-    evaluateOutdated: (limit = 30) => send('POST', '/jobs/evaluate', S.EvaluateOutdated, { outdated: true, limit }),
+    // 30 ilan birkaç dakika sürer: 120 sn varsayılanı isteği keser ve kullanıcı yeniden basar. 10 dk.
+    evaluateOutdated: (limit = 30) => request('POST', '/jobs/evaluate', S.EvaluateOutdated, { body: { outdated: true, limit }, timeoutMs: RESCORE_TIMEOUT_MS }),
     evalStats: () => get('/jobs/eval-stats', S.EvalStats),
     manual: (data: { url?: string; text?: string; title?: string; company?: string; location?: string }) =>
       send('POST', '/jobs/manual', S.ManualJobResult, data),

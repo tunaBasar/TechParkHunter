@@ -14,10 +14,20 @@ import { usePhoneCollect } from '@/features/phonecollect/PhoneCollect';
 import { uploadCapturedNotifications } from '@/features/notify';
 import { driveRun } from './machine';
 
-export const NOT_SUPPORTED = 'Sunucu aramayı henüz desteklemiyor.';
+export const NOT_SUPPORTED = 'Sunucu aramayı desteklemiyor.';
 
-type Ctx = { run: SearchRun | null; running: boolean; error: string; lost: boolean; start: () => void };
-const SearchRunCtx = createContext<Ctx>({ run: null, running: false, error: '', lost: false, start: () => {} });
+type Ctx = {
+  run: SearchRun | null;
+  running: boolean;
+  error: string;
+  lost: boolean;
+  start: () => void;
+  /** POST /api/ai/stop; sunucuda yoksa (404) false olur ve Durdur düğmeleri gizlenir. */
+  stopSupported: boolean;
+  stopping: boolean;
+  stopAi: () => Promise<boolean>;
+};
+const SearchRunCtx = createContext<Ctx>({ run: null, running: false, error: '', lost: false, start: () => {}, stopSupported: false, stopping: false, stopAi: async () => false });
 export const useSearchRun = () => useContext(SearchRunCtx);
 
 const is = (e: unknown, status: number) => e instanceof ApiError && e.status === status;
@@ -84,6 +94,25 @@ export function SearchRunProvider({ children }: { children: ReactNode }) {
     [token, qc],
   );
 
+  const [stopSupported, setStopSupported] = useState(true);
+  const [stopping, setStopping] = useState(false);
+  const stopAi = useCallback(async () => {
+    if (stopping) return false;
+    setStopping(true);
+    try {
+      await api.ai.stop();
+      return true;
+    } catch (e) {
+      if (is(e, 404) || is(e, 405)) setStopSupported(false);
+      else setError(errMsg(e));
+      return false;
+    } finally {
+      setStopping(false);
+      void qc.invalidateQueries({ queryKey: ['jobs'] });
+      void qc.invalidateQueries({ queryKey: ['activity'] });
+    }
+  }, [qc, stopping]);
+
   const driveRef = useRef(drive);
   driveRef.current = drive;
   useEffect(() => {
@@ -102,8 +131,8 @@ export function SearchRunProvider({ children }: { children: ReactNode }) {
   }, [token]);
 
   const value = useMemo<Ctx>(
-    () => ({ run, running: driving, error, lost, start: () => void drive(true) }),
-    [run, driving, error, lost, drive],
+    () => ({ run, running: driving, error, lost, start: () => void drive(true), stopSupported, stopping, stopAi }),
+    [run, driving, error, lost, drive, stopSupported, stopping, stopAi],
   );
   return <SearchRunCtx.Provider value={value}>{children}</SearchRunCtx.Provider>;
 }

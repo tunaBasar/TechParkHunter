@@ -13,10 +13,10 @@ import { View } from 'react-native';
 const STEPS = [
   'claude.ai ya da telefondaki Claude uygulamasında Settings > Connectors sayfasını aç.',
   '“Add custom connector” de, adı “TechPark Hunter” yaz.',
-  'Aşağıdaki bağlayıcı adresini yapıştır, ekle. OAuth alanlarını boş bırak, kayıt kendiliğinden yapılır.',
+  'Bağlayıcı adresini yapıştır. OAuth alanları boş kalsın.',
   'Açılan sayfada uygulama şifreni gir ve “İzin ver”e bas.',
 ];
-const when = (s: number | null) => (s ? fmtDateTime(s) : 'henüz yok');
+const when = (s: number | null) => (s ? fmtDateTime(s) : 'yok');
 
 export default function McpConnect() {
   const toast = useToast();
@@ -30,19 +30,18 @@ export default function McpConnect() {
 
   async function copy() {
     await Clipboard.setStringAsync(url);
-    toast('Adres kopyalandı.');
+    toast('Kopyalandı');
   }
 
   return (
     <Screen refresh={refresh} keyboard={false}>
-      <Txt muted>Claude'dan ilanlarına, başvuru geçmişine ve Arama Profiline bakabilir, taslak hazırlatabilirsin. Mail ve mesajlar yine yalnızca Onay ekranından gider.</Txt>
       {info.isLoading ? (
         <Loading rows={2} />
       ) : info.isError ? (
         <ErrorBox error={info.error} onRetry={() => info.refetch()} />
       ) : (
         <>
-          {!url.startsWith('https://') ? <Notice kind="warn">Adres HTTPS değil. claude.ai yalnızca HTTPS bağlayıcıları kabul eder. Sunucuda MCP_PUBLIC_URL ayarını https adresinle doldur.</Notice> : null}
+          {!url.startsWith('https://') ? <Notice kind="warn">Adres HTTPS değil. Sunucuda MCP_PUBLIC_URL'i https adresle doldur.</Notice> : null}
           <Card>
             <Txt variant="small" weight="700">Bağlayıcı adresi</Txt>
             <Txt selectable>{url}</Txt>
@@ -63,7 +62,7 @@ export default function McpConnect() {
           ) : clients.isError ? (
             <ErrorBox error={clients.error} onRetry={() => clients.refetch()} />
           ) : !clients.data?.length ? (
-            <Empty icon="link-outline" title="Bağlı istemci yok">Claude'u bağlayınca burada görünür.</Empty>
+            <Empty icon="link-outline" title="Bağlı istemci yok" />
           ) : (
             clients.data.map((c) => (
               <Card key={c.client_id}>
@@ -77,16 +76,10 @@ export default function McpConnect() {
               </Card>
             ))
           )}
-          <Card>
-            <Stack gap={6}>
-              <Txt weight="700">Güvenlik sınırları</Txt>
-              <Txt variant="tiny" muted>Claude bu bağlayıcıyla mail/davet gönderemez, onay veremez, form dolduramaz, “başvuruldu” işaretleyemez, sırlara ve sağlayıcı anahtarlarına erişemez, limitleri değiştiremez. Hayat Belgesine doğrudan yazamaz, yalnızca onayına düşen öneri bırakır.</Txt>
-              {info.data?.tools.length ? <Txt variant="tiny" muted>{`Açık araçlar: ${info.data.tools.join(', ')}`}</Txt> : null}
-            </Stack>
-          </Card>
+          {info.data?.tools.length ? <Txt variant="tiny" muted>{`Araçlar: ${info.data.tools.join(', ')}`}</Txt> : null}
         </>
       )}
-      <ConfirmSheet visible={!!target} danger title="Erişim iptal edilsin mi?" text={`“${target?.name ?? ''}” bağlantısı hemen kesilir. Yeniden bağlamak için Claude'da bağlayıcıyı tekrar yetkilendirmen gerekir.`} confirmLabel="Erişimi iptal et" busy={revoke.isPending} onClose={() => setTarget(null)} onConfirm={() => target && revoke.mutate(target)} />
+      <ConfirmSheet visible={!!target} danger title="Erişim iptal edilsin mi?" text={`“${target?.name ?? ''}” bağlantısı kesilir.`} confirmLabel="Erişimi iptal et" busy={revoke.isPending} onClose={() => setTarget(null)} onConfirm={() => target && revoke.mutate(target)} />
     </Screen>
   );
 }

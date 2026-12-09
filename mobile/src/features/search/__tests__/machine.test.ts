@@ -141,7 +141,7 @@ test('ilerleme ve özet metinleri', () => {
   expect(progressText(mk('done', 'done'))).toBe('Bitti: yeni öneri yok');
   expect(progressText(mk('internet', 'running', { saved_found: 5 }))).toBe('Claude 5 kayıtlı ilana baktı, öneri yok. İnternette aranıyor');
   expect(progressText(mk('internet', 'running'))).toBe('İnternette aranıyor');
-  expect(savedWaitingText(14)).toBe("Kayıtlı 14 ilan var. Ara'ya basınca Claude bakar.");
+  expect(savedWaitingText(14)).toBe('14 kayıtlı ilan bekliyor');
   expect(savedWaitingText(0)).toBeNull();
   expect(lastRunText(mk('done', 'done', { saved_evaluated: 14, internet_evaluated: 6, recommended: 3 }, { finished_at: '2026-12-09T09:30:00Z' }))).toMatch(/^Son arama \d\d:\d\d: Claude 20 ilana baktı, 3 öneri$/);
   expect(lastRunText(mk('saved', 'running'))).toBeNull();
@@ -237,5 +237,22 @@ test('Activity: prefiltered alanı ve olayı; yapay zekasız başlık yanlış s
   expect(a.items.map((i) => i.kind)).toEqual(['prefiltered']);
   expect(S.Activity.parse({ date: 'd', items: [] }).prefiltered ?? 0).toBe(0);
   const t = require('@/lib/ai').summaryLines(a, 'Yapay zeka').title;
-  expect(t).toBe('Yapay zeka bugün henüz ilan okumadı.');
+  expect(t).toBe('Bugün puanlanan ilan yok');
+});
+
+test('cancelled: bitmiş sayılır, satır "Durduruldu", son arama özeti', async () => {
+  const { d, calls } = deps([mk('saved', 'running'), mk('internet', 'cancelled', {}, { finished_at: '2026-12-09T09:05:00Z' })]);
+  const r = await driveRun(d, true);
+  expect(r?.status).toBe('cancelled');
+  expect(calls).toEqual(['start', 'latest']);
+  expect(progressText(r!)).toBe('Durduruldu');
+  expect(searchLine({ error: '', running: false, run: r, last: null })).toEqual({ text: 'Durduruldu', failed: false });
+  expect(lastRunText(r)).toMatch(/^Son arama \d\d:\d\d: durduruldu$/);
+});
+
+test('AiStop ve EvalStats.evaluating şeması; alan yoksa eski davranış', () => {
+  expect(S.AiStop.parse({ stopped: true, what: ['evaluate'] })).toEqual({ stopped: true, what: ['evaluate'] });
+  expect(S.AiStop.parse({ stopped: false }).what).toEqual([]);
+  expect(S.EvalStats.parse({ outdated_evals: 3, evaluating: true }).evaluating).toBe(true);
+  expect(S.EvalStats.parse({ outdated_evals: 3 }).evaluating).toBeUndefined();
 });

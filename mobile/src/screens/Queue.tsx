@@ -129,7 +129,7 @@ export default function Queue() {
   const save = useAction(
     (e: QueueItem) =>
       api.queue.patch(e.id, e.type === 'email' ? { subject: e.subject, body: e.body, to_addr: e.to_addr } : { body: e.body, without_note: e.without_note }),
-    { ok: 'Taslak kaydedildi.', invalidate: inv, onSuccess: () => setEdit(null) },
+    { ok: 'Kaydedildi', invalidate: inv, onSuccess: () => setEdit(null) },
   );
   const remove = useAction((r: QueueItem) => api.queue.remove(r.id), {
     ok: 'Silindi.',
@@ -169,7 +169,7 @@ export default function Queue() {
               <Row>
                 <Toggle value={edit.without_note} onChange={(without_note) => setEdit({ ...edit, without_note })} label="Notsuz gönder" />
                 <Txt variant="small" style={{ flex: 1 }}>
-                  Notsuz gönder (ücretsiz hesapta not hakkı bittiyse)
+                  Notsuz gönder
                 </Txt>
               </Row>
             ) : null}
@@ -182,25 +182,22 @@ export default function Queue() {
   const header = (
     <Stack style={{ marginBottom: space.md }}>
       {p?.linkedin_pause ? (
-        <Notice kind="err" action={<Button small title="Hesabı kontrol ettim, devam et" busy={resume.isPending} onPress={() => resume.mutate(undefined)} />}>
+        <Notice kind="err" action={<Button small title="Devam et" busy={resume.isPending} onPress={() => resume.mutate(undefined)} />}>
           {`LinkedIn gönderimi durduruldu. ${p.linkedin_pause.message} Bekleyen davetler ${fmtDateTime(p.linkedin_pause.until)} tarihine kadar beklemede.`}
         </Notice>
       ) : null}
       {p?.login_wall && !p.linkedin_pause ? (
         <Notice kind="warn" action={<Button small title="Kaynaklar" onPress={() => router.push('/kaynaklar')} />}>
-          LinkedIn oturumu kapalı. İK araması ve davetler için Platformlar'dan giriş yap.
+          LinkedIn oturumu kapalı
         </Notice>
       ) : null}
       {p?.note_quota_exhausted && type === 'linkedin_invite' ? (
-        <Notice kind="warn">Ücretsiz LinkedIn hesabında not hakkı bitmiş görünüyor. Davetleri notsuz göndermek için taslakta "Notsuz gönder"i aç.</Notice>
+        <Notice kind="warn">LinkedIn not hakkı bitti. Taslakta "Notsuz gönder"i aç.</Notice>
       ) : null}
       {active && p && p.total > 0 ? (
         <Stack gap={space.sm}>
           <Txt variant="small" weight="600">{`Gönderim sürüyor: ${p.sent} / ${p.total}`}</Txt>
           <ProgressBar value={p.sent} max={p.total} />
-          <Txt variant="tiny" muted>
-            Mesajlar birkaç dakika arayla ve günlük sınıra uyarak gider. Sınır dolunca kalanlar yarına kalır.
-          </Txt>
         </Stack>
       ) : null}
       <Row>
@@ -210,14 +207,14 @@ export default function Queue() {
       {lim ? (
         <Stack gap={4}>
           <Txt variant="small" muted>
-            {`Bugün: ${lim.sent} / ${lim.limit} gönderildi${lim.remaining === 0 ? '. Günlük sınır doldu, kalanlar yarın gider.' : `, ${lim.remaining} hak kaldı.`}`}
+            {`Bugün: ${lim.sent} / ${lim.limit} gönderildi${lim.remaining === 0 ? ', sınır doldu' : `, ${lim.remaining} kaldı`}`}
           </Txt>
           <ProgressBar value={lim.sent} max={Math.max(lim.limit, 1)} />
         </Stack>
       ) : null}
       {type === 'linkedin_invite' ? (
         <Notice kind="warn" icon="logo-linkedin">
-          LinkedIn davetleri hesabın adına gider. Haftalık sınır, uyarı ya da doğrulama görülürse gönderim hemen durur ve bildirim gelir.
+          Davetler senin LinkedIn hesabından gider.
         </Notice>
       ) : null}
       {drafts.length > 0 ? (
@@ -246,9 +243,7 @@ export default function Queue() {
           ) : list.isError ? (
             <ErrorBox error={list.error} onRetry={() => list.refetch()} />
           ) : (
-            <Empty icon="paper-plane-outline" title="Onay bekleyen taslak yok">
-              Puanı eşiğin üstündeki ilanlar için hazırlanan taslaklar burada birikir.
-            </Empty>
+            <Empty icon="paper-plane-outline" title="Onay bekleyen taslak yok" />
           )
         }
       />
@@ -269,7 +264,7 @@ export default function Queue() {
                 {editor}
               </>
             ) : (
-              <Empty icon="create-outline" title="Düzenlemek için bir taslak seç">Taslak kartındaki kalem simgesine dokun.</Empty>
+              <Empty icon="create-outline" title="Taslak seçilmedi" />
             )}
           </ScrollView>
         </View>
@@ -285,13 +280,13 @@ export default function Queue() {
       <ConfirmSheet
         visible={confirm}
         title="Seçilenleri onayla ve gönder"
-        text={`${chosen.length} taslak sırayla, birkaç dakika arayla ve günlük sınıra uyarak gönderilecek. Gönderilen bir mesaj geri alınamaz.`}
+        text={'Gönderilen mesaj geri alınamaz.'}
         confirmLabel={`Onayla ve gönder (${chosen.length})`}
         busy={approve.isPending}
         onClose={() => setConfirm(false)}
         onConfirm={() => approve.mutate(undefined)}
       />
-      <ConfirmSheet visible={!!del} danger title="Taslak silinsin mi?" text={`${del?.company ?? ''} taslağı silinecek.`} confirmLabel="Sil" busy={remove.isPending} onClose={() => setDel(null)} onConfirm={() => del && remove.mutate(del)} />
+      <ConfirmSheet visible={!!del} danger title="Taslak silinsin mi?" text={del?.company ?? ''} confirmLabel="Sil" busy={remove.isPending} onClose={() => setDel(null)} onConfirm={() => del && remove.mutate(del)} />
       {!wide ? (
         <Sheet visible={!!edit} title="Taslağı düzenle" onClose={() => setEdit(null)}>
           {editor}

@@ -57,7 +57,7 @@ Sihirbazı sonradan **Ben > Kurulum sihirbazı** ile yeniden açabilirsin.
 2. **Hayat Belgesi**: **Ben > Hayat Belgesi**. CV'ni ve kendini anlatan bir metin yükle. Yapay zeka CV ve ön yazıda yalnız buradaki gerçekleri kullanır. Zenginleştirme önerileri onayına düşer.
 3. **Başvuran bilgileri**: **Ben > Başvuran bilgileri**. Ad, e-posta, şehir gibi form alanları ve CV başlığı buradan gelir.
 4. **Arama Profili**: **Ben > Arama Profili**. Ne aradığını düz metinle yaz: rol, şehir, uzaktan çalışma, deneyim, istemediğin şirketler. Her değerlendirme bunu kullanır.
-5. **Arama planı**: aynı ekranda **Claude'a hazırlat**. Android uygulaması LinkedIn ve Indeed'de bu plana göre arar. İstersen **Kendim yazayım**.
+5. **Arama planı**: aynı ekranda **Hazırla**. Android uygulaması LinkedIn ve Indeed'de bu plana göre arar. İstersen **Elle yaz**.
 6. **Platformlar**: **Ben > Platformlar**. LinkedIn ve Indeed araması Android uygulamasından yapılır, LinkedIn için giriş gerekmez. Kariyer.net, Youthall gibi siteler buradan bağlanır.
 7. **İsteğe bağlı**:
    - **Ayarlar > Gmail**: Gmail adresi ve Google uygulama şifresi girersen iş alarmı e-postaları okunur. Önerilen alarmlar **Ben > Kaynaklar** ekranında.

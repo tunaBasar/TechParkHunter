@@ -246,7 +246,7 @@ def login_flow(br, web, api, errors):
     current = {"route": "/giris"}
     page = new_page(br, errors, current, {"tph_server": api})
     page.goto(web + "/", wait_until="networkidle")
-    page.get_by_text("Devam etmek için giriş yap.").wait_for(timeout=20000)
+    page.get_by_role("button", name="Giriş yap").wait_for(timeout=20000)
     check(page, "/giris", errors, "giris")
     page.get_by_label("E-posta", exact=True).fill(EMAIL)
     page.get_by_label("Şifre", exact=True).fill(PASSWORD)
@@ -294,7 +294,7 @@ def second_user_flow(br, web, api, code, errors) -> None:
     current = {"route": "/giris kayıt"}
     page = new_page(br, errors, current, {"tph_server": api})
     page.goto(web + "/", wait_until="networkidle")
-    page.get_by_text("Devam etmek için giriş yap.").wait_for(timeout=20000)
+    page.get_by_role("button", name="Giriş yap").wait_for(timeout=20000)
     page.get_by_role("button", name="Davet kodum var").click()
     page.get_by_label("Davet kodu", exact=True).fill(code)
     page.get_by_label("Ad", exact=True).fill("Arkadaş Smoke")
@@ -317,7 +317,7 @@ def second_user_flow(br, web, api, code, errors) -> None:
         for leak in ("Örnek Yazılım A.Ş.", "Junior Backend", "ÇokUzunFirmaAdı"):
             if page.get_by_text(leak).count():
                 errors.append(f"{current['route']}: yalıtım ihlali, '{leak}' görünüyor")
-    if not page.get_by_text("Henüz başvuru yok").count():
+    if not page.get_by_text("Başvuru yok", exact=True).count():
         errors.append("/basvurular (2. hesap): boş durum görünmedi")
     current["route"] = "/ (2. hesap) boş"
     page.goto(web + "/", wait_until="networkidle")
@@ -328,7 +328,7 @@ def second_user_flow(br, web, api, code, errors) -> None:
     current["route"] = "/arkadaslar (2. hesap)"
     page.goto(web + "/arkadaslar", wait_until="networkidle")
     check(page, current["route"], errors, "arkadaslar_2")
-    if not page.get_by_text("Bu işlem için yetkin yok.").count():
+    if not page.get_by_text("Yalnız yönetici", exact=True).count():
         errors.append("/arkadaslar (2. hesap): 'yetkin yok' görünmedi")
     current["route"] = "/hesap (2. hesap)"
     page.goto(web + "/hesap", wait_until="networkidle")
@@ -362,13 +362,13 @@ def crawl(br, web, api, token, errors):
     current["route"] = "/ilan/smokejob1 etkileşim"
     page.goto(web + "/ilan/smokejob1", wait_until="networkidle")
     page.get_by_text("CV ve ön yazı", exact=True).wait_for(timeout=15000)
-    for t in ("Doğrulayıcının çıkardığı 1 cümle", "Doğrulayıcının yeniden yazdığı 1 cümle"):
+    for t in ("Çıkarılan 1 cümle", "Yeniden yazılan 1 cümle"):
         b = page.get_by_role("button", name=t)
         if b.count():
             b.first.click()
         else:
             errors.append(f"/ilan/smokejob1: '{t}' yok")
-    for t in ("Uydurma cümle", "Python", "5+ yıl deneyim", "Neden biz?", "50'den başlar", "Tercihlerin", "İlan 3 yıl deneyim istiyor"):
+    for t in ("Uydurma cümle", "Python", "5+ yıl deneyim", "Neden biz?", "Uyum", "Notlar", "İlan 3 yıl deneyim istiyor"):
         if not page.get_by_text(t).count():
             errors.append(f"/ilan/smokejob1: '{t}' görünmedi")
     page.get_by_label("Ön yazı").fill("Sayın Yetkili,\nDüzenlenmiş metin.")
@@ -383,7 +383,7 @@ def crawl(br, web, api, token, errors):
         errors.append("/ilan/smokejob1: kaldırılan 'Sunucu tarayıcısında doldur' hâlâ var")
     current["route"] = "/ilan/smokejob2 paket yok"
     page.goto(web + "/ilan/smokejob2", wait_until="networkidle")
-    page.get_by_role("button", name="Şimdi hazırla").wait_for(timeout=15000)
+    page.get_by_role("button", name="Hazırla", exact=True).wait_for(timeout=15000)
 
     current["route"] = "/basvurular aşama"
     page.goto(web + "/basvurular", wait_until="networkidle")
@@ -472,14 +472,14 @@ def theme_shots(br, web, api, token, errors):
         # Uyum puanı: döküm (v2), eski yöntem kaydı ve Bugün sıralaması.
         FIT_SHOTS.mkdir(parents=True, exist_ok=True)
         current["route"] = f"uyum puanı ({scheme})"
-        page.get_by_text("50'den başlar").first.scroll_into_view_if_needed()
+        page.get_by_text("Uyum", exact=True).first.scroll_into_view_if_needed()
         page.wait_for_timeout(300)
         page.screenshot(path=str(FIT_SHOTS / f"ilan_puan_{scheme}.png"))
         page.goto(web + "/ilan/smokejob3", wait_until="networkidle")
-        page.get_by_text("Bu puan eski yöntemle verildi.").first.wait_for(timeout=15000)
+        page.get_by_role("button", name="Yeniden puanla").first.wait_for(timeout=15000)
         page.screenshot(path=str(FIT_SHOTS / f"ilan_eski_{scheme}.png"))
         page.goto(web + "/", wait_until="networkidle")
-        page.get_by_text("ilanın puanı eski yöntemle", exact=False).first.wait_for(timeout=15000)
+        page.get_by_text("ilanı yeniden puanla", exact=False).first.wait_for(timeout=15000)
         page.get_by_text("Tümü", exact=True).first.click()
         page.wait_for_timeout(600)
         page.screenshot(path=str(FIT_SHOTS / f"bugun_{scheme}.png"), full_page=True)
@@ -511,7 +511,7 @@ def wizard(br, web, api, token, errors):
             break
         current["route"] = f"/kurulum adım {i + 2}"
         check(page, current["route"], errors, f"kurulum_{i + 2}")
-    if page.get_by_text("Kaynakları aç").count():
+    if page.get_by_role("button", name="Kurulumu bitir").count():
         n = page.get_by_role("switch").count()
         print(f"sihirbaz adım 4: {n} kaynak anahtarı")
         if n == 0:

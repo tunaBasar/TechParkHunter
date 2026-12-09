@@ -17,7 +17,7 @@ export default function ProviderForm({ onAdded }: { onAdded: (p: Provider) => vo
   const t = PROVIDER_TYPES[type];
 
   async function submit() {
-    if (!type || !t) return setErr('Önce bir sağlayıcı seç.');
+    if (!type || !t) return setErr('Sağlayıcı seç.');
     if (mode === 'api_key' && !secret.trim()) return setErr('API anahtarını gir.');
     setBusy(true);
     setErr('');
@@ -50,7 +50,7 @@ export default function ProviderForm({ onAdded }: { onAdded: (p: Provider) => vo
           </Row>
           <Field
             label={mode === 'api_key' ? t.key : 'Abonelik token’ı'}
-            hint={mode === 'cli' ? t.cli : 'Anahtar şifreli saklanır, bir daha gösterilmez.'}
+            hint={mode === 'cli' ? t.cli : undefined}
             value={secret}
             onChangeText={setSecret}
             secureTextEntry
@@ -59,7 +59,7 @@ export default function ProviderForm({ onAdded }: { onAdded: (p: Provider) => vo
             autoComplete="off"
             textContentType="none"
           />
-          <Field label="Model" hint="Boş bırakırsan sağlayıcının varsayılanı kullanılır." value={model} onChangeText={setModel} autoCapitalize="none" autoCorrect={false} placeholder={t.models[0]} />
+          <Field label="Model" value={model} onChangeText={setModel} autoCapitalize="none" autoCorrect={false} placeholder={t.models[0]} />
           <Row style={{ flexWrap: 'wrap' }}>
             {t.models.map((m) => (
               <Chip key={m} label={m} selected={model === m} onPress={() => setModel(m)} />

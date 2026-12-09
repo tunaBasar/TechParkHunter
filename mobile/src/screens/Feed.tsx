@@ -3,7 +3,7 @@ import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useNavigation, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchRun } from '@/features/search/SearchRun';
-import { savedWaitingText, searchLine } from '@/features/search/machine';
+import { STOPPED_TEXT, savedWaitingText, searchLine } from '@/features/search/machine';
 import { api } from '@/api';
 import type { Job } from '@/api/schemas';
 import { useAction, useRefresh } from '@/lib/hooks';
@@ -43,8 +43,41 @@ export function ProviderNote({ provider, ai }: { provider: { note?: string | nul
   const limited = !!provider.resets_at;
   return (
     <Txt variant="small" color={limited ? 'muted' : 'danger'}>
-      {provider.note || `${ai} bağlantısında sorun var. Sağlayıcılar ekranından kontrol et.`}
+      {provider.note || `${ai} bağlanamadı. Sağlayıcıları kontrol et.`}
     </Txt>
+  );
+}
+
+/** Süren yapay zeka işinin yanında küçük Durdur. */
+export function StopLink({ busy, onPress }: { busy?: boolean; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel="Durdur" disabled={busy} onPress={onPress} hitSlop={8}>
+      <Txt variant="small" color={busy ? 'faint' : 'danger'} weight="600">
+        Durdur
+      </Txt>
+    </Pressable>
+  );
+}
+
+/** Eski puan satırı: "N ilanı yeniden puanla"; sürerken "Yeniden puanlanıyor" ve Durdur (tekrar basılamaz). */
+export function RescoreLine(p: { outdated: number; busy: boolean; msg: string; canStop: boolean; stopping: boolean; onRescore: () => void; onStop: () => void }) {
+  if (!(p.outdated > 0 || p.busy || p.msg)) return null;
+  return (
+    <View style={{ gap: 4, paddingHorizontal: space.xs }}>
+      {p.busy ? (
+        <Row gap={space.sm}>
+          <Txt variant="small" muted>
+            Yeniden puanlanıyor
+          </Txt>
+          {p.canStop ? <StopLink busy={p.stopping} onPress={p.onStop} /> : null}
+        </Row>
+      ) : p.outdated > 0 ? (
+        <Pressable accessibilityRole="button" onPress={p.onRescore} hitSlop={8} style={{ alignSelf: 'flex-start' }}>
+          <Txt variant="small" color="primary" weight="600">{`${p.outdated} ilanı yeniden puanla`}</Txt>
+        </Pressable>
+      ) : null}
+      {p.msg ? <Txt variant="small" color="muted">{p.msg}</Txt> : null}
+    </View>
   );
 }
 
@@ -114,20 +147,19 @@ function AddJobSheet({ visible, onClose }: { visible: boolean; onClose: () => vo
   });
   const submit = () => {
     setErr('');
-    if (!m.url.trim() && !m.text.trim()) return setErr('Bir link ya da ilan metni yapıştır.');
+    if (!m.url.trim() && !m.text.trim()) return setErr('Link ya da ilan metni gerekli.');
     const t = (s: string) => s.trim() || undefined;
     add.mutate({ url: t(m.url), text: t(m.text), title: t(m.title), company: t(m.company), location: t(m.location) });
   };
   return (
     <Sheet visible={visible} title="İlan ekle" onClose={onClose}>
-      <Field label="İlan linki" hint="LinkedIn, Kariyer.net ya da şirketin kariyer sayfası" value={m.url} onChangeText={(url) => setM({ ...m, url })} keyboardType="url" autoCapitalize="none" placeholder="https://" />
+      <Field label="İlan linki" value={m.url} onChangeText={(url) => setM({ ...m, url })} keyboardType="url" autoCapitalize="none" placeholder="https://" />
       <Field label="Ya da ilan metni" multiline value={m.text} onChangeText={(text) => setM({ ...m, text })} />
-      <Txt variant="small" muted>Başlık, şirket ve konum boş kalırsa metinden çıkarılır.</Txt>
       <Field label="Başlık" value={m.title} onChangeText={(title) => setM({ ...m, title })} />
       <Field label="Şirket" value={m.company} onChangeText={(company) => setM({ ...m, company })} />
       <Field label="Konum" value={m.location} onChangeText={(location) => setM({ ...m, location })} />
       {err ? <Notice kind="err">{err}</Notice> : null}
-      <Button title="Ekle ve incele" kind="primary" icon="add" busy={add.isPending} onPress={submit} />
+      <Button title="Ekle" kind="primary" icon="add" busy={add.isPending} onPress={submit} />
     </Sheet>
   );
 }
@@ -140,7 +172,13 @@ export default function Feed() {
   const [noProv, setNoProv] = useState(false);
   const { c } = useTheme();
   const jobs = useQuery({ queryKey: ['jobs'], queryFn: () => listByFit(100) });
-  const stats = useQuery({ queryKey: ['jobs', 'eval-stats'], queryFn: api.jobs.evalStats, retry: false });
+  const stats = useQuery({
+    queryKey: ['jobs', 'eval-stats'],
+    queryFn: api.jobs.evalStats,
+    retry: false,
+    // Sunucuda puanlama sürüyorsa Durdur görünür kalsın ve bitince kalksın.
+    refetchInterval: (q) => (q.state.data?.evaluating ? 5000 : false),
+  });
   const providers = useQuery({ queryKey: ['providers'], queryFn: api.ai.providers });
   const activity = useActivity();
   const ai = useAiName();
@@ -150,7 +188,7 @@ export default function Feed() {
   const search = useSearchRun();
   const [outMsg, setOutMsg] = useState('');
   const rescore = useAction(() => api.jobs.evaluateOutdated(30), {
-    ok: (r) => (r.skipped ? null : `${r.evaluated ?? 0} ilan yeniden puanlandı.`),
+    ok: (r) => (r.skipped ? null : `${r.evaluated ?? 0} ilan yeniden puanlandı`),
     invalidate: [['jobs']],
     onSuccess: (r) => setOutMsg(r.skipped || ''),
     onError: (e) => {
@@ -159,7 +197,7 @@ export default function Feed() {
     },
   });
   const reeval = useAction(() => api.jobs.evaluateAll({ force: true, limit: 50 }), {
-    ok: 'Yeniden değerlendirme tamamlandı.',
+    ok: 'Puanlandı',
     invalidate: [['jobs']],
     onError: (e) => {
       if (e instanceof ApiError && e.status === 409) {
@@ -222,8 +260,8 @@ export default function Feed() {
     const today = open.filter((j) => isToday(j.posted_at || j.collected_at));
     const todayFit = today.filter(fit).length;
     const olderFit = open.filter((j) => fit(j) && !isToday(j.posted_at || j.collected_at)).length;
-    const title = todayFit ? `Bugün ${todayFit} uygun ilan` : today.length ? `Bugün ${today.length} yeni ilan, uygun olan yok` : 'Bugün yeni ilan yok';
-    const sub = olderFit ? `Son günlerden ${olderFit} uygun ilan bekliyor.` : jobs.data ? 'Puan, ilanın Arama Profiline ve Hayat Belgene uyumu.' : ' ';
+    const title = todayFit ? `${todayFit} uygun ilan` : today.length ? `Bugün ${today.length} yeni ilan` : 'Bugün yeni ilan yok';
+    const sub = olderFit ? `Önceki günlerden ${olderFit} uygun ilan` : '';
     return { title, sub };
   }, [jobs.data]);
 
@@ -231,24 +269,27 @@ export default function Feed() {
     if (stats.data && typeof stats.data.outdated_evals === 'number') return stats.data.outdated_evals;
     return (jobs.data?.jobs ?? []).filter((j) => j.status !== 'skipped' && j.status !== 'applied' && isOutdated(j)).length;
   }, [stats.data, jobs.data]);
-  const outdatedLine =
-    outdated > 0 || rescore.isPending || outMsg ? (
-      <View style={{ gap: 4, paddingHorizontal: space.xs }}>
-        {outdated > 0 || rescore.isPending ? (
-          <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
-            <Txt variant="small" muted>
-              {rescore.isPending ? 'Yeniden puanlanıyor, birkaç dakika sürebilir.' : `${outdated} ilanın puanı eski yöntemle.`}
-            </Txt>
-            {rescore.isPending ? null : (
-              <Pressable accessibilityRole="button" onPress={() => { setOutMsg(''); rescore.mutate(undefined); }} hitSlop={8}>
-                <Txt variant="small" color="primary" weight="600">Yeniden puanla</Txt>
-              </Pressable>
-            )}
-          </Row>
-        ) : null}
-        {outMsg ? <Txt variant="small" color="muted">{outMsg}</Txt> : null}
-      </View>
-    ) : null;
+  const stopEval = async () => {
+    if (await search.stopAi()) {
+      setOutMsg(STOPPED_TEXT);
+      void stats.refetch();
+    }
+  };
+  const outdatedLine = (
+    <RescoreLine
+      outdated={outdated}
+      busy={rescore.isPending || !!stats.data?.evaluating}
+      msg={outMsg}
+      canStop={search.stopSupported}
+      stopping={search.stopping}
+      onRescore={() => {
+        if (rescore.isPending) return;
+        setOutMsg('');
+        rescore.mutate(undefined);
+      }}
+      onStop={() => void stopEval()}
+    />
+  );
 
   const summary = activity.data ? summaryLines(activity.data, ai) : null;
   const pending = activity.data?.pending_approvals ?? queue.data?.filter((q) => q.status === 'draft').length ?? 0;
@@ -266,9 +307,12 @@ export default function Feed() {
         style={{ alignSelf: 'flex-start' }}
       />
       {line ? (
-        <Txt variant="small" color={line.failed ? 'danger' : 'muted'} numberOfLines={2}>
-          {line.text}
-        </Txt>
+        <Row gap={space.sm} style={{ alignItems: 'flex-start' }}>
+          <Txt variant="small" color={line.failed ? 'danger' : 'muted'} numberOfLines={2} style={{ flex: 1 }}>
+            {line.text}
+          </Txt>
+          {search.running && search.stopSupported ? <StopLink busy={search.stopping} onPress={() => void search.stopAi()} /> : null}
+        </Row>
       ) : null}
       {saved && !search.running ? <Txt variant="small" muted numberOfLines={1}>{saved}</Txt> : null}
     </View>
@@ -278,7 +322,7 @@ export default function Feed() {
       {summary ? (
         <View style={{ gap: space.sm, paddingHorizontal: space.xs }} accessibilityRole="summary">
           <Txt variant="h1">{summary.title}</Txt>
-          <Txt muted>{summary.detail}</Txt>
+          {summary.detail ? <Txt muted>{summary.detail}</Txt> : null}
           {activity.data?.items.some((x) => x.kind !== 'approvals') ? (
             <View style={{ gap: space.xs, marginTop: space.sm }}>
               {activity.data.items.filter((x) => x.kind !== 'approvals').slice(0, 4).map((it, i) => (
@@ -297,29 +341,24 @@ export default function Feed() {
             </View>
           ) : null}
           <NoPlanLine />
-          {activity.data && !activity.data.provider && providers.data?.length === 0 ? (
-            <Pressable accessibilityRole="link" onPress={() => router.push('/saglayicilar')} style={{ marginTop: space.sm }}>
-              <Txt variant="small" color="primary" weight="600">Claude'u bağla, ilanları senin yerine okusun</Txt>
-            </Pressable>
-          ) : null}
           {activity.data?.provider && !activity.data.provider.ok ? <ProviderNote provider={activity.data.provider} ai={ai} /> : null}
         </View>
       ) : (
         <View style={{ gap: space.sm, paddingHorizontal: space.xs }}>
           <Txt variant="h1">{headline.title}</Txt>
-          <Txt muted>{headline.sub}</Txt>
+          {headline.sub ? <Txt muted>{headline.sub}</Txt> : null}
           <NoPlanLine />
         </View>
       )}
       {searchBar}
       {providers.data && providers.data.length === 0 ? (
-        <Notice kind="warn" action={<Button small title="Yapay zeka ekle" onPress={() => router.push('/saglayicilar')} />}>
-          Henüz bir yapay zeka bağlamadın. Bağlayınca ilanları senin yerine okur, CV ve ön yazını hazırlar.
+        <Notice kind="warn" action={<Button small title="Bağla" onPress={() => router.push('/saglayicilar')} />}>
+          Yapay zeka bağlı değil
         </Notice>
       ) : null}
-      {noProv ? (
-        <Notice kind="warn" action={<Button small title="Sağlayıcılar" onPress={() => router.push('/saglayicilar')} />}>
-          Puanlama için yapay zeka atanmamış.
+      {noProv && providers.data?.length !== 0 ? (
+        <Notice kind="warn" action={<Button small title="Bağla" onPress={() => router.push('/saglayicilar')} />}>
+          Yapay zeka bağlı değil
         </Notice>
       ) : null}
       {pending ? (
@@ -329,8 +368,8 @@ export default function Feed() {
           style={({ pressed }) => [styles.pending, { backgroundColor: pressed ? c.surface2 : c.surface, borderColor: c.border }]}
         >
           <View style={{ flex: 1, gap: 2 }}>
-            <Txt weight="600">{`${pending} taslak onayını bekliyor`}</Txt>
-            <Txt variant="small" muted>{`${ai} İK'ya mail ve LinkedIn daveti yazdı. Sen onaylamadan gitmez.`}</Txt>
+            <Txt weight="600">{`${pending} taslak onay bekliyor`}</Txt>
+            <Txt variant="small" muted>İK'ya e-posta ve LinkedIn daveti</Txt>
           </View>
           <Ionicons name="chevron-forward" size={18} color={c.faint} />
         </Pressable>
@@ -367,9 +406,7 @@ export default function Feed() {
               icon="file-tray-outline"
               title="Bu filtrede ilan yok"
               action={f === 'new' ? <Button small kind="ghost" title="Hepsini puanla" busy={reeval.isPending} onPress={() => reeval.mutate(undefined)} /> : undefined}
-            >
-              Yeni ilanlar için Ara'ya bas.
-            </Empty>
+            />
           )
         }
       />
@@ -381,7 +418,7 @@ export default function Feed() {
         <View style={styles.split}>
           <View style={[styles.master, { borderColor: c.border }]}>{list}</View>
           <View style={{ flex: 1 }}>
-            {sel ? <JobDetail key={sel} id={sel} embedded onSkipped={() => setSelected(null)} /> : <Empty icon="document-text-outline" title="Bir ilan seç">Soldaki listeden bir ilan aç.</Empty>}
+            {sel ? <JobDetail key={sel} id={sel} embedded onSkipped={() => setSelected(null)} /> : <Empty icon="document-text-outline" title="İlan seçilmedi" />}
           </View>
         </View>
       ) : (

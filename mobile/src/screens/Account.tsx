@@ -25,7 +25,7 @@ export default function Account() {
   const [exporting, setExporting] = useState(false);
 
   const change = useAction(() => api.auth.changePassword(cur, next), {
-    ok: 'Şifre değişti.',
+    ok: 'Şifre değişti',
     onSuccess: () => {
       setCur('');
       setNext('');
@@ -92,7 +92,7 @@ export default function Account() {
       <Card>
         <Stack>
           <Field label="Mevcut şifre" value={cur} onChangeText={setCur} secureTextEntry autoCapitalize="none" autoComplete="current-password" />
-          <Field label="Yeni şifre" value={next} onChangeText={setNext} secureTextEntry autoCapitalize="none" autoComplete="new-password" hint={`En az ${MIN_PW} karakter.`} />
+          <Field label="Yeni şifre" value={next} onChangeText={setNext} secureTextEntry autoCapitalize="none" autoComplete="new-password" hint={`En az ${MIN_PW} karakter`} />
           <Field label="Yeni şifre tekrar" value={next2} onChangeText={setNext2} secureTextEntry autoCapitalize="none" autoComplete="new-password" error={pwErr} onSubmitEditing={submitPw} />
           <Button title="Şifreyi değiştir" kind="primary" busy={change.isPending} onPress={submitPw} />
         </Stack>
@@ -100,7 +100,7 @@ export default function Account() {
 
       <SectionTitle>Verilerim</SectionTitle>
       <Card>
-        <Txt variant="small" muted>Hayat Belgesi, Arama Profili, ayarlar ve başvuru geçmişi. Şifre ve API anahtarları dosyaya girmez.</Txt>
+        <Txt variant="small" muted>Şifre ve API anahtarları hariç</Txt>
         <Button title="Dışa aktar (.zip)" icon="download-outline" busy={exporting} onPress={exportAll} />
       </Card>
 
@@ -112,20 +112,20 @@ export default function Account() {
       <SectionTitle>Hesabı sil</SectionTitle>
       <Card>
         {user?.is_admin ? (
-          <Txt variant="small" muted>Yönetici hesabı uygulamadan silinemez. Önce başka birini yönetici yapman gerekir, bunun için sunucuya bak.</Txt>
+          <Txt variant="small" muted>Yönetici hesabı uygulamadan silinemez.</Txt>
         ) : (
           <>
-            <Txt variant="small" muted>Hesabın ve tüm verilerin sunucudan kalıcı olarak silinir. Geri alınamaz.</Txt>
+            <Txt variant="small" muted>Geri alınamaz.</Txt>
             <Button title="Hesabımı sil" kind="danger" icon="trash-outline" onPress={() => setStep(nextDeleteStep(step, 'start'))} />
           </>
         )}
       </Card>
 
-      <ConfirmSheet visible={askOut} danger title="Çıkış yapılsın mı?" text="Bu cihazın oturumu kapanır, bildirim kaydı silinir." confirmLabel="Çıkış yap" onClose={() => setAskOut(false)} onConfirm={() => { setAskOut(false); void signOut({ remote: true }); }} />
-      <ConfirmSheet visible={step === 'confirm'} danger title="Hesap silinsin mi?" text="Hesabın, Hayat Belgen, başvuruların ve bağlı sağlayıcıların silinir. Önce verilerini dışa aktarmak isteyebilirsin." confirmLabel="Devam" onClose={closeDelete} onConfirm={() => setStep(nextDeleteStep(step, 'continue'))} />
+      <ConfirmSheet visible={askOut} danger title="Çıkış yapılsın mı?" text="Bu cihazda bildirim gelmez." confirmLabel="Çıkış yap" onClose={() => setAskOut(false)} onConfirm={() => { setAskOut(false); void signOut({ remote: true }); }} />
+      <ConfirmSheet visible={step === 'confirm'} danger title="Hesap silinsin mi?" text="Hayat Belgen, başvuruların ve sağlayıcıların silinir." confirmLabel="Devam" onClose={closeDelete} onConfirm={() => setStep(nextDeleteStep(step, 'continue'))} />
       <Sheet visible={step === 'password'} title="Şifreni onayla" onClose={closeDelete}>
         <Stack>
-          <Notice kind="warn">Bu son adım. Silinen hesap geri gelmez.</Notice>
+          <Notice kind="warn">Geri alınamaz.</Notice>
           <Field label="Şifre" value={delPw} onChangeText={setDelPw} secureTextEntry autoCapitalize="none" autoComplete="current-password" error={delErr} />
           <Button title="Hesabımı kalıcı olarak sil" kind="danger" busy={remove.isPending} disabled={!canSubmitDelete(step, delPw)} onPress={() => { setDelErr(''); remove.mutate(); }} />
           <Button title="Vazgeç" kind="ghost" onPress={closeDelete} />

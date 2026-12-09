@@ -12,7 +12,7 @@ export default function ProfilePrompt() {
   useEffect(() => {
     if (q.data) setText(q.data.text);
   }, [q.data]);
-  const save = useAction(() => api.profile.put(text), { ok: 'Arama Profili kaydedildi.', invalidate: [['profile'], ['search-plan']] });
+  const save = useAction(() => api.profile.put(text), { ok: 'Kaydedildi', invalidate: [['profile'], ['search-plan']] });
   const dirty = !!q.data && text !== q.data.text;
 
   if (q.isLoading) return <Screen><Loading rows={2} /></Screen>;
@@ -29,7 +29,7 @@ export default function ProfilePrompt() {
         value={text}
         onChangeText={setText}
         style={{ minHeight: 360 }}
-        placeholder="Örn: Ankara ve uzaktan. Junior pozisyonlar. Savunma sanayi hariç."
+        placeholder="Ankara ya da uzaktan. Junior. Savunma sanayi hariç."
         hint={`${text.length} karakter${q.data.updated_at ? `, son kayıt ${fmtDateTime(q.data.updated_at)}` : ''}`}
       />
     </Screen>

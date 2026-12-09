@@ -15,7 +15,7 @@ import { useToast } from '@/ui/Toast';
 import { parseShared } from './extract';
 
 export function saveErrorText(e: unknown): string {
-  if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return 'Sunucu paylaşılan adresleri henüz desteklemiyor. Sunucu güncellenince tekrar dene.';
+  if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return 'Sunucu paylaşılan adresleri desteklemiyor.';
   return errMsg(e);
 }
 
@@ -31,14 +31,14 @@ export function ShareBridge() {
     const shared = parseShared({ text: shareIntent.text, webUrl: shareIntent.webUrl, title: shareIntent.meta?.title });
     resetShareIntent();
     if (!shared) {
-      toast('Paylaşılan metinde ilan adresi yok.', 'err');
+      toast('Paylaşılan metinde ilan adresi yok', 'err');
       return;
     }
     working.current = true;
     api
       .saveUrl(shared)
       .then((r) => {
-        toast(r.created === false ? 'İlan zaten kayıtlıydı.' : 'İlan kaydedildi.');
+        toast(r.created === false ? 'İlan zaten kayıtlı' : 'İlan kaydedildi');
         void qc.invalidateQueries({ queryKey: ['jobs'] });
         router.push({ pathname: '/ilan/[id]', params: { id: r.job_id } });
       })

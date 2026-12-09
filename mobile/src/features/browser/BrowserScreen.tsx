@@ -26,7 +26,7 @@ import { ApiError } from '@/api/client';
 import { useAiName } from '@/lib/ai';
 import { ENGINE_SOURCE } from './engine.generated';
 import { encodeCmd, parseEngineMsg, type FieldInfo, type FileBlob, type FillCmd, type FillContext } from './protocol';
-import { markFillSent, pendingFills, resetFills, route, totals, type Frames, type RouteAction } from './bridge';
+import { kbStep, markFillSent, pendingFills, resetFills, route, statusLine, totals, type Frames, type KbArm, type RouteAction, type Status } from './bridge';
 import { eaReduce, type EaState } from './easyApply';
 import { browserApi, cvFileName, downloadCv } from './api';
 
@@ -38,14 +38,14 @@ type Done = { duplicate: boolean; via: 'in_app' | 'easy_apply'; error?: string }
 /** Form yok kararı için bekleme: geç yüklenen iframe formları bu sürede gelir. */
 export const NO_FORM_DELAY_MS = 3000;
 
-export const TOP_ONLY_TEXT = 'Bu cihazın WebView sürümü eski: yalnız ana sayfadaki form doldurulur, iframe içindeki formlar doldurulamaz.';
+export const TOP_ONLY_TEXT = 'WebView eski, iframe içindeki formlar doldurulmaz.';
 
 export default function BrowserScreen({ jobId, url }: BrowserParams) {
   if (!tphBrowserAvailable) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', padding: space.xl }}>
         <Empty icon="phone-portrait-outline" title="Uygulama içi tarayıcı bu sürümde yok">
-          Uygulamanın güncel Android sürümünü kur.
+          Uygulamayı güncelle.
         </Empty>
       </View>
     );
@@ -76,6 +76,8 @@ function Browser({ jobId, url }: BrowserParams) {
   const [ea, eaDispatch] = useReducer(eaReduce, { k: 'idle' } as EaState);
   const [packetWait, setPacketWait] = useState<'idle' | 'waiting' | 'ready' | 'failed'>('idle');
   const ai = useAiName();
+  const [asking, setAsking] = useState(0);
+  const kbRef = useRef<KbArm>(new Set());
 
   const framesRef = useRef<Frames>({});
   const payloadRef = useRef<Payload | null>(null);
@@ -97,7 +99,9 @@ function Browser({ jobId, url }: BrowserParams) {
   const sendFill = useCallback(
     (frameId: string) => {
       const p = payloadRef.current;
-      if (p) post(frameId, { v: 1, type: 'fill', ...p });
+      if (!p) return;
+      kbRef.current = kbStep(kbRef.current, { t: 'fill_sent', frameId }).armed;
+      post(frameId, { v: 1, type: 'fill', ...p });
     },
     [post],
   );
@@ -113,7 +117,7 @@ function Browser({ jobId, url }: BrowserParams) {
       if (cr && cr.ok) context = cr.data;
       else if (cr && !cr.ok) {
         setCtxMissing(true);
-        notes.push(cr.status === 404 ? 'Sunucu bu ilan için doldurma bağlamı vermedi; paket cevapları olmadan doldurulacak.' : 'Başvuru paketi alınamadı; paket cevapları olmadan doldurulacak.');
+        notes.push(cr.status === 404 ? 'Sunucu doldurma bağlamı vermedi, paket cevapları yok.' : 'Başvuru paketi alınamadı, paket cevapları yok.');
       }
       const profile = pr.ok ? pr.data : {};
       if (!pr.ok) notes.push('Başvuran bilgileri alınamadı; yalnız kayıtlı cevaplar kullanılacak.');
@@ -129,7 +133,7 @@ function Browser({ jobId, url }: BrowserParams) {
         const b64 = await downloadCv(cv);
         if (!alive) return;
         if (b64) files.push({ kind: 'cv', name: cvFileName(profile), mime: 'application/pdf', base64: b64 });
-        else notes.push('CV dosyası indirilemedi; dosya alanını kendin seç.');
+        else notes.push('CV indirilemedi. Dosya alanını kendin seç.');
       }
       payloadRef.current = {
         profile,
@@ -183,7 +187,7 @@ function Browser({ jobId, url }: BrowserParams) {
         setFramesBoth(markFillSent(next, ids));
         ids.forEach(sendFill);
         setPacketWait('ready');
-        toast(ids.length ? 'CV ve ön yazı forma eklendi.' : 'CV ve ön yazı hazır.');
+        toast(ids.length ? 'CV ve ön yazı forma eklendi' : 'CV ve ön yazı hazır');
       } catch (e) {
         if (e instanceof ApiError && e.status === 404 && !started) {
           started = true;
@@ -223,6 +227,7 @@ function Browser({ jobId, url }: BrowserParams) {
           sendFill(a.frameId);
           return;
         case 'ask_answers': {
+          setAsking((n) => n + a.items.length);
           const r = await browserApi.answers({
             job_id: jobId,
             url: framesRef.current[a.frameId]?.url ?? '',
@@ -233,6 +238,7 @@ function Browser({ jobId, url }: BrowserParams) {
             ? a.items.map((q) => ({ key: q.key, value: r.data.answers.find((x) => x.key === q.key)?.value ?? null }))
             : a.items.map((q) => ({ key: q.key, value: null }));
           post(a.frameId, { v: 1, type: 'answers', items });
+          setAsking((n) => Math.max(0, n - a.items.length));
           return;
         }
         case 'submit_observed': {
@@ -252,7 +258,7 @@ function Browser({ jobId, url }: BrowserParams) {
             const s = await browserApi.saveAnswers(m.edited);
             if (s.ok) toast(`${m.edited.length} cevap kayıtlı cevaplara eklendi.`);
           }
-          setDone(r.ok ? { duplicate: r.data.duplicate, via: 'in_app' } : { duplicate: false, via: 'in_app', error: r.status === 404 ? 'Sunucu başvuruyu kaydetmeyi henüz desteklemiyor; ilan sayfasından "Başvurdum" ile işaretle.' : 'Başvuru gönderildi ama sunucuya kaydedilemedi; ilan sayfasından "Başvurdum" ile işaretle.' });
+          setDone(r.ok ? { duplicate: r.data.duplicate, via: 'in_app' } : { duplicate: false, via: 'in_app', error: r.status === 404 ? 'Sunucu başvuruyu kaydetmeyi desteklemiyor. İlanda "Başvurdum" ile işaretle.' : 'Başvuru sunucuya kaydedilemedi. İlanda "Başvurdum" ile işaretle.' });
           return;
         }
         case 'easy_apply_ready':
@@ -286,8 +292,10 @@ function Browser({ jobId, url }: BrowserParams) {
       const ev = e.nativeEvent;
       const msg = parseEngineMsg(ev.data);
       if (!msg) return;
-      if (msg.type === 'fill_result') {
-        // Doldurma sırasında odaklanan alan klavyeyi açık bırakmasın.
+      // Yalnız uygulamanın fill isteğinden sonraki ilk sonuç klavyeyi kapatır; kullanıcı dokunduysa hiç.
+      const kb = kbStep(kbRef.current, { t: 'msg', frameId: ev.frameId, type: msg.type });
+      kbRef.current = kb.armed;
+      if (kb.dismiss) {
         Keyboard.dismiss();
         ref.current?.hideKeyboard().catch(() => {});
       }
@@ -303,6 +311,8 @@ function Browser({ jobId, url }: BrowserParams) {
     if (n.loading && !loadingRef.current) {
       // Ana çerçevede yeni belge: eski çerçeveler geçersiz, Easy Apply kartı geçersiz.
       setFramesBoth({});
+      kbRef.current = new Set();
+      setAsking(0);
       eaDispatch({ t: 'page_changed' });
       setLoadErr(null);
     }
@@ -352,10 +362,12 @@ function Browser({ jobId, url }: BrowserParams) {
       <View style={{ flex: 1, justifyContent: 'center', padding: space.xl, backgroundColor: c.bg }}>
         <RouterStack.Screen options={{ title: 'Tarayıcı', gestureEnabled: false }} />
         {waiting ? (
-          <Txt muted>Başvuru sayfası hazırlanıyor</Txt>
+          <Row style={{ justifyContent: 'center' }}>
+            <ActivityIndicator size="small" color={c.primary} />
+            <Txt muted>Başvuru sayfası hazırlanıyor</Txt>
+          </Row>
         ) : (
           <Empty icon="link-outline" title="Açılacak başvuru adresi yok" action={<Button title="Geri dön" onPress={backToJob} />}>
-            Bu ilanın başvuru bağlantısı bulunamadı.
           </Empty>
         )}
       </View>
@@ -396,7 +408,7 @@ function Browser({ jobId, url }: BrowserParams) {
           onEngineMode={(e) => setMode(e.nativeEvent.mode)}
           onLoadError={(e) => setLoadErr(loadErrorText(e.nativeEvent.description, e.nativeEvent.status))}
           onBlocked={(e) =>
-            setBlocked(e.nativeEvent.reason === 'app' ? 'Site uygulama mağazasına yönlendirmek istedi; sayfa tarayıcıda kaldı.' : 'Site bir uygulamaya geçmek istedi; sayfa tarayıcıda kaldı.')
+            setBlocked(e.nativeEvent.reason === 'app' ? 'Site uygulama mağazasını açmak istedi, engellendi.' : 'Site başka bir uygulamayı açmak istedi, engellendi.')
           }
         />
         {ea.k !== 'idle' ? <EaCard ea={ea} onApprove={approve} onCancel={() => eaDispatch({ t: 'cancel' })} /> : null}
@@ -414,6 +426,7 @@ function Browser({ jobId, url }: BrowserParams) {
         bottom={insets.bottom}
         packetWait={packetWait}
         ai={ai}
+        asking={asking}
         loading={!!nav?.loading}
         onOpenLink={(href) => ref.current?.loadUrl(href).catch(() => {})}
         copy={async (label, text) => {
@@ -442,10 +455,10 @@ function EaCard({ ea, onApprove, onCancel }: { ea: EaState; onApprove: () => voi
     const s = ea.summary;
     return (
       <View style={box} testID="ea-card">
-        <Txt variant="title">Bu haliyle başvuruyorum</Txt>
+        <Txt variant="title">Başvuru gönderilsin mi?</Txt>
         <Txt>{[s.company, s.title].filter(Boolean).join(', ') || 'LinkedIn Easy Apply'}</Txt>
         <Txt muted variant="small">
-          {s.steps} adım, {s.fields_filled} alan dolu{s.cv_file ? `, CV ${s.cv_file}` : ''}. Sayfada bir şey değiştirirsen bu kart geçersiz olur.
+          {s.steps} adım, {s.fields_filled} alan dolu{s.cv_file ? `, CV ${s.cv_file}` : ''}
         </Txt>
         <Row>
           <Button kind="primary" title={ea.k === 'submitting' ? 'Gönderiliyor' : 'Onayla ve gönder'} busy={ea.k !== 'ready'} onPress={onApprove} style={{ flex: 1 }} />
@@ -478,9 +491,11 @@ function Panel({
   copy,
   packetWait,
   ai,
+  asking,
   loading,
   onOpenLink,
 }: {
+  asking: number;
   packetWait: 'idle' | 'waiting' | 'ready' | 'failed';
   ai: string;
   loading: boolean;
@@ -512,29 +527,24 @@ function Panel({
     return (
       <View style={{ padding: space.md, paddingBottom: space.md + bottom, gap: space.sm, backgroundColor: c.bg, borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
         <Notice kind={done.error ? 'warn' : 'ok'}>
-          {done.error ?? (done.duplicate ? 'Bu ilan zaten başvuruldu olarak kayıtlı.' : done.via === 'easy_apply' ? 'Easy Apply başvurusu kaydedildi.' : 'Başvurun kaydedildi. İlan "Başvuruldu" oldu.')}
+          {done.error ?? (done.duplicate ? 'Zaten başvuruldu' : done.via === 'easy_apply' ? 'Easy Apply başvurusu kaydedildi' : 'Başvuru kaydedildi')}
         </Notice>
         <Button kind="primary" icon="arrow-back" title="İlana dön" onPress={onBack} />
       </View>
     );
   }
-  const summary = t.frames === 0 ? (noForm ? 'Bu sayfa ilan sayfası, başvuru formu değil.' : 'Form aranıyor') : `${t.filled} alan dolu, ${t.missing} eksik${t.filesOk ? `, ${t.filesOk} dosya eklendi` : ''}`;
+  const status = statusLine({ totals: t, noForm, asking, packetWait, ai, error: engineErr, loading });
   return (
     <View style={{ backgroundColor: c.bg, borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border, paddingBottom: bottom, maxHeight: open ? '55%' : undefined }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingTop: space.sm }} testID="submit-strip">
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.maybe }} />
         <Txt variant="small" weight="500" style={{ flex: 1 }}>
-          Kontrol et, Gönder'e sen bas. Uygulama göndermez.
+          Gönder'e sen bas
         </Txt>
       </View>
-      {packetWait === 'waiting' ? (
-        <Row style={{ paddingHorizontal: space.md, paddingTop: space.sm }}>
-          <ActivityIndicator size="small" color={c.primary} />
-          <Txt variant="small" style={{ flex: 1 }}>{`${ai} CV ve ön yazını hazırlıyor. Hazır olunca forma ekleyeceğim.`}</Txt>
-        </Row>
-      ) : packetWait === 'failed' ? (
+      {packetWait === 'failed' ? (
         <Txt variant="small" color="danger" style={{ paddingHorizontal: space.md, paddingTop: space.sm }}>
-          CV hazırlanamadı. Formu CV olmadan dolduruyorum, dosya alanını kendin seç.
+          CV hazırlanamadı. Dosya alanını kendin seç.
         </Txt>
       ) : null}
       {noForm ? (
@@ -542,26 +552,24 @@ function Panel({
           {t.openLinks[0] ? (
             <Button small kind="primary" title="Başvuru sayfasını aç" onPress={() => onOpenLink(t.openLinks[0].href)} />
           ) : (
-            <Txt variant="small" muted>Sayfadaki başvuru düğmesine bas, form açılınca dolduracağım.</Txt>
+            <Txt variant="small" muted>Sayfadaki başvuru düğmesine bas.</Txt>
           )}
         </View>
       ) : null}
       <Pressable accessibilityRole="button" accessibilityLabel="Doldurma paneli" onPress={() => setOpen((o) => !o)} style={{ flexDirection: 'row', alignItems: 'center', padding: space.md, gap: space.sm }}>
-        <Txt weight="600" style={{ flex: 1 }}>
-          {summary}
-        </Txt>
+        <StatusText status={status} />
         <Ionicons name={open ? 'chevron-down' : 'chevron-up'} size={20} color={c.muted} />
       </Pressable>
       {open ? (
         <ScrollView contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.md, gap: space.sm }}>
           {prepNote ? <Notice kind="info">{prepNote}</Notice> : null}
           {engineErr ? <Notice kind="err">{engineErr}</Notice> : null}
-          {t.filesFailed ? <Notice kind="warn">{`${t.filesFailed} dosya alanına dosya eklenemedi; alanı kendin seç.`}</Notice> : null}
+          {t.filesFailed ? <Notice kind="warn">{`${t.filesFailed} dosya eklenemedi. Alanı kendin seç.`}</Notice> : null}
           {t.missingItems.length ? (
             <View style={{ gap: space.xs }}>
               <Txt weight="600">Eksik alanlar</Txt>
               <Txt variant="small" muted>
-                Sayfada sarı çerçeveyle işaretli.
+                Sarı çerçeveli
               </Txt>
               {t.missingItems.map((m) => (
                 <Txt key={`${m.frameId}:${m.key}`} variant="small">
@@ -580,6 +588,19 @@ function Panel({
           {!packet ? <Txt muted variant="small">Bu ilan için paket yok. Başvuran bilgileri ve kayıtlı cevaplar kullanıldı.</Txt> : null}
         </ScrollView>
       ) : null}
+    </View>
+  );
+}
+
+/** Tek satır durum: spinner + kısa veri. */
+function StatusText({ status }: { status: Status }) {
+  const { c } = useTheme();
+  return (
+    <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm }} testID="status-line" accessibilityLiveRegion="polite">
+      {status.busy ? <ActivityIndicator size="small" color={c.primary} /> : null}
+      <Txt weight="600" numberOfLines={1} color={status.tone === 'err' ? 'danger' : undefined} style={{ flex: 1 }}>
+        {status.text}
+      </Txt>
     </View>
   );
 }

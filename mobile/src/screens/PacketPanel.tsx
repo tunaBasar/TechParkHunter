@@ -53,7 +53,7 @@ export function useCreatePacket(jobId: string) {
   return useAction((force: boolean) => api.packets.create(jobId, force), {
     onSuccess: (pk: Packet) => qc.setQueryData(packetKey(jobId), pk),
     onError: (e) => {
-      toast(e instanceof ApiError && e.status === 409 && /sağlayıcı/i.test(e.message) ? 'CV ve ön yazı görevi için sağlayıcı atanmamış.' : errMsg(e), 'err');
+      toast(e instanceof ApiError && e.status === 409 && /sağlayıcı/i.test(e.message) ? 'CV için yapay zeka atanmamış' : errMsg(e), 'err');
       return true;
     },
   });
@@ -67,7 +67,7 @@ export function PacketLine({ jobId }: { jobId: string }) {
   const p = q.data;
   if (q.isLoading) return null;
   const [dot, text]: [keyof typeof c, string] = !p
-    ? ['faint', 'CV ve ön yazı henüz yok']
+    ? ['faint', 'CV ve ön yazı yok']
     : p.status === 'generating'
       ? ['maybe', 'CV ve ön yazı hazırlanıyor']
       : p.status === 'failed'
@@ -83,7 +83,7 @@ export function PacketLine({ jobId }: { jobId: string }) {
       </Txt>
       {p?.status === 'generating' ? <ActivityIndicator size="small" color={c.maybe} /> : null}
       {!p || p.status === 'failed' ? (
-        <Button small kind="ghost" title={p ? 'Tekrar dene' : 'Şimdi hazırla'} icon="documents-outline" busy={create.isPending} onPress={() => create.mutate(!!p)} />
+        <Button small kind="ghost" title={p ? 'Tekrar dene' : 'Hazırla'} icon="documents-outline" busy={create.isPending} onPress={() => create.mutate(!!p)} />
       ) : null}
     </Row>
   );
@@ -113,7 +113,7 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
   useEffect(() => {
     if (prevStatus === 'generating' && p?.status === 'ready') {
       success();
-      toast('Paket hazır.');
+      toast('Paket hazır');
       qc.invalidateQueries({ queryKey: ['job', jobId] });
     }
     setPrevStatus(p?.status ?? null);
@@ -125,11 +125,11 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
   const save = useAction(() => api.packets.patch(p!.id, { cover_letter: cover, answers }), {
     onSuccess: (pk) => {
       setPacket(pk);
-      toast(pk.edit_warnings.length ? 'Kaydedildi, uyarıları kontrol et.' : 'Kaydedildi.', pk.edit_warnings.length ? 'err' : 'ok');
+      toast(pk.edit_warnings.length ? 'Kaydedildi, uyarılara bak' : 'Kaydedildi', pk.edit_warnings.length ? 'err' : 'ok');
     },
   });
   const applied = useAction(() => api.packets.applied(p!.id), {
-    ok: 'Başvuru kaydedildi.',
+    ok: 'Başvuru kaydedildi',
     invalidate: [['job', jobId], ['jobs'], ['applications']],
     onSuccess: (pk) => {
       setPacket(pk);
@@ -163,23 +163,15 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
       {q.isLoading ? <Txt muted>Yükleniyor</Txt> : null}
       {q.isError ? <Notice kind="err" action={<Button small title="Tekrar dene" onPress={() => q.refetch()} />}>{errMsg(q.error)}</Notice> : null}
 
-      {q.isSuccess && !p ? (
-        <Stack>
-          <Txt variant="small" muted>
-            Bu ilana özel tek sayfalık CV, ön yazı ve form cevapları Hayat Belgenden yazılır. Belgede olmayan bir şey eklenmez.
-          </Txt>
-        </Stack>
-      ) : null}
-
       {p?.status === 'generating' ? (
         <Notice kind="info" icon="hourglass-outline">
-          CV, ön yazı ve cevaplar yazılıp doğrulanıyor. Birkaç dakika sürebilir, ekrandan çıkabilirsin.
+          Hazırlanıyor
         </Notice>
       ) : null}
 
       {p?.status === 'failed' ? (
         <Stack>
-          <Notice kind="warn">{p.error || 'Paket üretilemedi.'}</Notice>
+          <Notice kind="warn">{p.error || 'Paket üretilemedi'}</Notice>
           <Button title="Tekrar dene" icon="refresh" busy={create.isPending} onPress={() => create.mutate(true)} />
         </Stack>
       ) : null}
@@ -200,7 +192,7 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
           </Row>
 
           {p.removed.length > 0 ? (
-            <Disclosure title={`Doğrulayıcının çıkardığı ${p.removed.length} cümle`}>
+            <Disclosure title={`Çıkarılan ${p.removed.length} cümle`}>
               {p.removed.map((r, i) => (
                 <View key={i} style={{ borderLeftWidth: 3, borderLeftColor: c.danger, paddingLeft: space.sm }}>
                   <Txt variant="small" style={{ textDecorationLine: 'line-through' }}>
@@ -214,7 +206,7 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
             </Disclosure>
           ) : null}
           {p.rewrites.length > 0 ? (
-            <Disclosure title={`Doğrulayıcının yeniden yazdığı ${p.rewrites.length} cümle`}>
+            <Disclosure title={`Yeniden yazılan ${p.rewrites.length} cümle`}>
               {p.rewrites.map((r, i) => (
                 <View key={i} style={{ borderLeftWidth: 3, borderLeftColor: c.maybe, paddingLeft: space.sm, gap: 2 }}>
                   <Txt variant="small" muted style={{ textDecorationLine: 'line-through' }}>
@@ -241,7 +233,7 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
             <Field
               key={`${a.key}-${i}`}
               label={a.question || a.key}
-              hint={a.source === 'profile' ? 'Arama Profilinden alındı' : undefined}
+              hint={a.source === 'profile' ? 'Arama Profilinden' : undefined}
               multiline
               style={{ minHeight: 72 }}
               value={a.answer}
@@ -252,7 +244,7 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
           {p.edit_warnings.length > 0 ? (
             <Notice kind="warn">
               <Txt variant="small" weight="700" color="maybe">
-                Düzenlemende Hayat Belgesinde bulunmayan ifadeler var:
+                Hayat Belgesinde yok:
               </Txt>
               {p.edit_warnings.map((w) => (
                 <Txt key={w} variant="small" color="maybe">
@@ -275,7 +267,7 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
       <ConfirmSheet
         visible={askApplied}
         title="Başvuru kaydedilsin mi?"
-        text="Bu ilana başvurduğunu kaydedeyim mi? Başvurularım listesine eklenir."
+        text="Başvurularım'a eklenir."
         confirmLabel="Evet, başvurdum"
         busy={applied.isPending}
         onClose={() => setAskApplied(false)}

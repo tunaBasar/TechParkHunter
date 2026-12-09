@@ -259,6 +259,29 @@ async def run_user_submit(browser):
     await ctx.close()
 
 
+async def run_user_focus(browser):
+    print("[Kullanıcı eksik alana dokunur -> odak korunur]")
+    ctx, page, navs, posts = await new_page(browser)
+    await page.goto(f"http://127.0.0.1:{PARENT_PORT}/kariyernet_synthetic.html", wait_until="load")
+    await page.wait_for_timeout(300)
+    await send(page.main_frame, fill_msg())
+    await page.wait_for_timeout(800)
+    await page.click("#kn-q1")  # gerçek (isTrusted) dokunuş, eksik alan
+    await page.wait_for_timeout(300)
+    n0 = len([m for m in await out(page.main_frame) if m["type"] == "fill_result"])
+    await page.evaluate("document.querySelector('#kn-q1').classList.add('is-focused'); document.body.insertAdjacentHTML('beforeend', '<p class=hint>Zorunlu</p>')")
+    await page.wait_for_timeout(1200)
+    msgs = await out(page.main_frame)
+    active = await page.evaluate("document.activeElement && document.activeElement.id")
+    check(active == "kn-q1", f"kullanıcının alanı odakta kalır ({active})")
+    check(any(m["type"] == "user_active" for m in msgs), "user_active gönderildi")
+    check(len([m for m in msgs if m["type"] == "fill_result"]) >= n0, "yeniden tarama çalıştı")
+    await page.keyboard.type("45000")
+    check(await page.input_value("#kn-q1") == "45000", "kullanıcı yazabildi")
+    check(not posts and not [u for u in navs if "submitted" in u], f"gönderim yok ({posts})")
+    await ctx.close()
+
+
 async def main():
     s1, s2 = serve(PARENT_PORT), serve(CHILD_PORT)
     try:
@@ -268,6 +291,7 @@ async def main():
                 await run_case(browser, name, ats, mf, fs)
             await run_iframe(browser)
             await run_easy_apply_submit(browser)
+            await run_user_focus(browser)
             await run_user_submit(browser)
             await browser.close()
     finally:

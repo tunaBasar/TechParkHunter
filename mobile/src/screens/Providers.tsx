@@ -41,18 +41,18 @@ export default function Providers() {
 
   const test = useAction((p: Provider) => api.ai.testProvider(p.id), {
     invalidate: [['providers']],
-    onSuccess: (res) => toast(res.ok ? 'Bağlantı başarılı.' : res.error || 'Bağlantı başarısız.', res.ok ? 'ok' : 'err'),
+    onSuccess: (res) => toast(res.ok ? 'Bağlantı çalışıyor' : res.error || 'Bağlanamadı', res.ok ? 'ok' : 'err'),
   });
   const remove = useAction((p: Provider) => api.ai.removeProvider(p.id), { ok: 'Sağlayıcı silindi.', invalidate: [['providers'], ['routing']], onSuccess: () => setDel(null) });
   const assign = useAction((next: Routing) => api.ai.setRouting(next), {
-    ok: 'Atama kaydedildi.',
+    ok: 'Kaydedildi',
     onSuccess: (res) => qc.setQueryData(['routing'], res),
     onError: () => {
       void routing.refetch();
     },
   });
   const preset = useAction((p: Provider) => api.ai.preset(p.id), {
-    ok: 'Öneriler uygulandı.',
+    ok: 'Uygulandı',
     onSuccess: (res) => {
       qc.setQueryData(['routing'], res);
       setPresetFor(null);
@@ -65,7 +65,7 @@ export default function Providers() {
     assign.mutate({ ...r, [k]: id, models: { ...(r.models ?? {}), [k]: id ? model : null }, thinking: { ...(r.thinking ?? {}), [k]: id ? thinking : null } });
   };
   function openTask(k: RoutingTask) {
-    if (!list.length) return toast('Önce bir sağlayıcı ekle.', 'err');
+    if (!list.length) return toast('Sağlayıcı yok', 'err');
     setPickProv(r?.[k] ?? '');
     setPickModel(r?.models?.[k] ?? '');
     setPickThink(r?.thinking?.[k] ?? null);
@@ -85,7 +85,7 @@ export default function Providers() {
       ) : prov.isError ? (
         <ErrorBox error={prov.error} onRetry={() => prov.refetch()} />
       ) : list.length === 0 ? (
-        <Notice kind="warn">Henüz sağlayıcı yok. Aşağıdan ekle, yoksa ilanlar değerlendirilemez.</Notice>
+        <Notice kind="warn">Sağlayıcı yok</Notice>
       ) : (
         list.map((p) => {
           const [l, tone] = ST[p.status] ?? [p.status || 'Bilinmiyor', 'skip'];
@@ -115,14 +115,14 @@ export default function Providers() {
 
       <SectionTitle>Görev bazında atama</SectionTitle>
       {recsMissing ? (
-        <Notice kind="info">{recs.error instanceof ApiError && recs.error.status === 404 ? 'Model önerileri henüz sunucuda yok; atamaları elle yapabilirsin.' : 'Öneriler yüklenemedi; atamaları elle yapabilirsin.'}</Notice>
+        <Notice kind="info">{recs.error instanceof ApiError && recs.error.status === 404 ? 'Sunucu model önerisi vermiyor' : 'Öneriler yüklenemedi'}</Notice>
       ) : recs.data?.checked_at ? (
-        <Txt variant="tiny" muted>{`Öneriler tavsiyedir, istediğin modeli seçebilirsin. Son kontrol: ${fmtDate(recs.data.checked_at)}`}</Txt>
+        <Txt variant="tiny" muted>{`Öneriler ${fmtDate(recs.data.checked_at)}`}</Txt>
       ) : null}
       {routing.isError ? <ErrorBox error={routing.error} onRetry={() => routing.refetch()} /> : null}
       {r ? (
         <Card style={{ paddingVertical: 0 }}>
-          {TASKS.map(([key, label, hint]) => {
+          {TASKS.map(([key, label]) => {
             const k = key as RoutingTask;
             const p = provOf(r[k]);
             const model = r.models?.[k] ?? null;
@@ -132,7 +132,7 @@ export default function Providers() {
             const now = p ? [p.label, model, think ? `düşünme ${THINK[think] ?? think}` : null].filter(Boolean).join(', ') : 'Atanmadı';
             return (
               <View key={k}>
-                <ListRow title={label} subtitle={`${hint}\n${now}`} chevron onPress={() => openTask(k)} />
+                <ListRow title={label} subtitle={now} chevron onPress={() => openTask(k)} />
                 {rec ? (
                   <Stack gap={4} style={{ paddingBottom: space.sm }}>
                     <Txt variant="tiny" muted>{recText(rec)}</Txt>
@@ -149,7 +149,7 @@ export default function Providers() {
       <Card>
         <ProviderForm
           onAdded={() => {
-            toast('Sağlayıcı eklendi.');
+            toast('Sağlayıcı eklendi');
             void qc.invalidateQueries({ queryKey: ['providers'] });
           }}
         />
@@ -164,7 +164,7 @@ export default function Providers() {
         </Row>
         {pickProv ? (
           <>
-            <Field label="Model" hint="Boş bırakırsan sağlayıcının varsayılan modeli kullanılır." value={pickModel} onChangeText={setPickModel} autoCapitalize="none" autoCorrect={false} placeholder="opus, sonnet" />
+            <Field label="Model" placeholder="Varsayılan" value={pickModel} onChangeText={setPickModel} autoCapitalize="none" autoCorrect={false} />
             <Txt variant="small" weight="700">Düşünme seviyesi</Txt>
             <Row style={{ flexWrap: 'wrap' }}>
               <Chip label="Varsayılan" selected={pickThink == null} onPress={() => setPickThink(null)} />
@@ -182,13 +182,13 @@ export default function Providers() {
       <ConfirmSheet
         visible={!!presetFor}
         title="Tüm öneriler uygulansın mı?"
-        text={`“${presetFor?.label ?? ''}” tüm görevlere önerilen model ve düşünme seviyesiyle atanır. Mevcut atamalar değişir; sonra istediğin görevi elle değiştirebilirsin.`}
+        text={`Mevcut atamalar “${presetFor?.label ?? ''}” ile değişir.`}
         confirmLabel="Uygula"
         busy={preset.isPending}
         onClose={() => setPresetFor(null)}
         onConfirm={() => presetFor && preset.mutate(presetFor)}
       />
-      <ConfirmSheet visible={!!del} danger title="Sağlayıcı silinsin mi?" text={`“${del?.label ?? ''}” silinir, atandığı görevler boşta kalır.`} confirmLabel="Sil" busy={remove.isPending} onClose={() => setDel(null)} onConfirm={() => del && remove.mutate(del)} />
+      <ConfirmSheet visible={!!del} danger title="Sağlayıcı silinsin mi?" text={`“${del?.label ?? ''}” atandığı görevlerden kalkar.`} confirmLabel="Sil" busy={remove.isPending} onClose={() => setDel(null)} onConfirm={() => del && remove.mutate(del)} />
     </Screen>
   );
 }

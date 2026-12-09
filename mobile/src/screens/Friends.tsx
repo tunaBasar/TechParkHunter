@@ -19,7 +19,7 @@ export default function Friends() {
   if (!showFriends(user)) {
     return (
       <Screen>
-        <Empty icon="lock-closed-outline" title="Bu işlem için yetkin yok.">Arkadaşlar ekranı yalnızca yöneticiye açık.</Empty>
+        <Empty icon="lock-closed-outline" title="Yalnız yönetici" />
       </Screen>
     );
   }
@@ -48,14 +48,14 @@ function FriendsBody() {
 
   async function copy(code: string) {
     await Clipboard.setStringAsync(code);
-    toast('Kod kopyalandı.');
+    toast('Kopyalandı');
   }
   async function share(code: string) {
     const message = inviteMessage(server, code);
     try {
       if (Platform.OS === 'web' && !(globalThis.navigator as Navigator | undefined)?.share) {
         await Clipboard.setStringAsync(message);
-        toast('Mesaj kopyalandı.');
+        toast('Kopyalandı');
       } else await Share.share({ message });
     } catch (e) {
       toast(errMsg(e), 'err');
@@ -67,7 +67,7 @@ function FriendsBody() {
       <SectionTitle>Yeni davet</SectionTitle>
       <Card>
         <Stack>
-          <Field label="Not" value={note} onChangeText={setNote} hint="Kime verdiğini hatırlaman için." onSubmitEditing={() => create.mutate()} />
+          <Field label="Not" value={note} onChangeText={setNote} onSubmitEditing={() => create.mutate()} />
           <Button title="Davet oluştur" icon="person-add-outline" kind="primary" busy={create.isPending} onPress={() => create.mutate()} />
         </Stack>
       </Card>
@@ -87,7 +87,7 @@ function FriendsBody() {
 
       <SectionTitle>Davetler</SectionTitle>
       {invites.isLoading ? <Loading /> : invites.isError ? <ErrorBox error={invites.error} onRetry={() => invites.refetch()} /> : (invites.data ?? []).length === 0 ? (
-        <Txt muted>Henüz davet yok.</Txt>
+        <Txt muted>Davet yok</Txt>
       ) : (
         <Card style={{ paddingVertical: 0 }}>
           {(invites.data ?? []).map((i) => {

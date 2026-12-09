@@ -18,7 +18,7 @@ const REASON_TONE: Record<CheckReason, Tone> = { verified: 'ok', not_logged_in: 
 
 export const NEEDS_RECONNECT_TEXT = 'Sunucudaki oturum kopmuş, yeniden bağlan';
 
-export const PHONE_ONLY_TEXT = 'Telefonda bağlı. İlanlar telefondan alınır, başvuru telefondan yapılır.';
+export const PHONE_ONLY_TEXT = 'Telefonda bağlı';
 
 /** Sunucu satırı. Sunucuya erişemeyen sitede (Indeed) çerez gönderilmez, sunucu durumu gösterilmez. */
 export function serverLine(site: Pick<LiveSite, 'server_reachable'> & { check?: LiveSite['check']; site?: string }, st: SiteStatus | undefined): { tone: Tone; text: string } | null {
@@ -28,7 +28,7 @@ export function serverLine(site: Pick<LiveSite, 'server_reachable'> & { check?: 
   if (!st || (!st.cookies_present && !st.last_check)) return { tone: 'info', text: 'Sunucuda oturum yok, bağlan' };
   if (st.last_check?.reason === 'rate_limited') return { tone: 'warn', text: REASON_TEXT.rate_limited };
   if (st.needs_reconnect) return { tone: 'warn', text: NEEDS_RECONNECT_TEXT };
-  if (!st.last_check) return { tone: 'info', text: 'Çerezler sunucuda, henüz kontrol edilmedi' };
+  if (!st.last_check) return { tone: 'info', text: 'Çerezler sunucuda, kontrol edilmedi' };
   return { tone: REASON_TONE[st.last_check.reason], text: REASON_TEXT[st.last_check.reason] };
 }
 

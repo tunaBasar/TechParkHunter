@@ -1,7 +1,7 @@
 import * as S from '@/api/schemas';
 import { atsOf, evalOf, isTime } from '@/lib/format';
 import { lruInsert, lruTouch } from '@/lib/cvCache';
-import { NUM, SCHEDULE_HINT, buildSettingsPayload, checkSchedule } from '@/screens/Settings';
+import { NUM, buildSettingsPayload, checkSchedule } from '@/screens/Settings';
 
 // Örnekler GERÇEK backend biçiminden (backend/app/**, ~/.jcode/scratch/ui_real/get_shapes.json).
 test('Settings gerçek yanıtı', () => {
@@ -90,7 +90,6 @@ test('zamanlanmış arama: SS:DD, tekrarsız, sıralı, en çok 3', () => {
   expect(checkSchedule(['08:00', '12:00', '18:00']).times).toHaveLength(3);
   expect(checkSchedule(['08:00', '12:00', '18:00', '21:00']).error).toMatch(/En çok 3/);
   expect(checkSchedule([]).times).toEqual([]);
-  expect(SCHEDULE_HINT).toBe('Açıksa Claude bu saatlerde kendiliğinden arar. Kullanım hakkını harcar.');
 });
 
 test('Ayarlar: search_schedule okunur, auto_packet atılır', () => {

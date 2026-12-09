@@ -76,5 +76,5 @@ test('Bugün: provider.note varsa gösterilir, yoksa eski metin', async () => {
   expect(screen.getByText("Claude'un kullanım sınırı doldu, 13:30'da devam edecek.")).toBeTruthy();
   unmount();
   await wrap(<ProviderNote ai="Claude" provider={{}} />);
-  expect(screen.getByText(/Claude bağlantısında sorun var/)).toBeTruthy();
+  expect(screen.getByText(/Claude bağlanamadı/)).toBeTruthy();
 });

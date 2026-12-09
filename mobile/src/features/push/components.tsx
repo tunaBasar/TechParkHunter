@@ -9,11 +9,11 @@ import { openApk, useAppUpdate, useDeviceState, usePushStatus, useUnreadCount } 
 
 const DEVICE_TEXT = {
   pending: 'Kontrol ediliyor',
-  registered: 'Açık (bu cihaz kayıtlı)',
-  no_firebase: 'Firebase kurulmadı: bildirimler uygulama açıkken gelir',
-  denied: 'İzin verilmedi: Android ayarlarından aç',
+  registered: 'Açık',
+  no_firebase: 'Yalnız uygulama açıkken',
+  denied: 'İzin yok. Android ayarlarından aç.',
   unsupported: 'Bu platformda yok',
-  error: 'Kayıt başarısız, sonra tekrar denenecek',
+  error: 'Kayıt başarısız',
 } as const;
 
 /** Ayarlar için tek satır: "Bildirim: " */
@@ -65,7 +65,7 @@ export function AppUpdateCard() {
   const notifyOn = notifyCaptureEnabled();
   const viaServer = !notifyOn && v.variant === 'notify';
   const url = notifyOn && v.apk_url_notify ? v.apk_url_notify : v.apk_url;
-  const hint = notifyOn ? (v.apk_url_notify ? 'Kurarken Play Protect engellerse taramayı bir kez kapat.' : 'Bu güncellemede bildirim yakalama yok.') : viaServer ? 'Bu sürüm bildirimleri yakalar. Kurarken Play Protect engellerse taramayı bir kez kapat.' : null;
+  const hint = notifyOn ? (v.apk_url_notify ? 'Play Protect engellerse taramayı bir kez kapat.' : 'Bildirim yakalama yok') : viaServer ? 'Play Protect engellerse taramayı bir kez kapat.' : null;
   return (
     <Card>
       <Notice
@@ -73,7 +73,7 @@ export function AppUpdateCard() {
         icon="cloud-download-outline"
         action={<Button small kind="primary" icon="download-outline" title="APK'yı indir" onPress={() => openApk(url, (m) => toast(m, 'err'))} />}
       >
-        <Txt weight="700" style={{ fontSize: font.body }}>{`Yeni sürüm var: ${v.version}`}</Txt>
+        <Txt weight="700" style={{ fontSize: font.body }}>{`Sürüm ${v.version}`}</Txt>
         <Txt variant="small" muted>{`Yüklü: ${v.current}${v.notes ? `, ${v.notes}` : ''}`}</Txt>
         {hint ? <Txt variant="small" muted>{hint}</Txt> : null}
       </Notice>

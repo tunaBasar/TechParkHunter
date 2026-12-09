@@ -22,7 +22,7 @@ beforeEach(() => mockOpen.mockClear());
 test('bildirimli açık ve adres var: bildirimli APK açılır', async () => {
   mockOn = true; mockData = { ...base, apk_url_notify: 'https://x/n.apk' };
   await render(<AppUpdateCard />);
-  expect(screen.getByText('Kurarken Play Protect engellerse taramayı bir kez kapat.')).toBeTruthy();
+  expect(screen.getByText('Play Protect engellerse taramayı bir kez kapat.')).toBeTruthy();
   await fireEvent.press(screen.getByText("APK'yı indir"));
   expect(mockOpen.mock.calls[0][0]).toBe('https://x/n.apk');
 });
@@ -30,7 +30,7 @@ test('bildirimli açık ve adres var: bildirimli APK açılır', async () => {
 test('bildirimli açık ama adres yok: uyarı ve varsayılan APK', async () => {
   mockOn = true; mockData = { ...base, apk_url_notify: null };
   await render(<AppUpdateCard />);
-  expect(screen.getByText('Bu güncellemede bildirim yakalama yok.')).toBeTruthy();
+  expect(screen.getByText('Bildirim yakalama yok')).toBeTruthy();
   await fireEvent.press(screen.getByText("APK'yı indir"));
   expect(mockOpen.mock.calls[0][0]).toBe('https://x/a.apk');
 });
@@ -46,7 +46,7 @@ test('bildirimli kapalı: bugünkü davranış', async () => {
 test('normal derleme, sunucu notify sürümü verdi: tek satır ve apk_url', async () => {
   mockOn = false; mockData = { ...base, variant: 'notify', apk_url_notify: 'https://x/a.apk' };
   await render(<AppUpdateCard />);
-  expect(screen.getByText('Bu sürüm bildirimleri yakalar. Kurarken Play Protect engellerse taramayı bir kez kapat.')).toBeTruthy();
+  expect(screen.getByText('Play Protect engellerse taramayı bir kez kapat.')).toBeTruthy();
   await fireEvent.press(screen.getByText("APK'yı indir"));
   expect(mockOpen.mock.calls[0][0]).toBe('https://x/a.apk');
 });

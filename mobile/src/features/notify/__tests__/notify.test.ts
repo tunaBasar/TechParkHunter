@@ -83,7 +83,7 @@ describe('yükleme', () => {
 
 describe('metinler', () => {
   it('kısa ve parantezsiz', () => {
-    expect(T.intro).toBe('LinkedIn, Indeed gibi iş uygulamalarının bildirimlerini kaydeder. Diğer uygulamaların bildirimlerine bakılmaz.');
+    expect(T.intro).toBe('LinkedIn, Indeed ve diğer iş uygulamaları');
     const all: string[] = Object.values(T).flatMap((v): string[] =>
       typeof v === 'string' ? [v] : typeof v === 'function' ? [v(3)] : [...(v as readonly string[])],
     );

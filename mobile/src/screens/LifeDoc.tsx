@@ -29,10 +29,10 @@ export default function LifeDoc() {
     try {
       const f = await pickFile(DOC_TYPES);
       if (!f) return;
-      if (!OK_EXT.test(f.name)) return toast('Yalnızca .md, .txt ya da .pdf yükleyebilirsin.', 'err');
+      if (!OK_EXT.test(f.name)) return toast('Yalnız .md, .txt ya da .pdf', 'err');
       setUploading(true);
       await api.knowledge.upload(f);
-      toast('Dosya yüklendi.');
+      toast('Yüklendi');
       await docs.refetch();
     } catch (e) {
       toast(errMsg(e), 'err');
@@ -44,18 +44,18 @@ export default function LifeDoc() {
   const enrich = useAction(() => api.knowledge.enrich(), { ok: 'Linkler taranıyor, öneriler birazdan burada olacak.', invalidate: [['enrich'], ['suggestions']] });
   const decide = useAction(({ id, ok }: { id: string | number; ok: boolean }) => api.knowledge.decide(id, ok), {
     invalidate: [['suggestions'], ['docs']],
-    onSuccess: (_, a) => toast(a.ok ? 'Belgene eklendi.' : 'Reddedildi.'),
+    onSuccess: (_, a) => toast(a.ok ? 'Eklendi' : 'Reddedildi'),
   });
 
   const pending = (sug.data ?? []).filter((s) => s.status === 'pending');
   const s = st.data;
   const last = s?.last;
-  const stText = s?.running ? 'Taranıyor' : last?.error ? `Hata: ${last.error}` : last ? `${last.read ?? 0} link okundu, ${last.suggestions ?? 0} öneri` : 'Henüz taranmadı';
+  const stText = s?.running ? 'Taranıyor' : last?.error ? `Hata: ${last.error}` : last ? `${last.read ?? 0} link okundu, ${last.suggestions ?? 0} öneri` : 'Taranmadı';
 
   return (
     <Screen refresh={refresh}>
       <Txt variant="small" muted>
-        Yaptığın her şeyin anlatıldığı belgeler. Markdown, metin ya da PDF. CV, ön yazı ve cevaplar yalnızca buradaki bilgilerle yazılır.
+        .md, .txt ya da .pdf
       </Txt>
       <Button title="Dosya yükle" icon="cloud-upload-outline" kind="primary" busy={uploading} onPress={upload} />
       {docs.isLoading ? (
@@ -63,8 +63,7 @@ export default function LifeDoc() {
       ) : docs.isError ? (
         <ErrorBox error={docs.error} onRetry={() => docs.refetch()} />
       ) : !docs.data?.length ? (
-        <Empty icon="document-text-outline" title="Henüz belge yok">
-          Hayat Belgeni yükle, tüm CV ve yazılar bundan beslenir.
+        <Empty icon="document-text-outline" title="Belge yok">
         </Empty>
       ) : (
         <Card style={{ paddingVertical: 0 }}>
@@ -83,9 +82,6 @@ export default function LifeDoc() {
       <SectionTitle right={<Button small title="Linkleri tara" icon="search-outline" busy={enrich.isPending || !!s?.running} onPress={() => enrich.mutate(undefined)} />}>
         Zenginleştirme önerileri
       </SectionTitle>
-      <Txt variant="small" muted>
-        Belgendeki GitHub, portfolyo ve Medium linkleri okunup öneri çıkarılır. Her ekleme senin onayınla girer.
-      </Txt>
       {s ? (
         <Stack gap={4}>
           <Txt variant="small" muted accessibilityRole="text">{`Durum: ${stText}`}</Txt>
@@ -99,7 +95,7 @@ export default function LifeDoc() {
       ) : sug.isError ? (
         <ErrorBox error={sug.error} onRetry={() => sug.refetch()} />
       ) : pending.length === 0 ? (
-        <Txt variant="small" muted>Bekleyen öneri yok.</Txt>
+        <Txt variant="small" muted>Öneri yok</Txt>
       ) : (
         pending.map((p) => (
           <Card key={String(p.id)}>
@@ -118,7 +114,7 @@ export default function LifeDoc() {
           </Card>
         ))
       )}
-      <ConfirmSheet visible={!!del} danger title="Belge silinsin mi?" text={`“${del?.filename ?? ''}” silinecek.`} confirmLabel="Sil" busy={remove.isPending} onClose={() => setDel(null)} onConfirm={() => del && remove.mutate(del)} />
+      <ConfirmSheet visible={!!del} danger title="Belge silinsin mi?" text={`“${del?.filename ?? ''}”`} confirmLabel="Sil" busy={remove.isPending} onClose={() => setDel(null)} onConfirm={() => del && remove.mutate(del)} />
     </Screen>
   );
 }

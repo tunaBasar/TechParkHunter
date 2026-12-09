@@ -60,7 +60,7 @@ export default function NotificationsScreen() {
           {q.isError ? <ErrorBox error={q.error} onRetry={() => q.refetch()} /> : null}
         </View>
       }
-      ListEmptyComponent={q.isLoading ? <Loading /> : <Empty icon="notifications-off-outline" title="Bildirim yok">Form hazır olunca, onay beklerken ya da bir sorun çıkınca burada görünür.</Empty>}
+      ListEmptyComponent={q.isLoading ? <Loading /> : <Empty icon="notifications-off-outline" title="Bildirim yok" />}
       renderItem={({ item: n }) => {
         const go = !!routeFor(n.url);
         return (

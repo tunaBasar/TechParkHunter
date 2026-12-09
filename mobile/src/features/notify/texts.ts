@@ -1,7 +1,7 @@
 /** Bildirim yakalama metinleri. Kısa, parantez içi açıklama yok. */
 export const T = {
   title: 'Bildirimleri yakala',
-  intro: 'LinkedIn, Indeed gibi iş uygulamalarının bildirimlerini kaydeder. Diğer uygulamaların bildirimlerine bakılmaz.',
+  intro: 'LinkedIn, Indeed ve diğer iş uygulamaları',
   granted: 'İzin var',
   denied: 'İzin yok',
   grant: 'İzin ver',
@@ -16,7 +16,7 @@ export const T = {
   ],
   apps: 'Uygulamalar',
   recent: 'Son yakalananlar',
-  none: 'Henüz bildirim yakalanmadı.',
+  none: 'Yakalanan bildirim yok',
   pending: (n: number) => `Gönderilmeyi bekleyen: ${n}`,
-  androidOnly: 'Bu özellik yalnız Android uygulamasında çalışır.',
+  androidOnly: 'Yalnız Android uygulamasında',
 } as const;

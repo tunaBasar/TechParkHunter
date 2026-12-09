@@ -35,7 +35,7 @@ describe('serverLine', () => {
   });
   it('kontrol yok / çerez yok', () => {
     expect(serverLine(srv, undefined)?.text).toBe('Sunucuda oturum yok, bağlan');
-    expect(serverLine(srv, st(null, true))?.text).toBe('Çerezler sunucuda, henüz kontrol edilmedi');
+    expect(serverLine(srv, st(null, true))?.text).toBe('Çerezler sunucuda, kontrol edilmedi');
   });
   it('sunucuya erişemeyen site (Indeed) için sunucu satırı yok', () => {
     expect(serverLine({ server_reachable: false }, st('blocked'))).toBeNull();

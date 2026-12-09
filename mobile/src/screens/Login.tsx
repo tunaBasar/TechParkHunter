@@ -68,9 +68,7 @@ export default function Login() {
         <View style={styles.head}>
           <Image source={require('../../assets/icon.png')} style={styles.logo} accessibilityIgnoresInvertColors accessible={false} />
           <Txt variant="h1">TechPark Hunter</Txt>
-          <Txt muted>
-            {setup ? 'İlk kurulum: kurulum kodunu gir, yönetici hesabını oluştur.' : register ? 'Davet kodunla hesap oluştur.' : 'Devam etmek için giriş yap.'}
-          </Txt>
+          {setup || register ? <Txt muted>{setup ? 'Yönetici hesabı' : 'Yeni hesap'}</Txt> : null}
         </View>
 
         {advanced ? (
@@ -116,7 +114,7 @@ export default function Login() {
                   onChangeText={setCode}
                   autoCapitalize="none"
                   autoCorrect={false}
-                  hint="Kod sunucuda data/setup_code.txt dosyasında ya da API günlüğünde."
+                  hint="data/setup_code.txt"
                 />
               ) : null}
               {register && !setup ? <Field label="Davet kodu" value={invite} onChangeText={setInvite} autoCapitalize="none" autoCorrect={false} /> : null}
@@ -143,7 +141,7 @@ export default function Login() {
                 textContentType={signup ? 'newPassword' : 'password'}
                 onSubmitEditing={signup ? undefined : submit}
                 returnKeyType={signup ? 'next' : 'go'}
-                hint={signup ? `En az ${MIN_PW} karakter.` : undefined}
+                hint={signup ? `En az ${MIN_PW} karakter` : undefined}
                 error={!signup ? fieldErr : undefined}
               />
               {signup ? (

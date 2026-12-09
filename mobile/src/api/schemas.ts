@@ -201,7 +201,10 @@ export const EvaluateBatch = anyDict;
 export const EvaluateOutdated = z
   .object({ evaluated: num(), candidates: num(), remaining_outdated: num(), skipped: str(), errors: z.array(z.unknown()).nullish() })
   .loose();
-export const EvalStats = z.object({ outdated_evals: num(), evaluated: num(), unevaluated: num() }).loose();
+export const EvalStats = z.object({ outdated_evals: num(), evaluated: num(), unevaluated: num(), evaluating: z.boolean().nullish() }).loose();
+/** POST /api/ai/stop: süren yapay zeka işini durdurur. */
+export const AiStop = z.object({ stopped: bool(), what: z.array(z.string()).nullish().transform((v) => v ?? []) }).loose();
+export type AiStop = z.infer<typeof AiStop>;
 
 export const Source = z
   .object({
@@ -346,6 +349,8 @@ export const PhoneSource = z
     // LinkedIn: ayrıntı adresi kalıbı ({id}) ve toplam ayrıntı sınırı; eski sunucuda yok.
     detail_url_template: z.string().nullish(),
     max_details: z.number().int().nonnegative().nullish(),
+    // Son 30 günde bu siteden kaydedilmiş external_id'ler: ayrıntısı yeniden çekilmez. Eski sunucuda yok.
+    known_ids: z.array(z.string()).nullish(),
   })
   .loose();
 export type PhoneSource = z.infer<typeof PhoneSource>;

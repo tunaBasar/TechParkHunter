@@ -3,7 +3,7 @@ import type { KeyboardTypeOptions, TextInputProps } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api';
 import { useAction } from '@/lib/hooks';
-import { Button, ErrorBox, Field, Loading, Notice, Screen } from '@/ui';
+import { Button, ErrorBox, Field, Loading, Screen } from '@/ui';
 
 const KB: Record<string, KeyboardTypeOptions> = { email: 'email-address', phone: 'phone-pad', linkedin: 'url', github: 'url', portfolio: 'url', postal_code: 'number-pad', graduation_year: 'number-pad' };
 const AUTO: Record<string, TextInputProps['autoComplete']> = { first_name: 'given-name', middle_name: 'name-middle', last_name: 'family-name', email: 'email', phone: 'tel', postal_code: 'postal-code', country: 'country', address: 'street-address' };
@@ -22,7 +22,6 @@ export default function Applicant() {
   if (q.isError || !q.data) return <Screen><ErrorBox error={q.error} onRetry={() => q.refetch()} /></Screen>;
   return (
     <Screen footer={<Button style={{ flex: 1 }} title={dirty ? 'Kaydet' : 'Kaydedildi'} kind="primary" icon="save-outline" disabled={!dirty} busy={save.isPending} onPress={() => save.mutate(undefined)} />}>
-      <Notice>Bu bilgiler başvuru formlarına ve CV başlığına girer. Şifre ve TC kimlik numarası burada tutulmaz, otomasyon bu alanları hiç doldurmaz.</Notice>
       {q.data.fields.map((f) => (
         <Field
           key={f.key}

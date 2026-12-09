@@ -1,5 +1,5 @@
 /**
- * Arama planı: telefonun LinkedIn ve Indeed'de ne arayacağı. Kısa hal, düzenleme ve "Claude'a yeniden hazırlat".
+ * Arama planı: telefonun LinkedIn ve Indeed'de ne arayacağı. Kısa hal, düzenleme ve yeniden hazırlatma.
  * Eski sunucuda uç yoksa (404) hiçbir şey gösterilmez.
  */
 import { useState } from 'react';
@@ -39,7 +39,7 @@ export function useSuggestPlan() {
   const router = useRouter();
   const toast = useToast();
   return useAction(() => api.searchPlan.suggest(), {
-    ok: 'Arama planı hazırlandı.',
+    ok: 'Arama planı hazır',
     invalidate: [['search-plan']],
     onError: (e) => {
       if (e instanceof ApiError && e.status === 409) {
@@ -50,7 +50,7 @@ export function useSuggestPlan() {
         return true;
       }
       if (e instanceof ApiError && e.status === 404) {
-        toast('Sunucu arama planını henüz desteklemiyor.', 'err');
+        toast('Sunucu arama planını desteklemiyor.', 'err');
         return true;
       }
       return false;
@@ -85,11 +85,11 @@ export function SearchPlanCard() {
         <Txt variant="title" style={{ flex: 1 }} accessibilityRole="header">Arama planı</Txt>
         {p ? <IconButton icon="create-outline" label="Arama planını düzenle" onPress={() => setEdit(true)} /> : null}
       </Row>
-      <Txt variant="small" muted={!p}>{p ? planSummary(p) : "Telefon LinkedIn ve Indeed'de bu plana göre arar. Henüz plan yok."}</Txt>
+      <Txt variant="small" muted={!p}>{p ? planSummary(p) : 'Plan yok'}</Txt>
       {p?.stale ? <Txt variant="small" color="maybe">{STALE_TEXT}</Txt> : null}
       <Row style={{ flexWrap: 'wrap' }}>
-        <Button small kind={p && !p.stale ? 'secondary' : 'primary'} icon="sparkles-outline" title={p ? "Claude'a yeniden hazırlat" : "Claude'a hazırlat"} busy={suggest.isPending} onPress={() => suggest.mutate(undefined)} />
-        {!p ? <Button small icon="create-outline" title="Kendim yazayım" onPress={() => setEdit(true)} /> : null}
+        <Button small kind={p && !p.stale ? 'secondary' : 'primary'} icon="sparkles-outline" title={p ? 'Yeniden hazırla' : 'Hazırla'} busy={suggest.isPending} onPress={() => suggest.mutate(undefined)} />
+        {!p ? <Button small icon="create-outline" title="Elle yaz" onPress={() => setEdit(true)} /> : null}
       </Row>
       {edit ? <PlanEditor initial={toInput(p)} onClose={() => setEdit(false)} /> : null}
     </Card>
@@ -108,7 +108,7 @@ function PlanEditor({ initial, onClose }: { initial: SearchPlanInput; onClose: (
   const [err, setErr] = useState('');
   const body: SearchPlanInput = { keywords: parseKeywords(kw), places: places.map((x) => ({ name: x.name.trim(), mode: x.mode })).filter((x) => x.name || x.mode === 'remote'), levels, posted_within_days: days };
   const save = useAction((b: SearchPlanInput) => api.searchPlan.put(b), {
-    ok: 'Arama planı kaydedildi.',
+    ok: 'Kaydedildi',
     onSuccess: (r) => {
       qc.setQueryData(['search-plan'], r);
       onClose();

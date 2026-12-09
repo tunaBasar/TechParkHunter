@@ -19,12 +19,12 @@ import { useToast } from '@/ui/Toast';
 
 type NumKey = 'ai_eval_threshold' | 'outreach_threshold' | 'daily_invite_limit' | 'daily_email_limit' | 'cv_retention_days' | 'phone_cv_cache';
 export const NUM: [NumKey, string, string, number, number][] = [
-  ['ai_eval_threshold', 'Yapay zeka değerlendirme eşiği', 'Bu ATS puanının üstündeki ilanlar yapay zekaya gider.', 0, 100],
-  ['outreach_threshold', 'Outreach eşiği', 'Yapay zeka puanı bunun üstündeki ilanlar için İK mail ve davet taslağı hazırlanır.', 0, 100],
+  ['ai_eval_threshold', 'Yapay zeka değerlendirme eşiği', '', 0, 100],
+  ['outreach_threshold', 'Outreach eşiği', '', 0, 100],
   ['daily_invite_limit', 'Günlük LinkedIn daveti sınırı', '', 0, 100],
   ['daily_email_limit', 'Günlük mail sınırı', '', 0, 100],
-  ['cv_retention_days', 'CV saklama süresi, gün', 'Gönderilmemiş paketlerin CV’leri bu süreden sonra silinir.', 1, 365],
-  ['phone_cv_cache', 'Telefonda tutulacak CV sayısı', 'Son açılan PDF’ler cihazda saklanır, yenisi gelince en eskisi silinir.', 1, 50],
+  ['cv_retention_days', 'CV saklama süresi, gün', '', 1, 365],
+  ['phone_cv_cache', 'Telefonda tutulacak CV sayısı', '', 1, 50],
 ];
 
 /** Formu doğrular; hata yoksa PUT gövdesini döner. */
@@ -41,7 +41,6 @@ export function buildSettingsPayload(form: Partial<Record<NumKey, string>>): { p
 }
 
 export const MAX_SEARCH_TIMES = 3;
-export const SCHEDULE_HINT = 'Açıksa Claude bu saatlerde kendiliğinden arar. Kullanım hakkını harcar.';
 
 /** Zamanlanmış arama saatleri: SS:DD, tekrarsız, sıralı, en çok 3. */
 export function checkSchedule(times: string[]): { times?: string[]; error?: string } {
@@ -71,8 +70,7 @@ function ScheduleCard({ data }: { data: SettingsT }) {
   };
   return (
     <Card>
-      <Txt variant="small" muted>{SCHEDULE_HINT}</Txt>
-      {!supported ? <Txt variant="small" muted>Sunucu bu ayarı henüz sunmuyor.</Txt> : null}
+      {!supported ? <Txt variant="small" muted>Sunucu bu ayarı desteklemiyor.</Txt> : null}
       <Toggle label="Otomatik arama" value={cur.enabled} disabled={!supported || save.isPending} onChange={(v) => put(v, cur.times)} />
       <Row style={{ flexWrap: 'wrap' }}>
         {cur.times.map((t) => (
@@ -105,7 +103,7 @@ function ScheduleCard({ data }: { data: SettingsT }) {
 }
 
 export const EASY_APPLY_WARNING =
-  'LinkedIn sözleşmesi otomasyonu yasaklar. Easy Apply modunu açarsan hesabın kısıtlanabilir ya da kapatılabilir. Risk sende. Her başvuruyu önce sen onaylarsın.';
+  'LinkedIn otomasyonu yasaklar, hesabın kısıtlanabilir ya da kapatılabilir. Her başvuruyu sen onaylarsın.';
 
 /** Günlük sınır doğrulaması: 1-25 tam sayı. */
 export function parseEasyLimit(v: string): number | null {
@@ -129,9 +127,9 @@ function EasyApplyCard({ data }: { data: SettingsT }) {
   return (
     <Card>
       <Notice kind="warn" icon="warning-outline">{EASY_APPLY_WARNING}</Notice>
-      {!supported ? <Txt variant="small" muted>Sunucu bu ayarı henüz sunmuyor.</Txt> : null}
+      {!supported ? <Txt variant="small" muted>Sunucu bu ayarı desteklemiyor.</Txt> : null}
       <Toggle label="Easy Apply modu" value={on} disabled={!supported} onChange={(v) => { setOn(v); save.mutate({ easy_apply_enabled: v }, { onError: () => setOn(!v) }); }} />
-      <Field label="Günlük sınır" hint="1-25 arası." keyboardType="number-pad" inputMode="numeric" value={limit} onChangeText={(v) => setLimit(v.replace(/[^0-9]/g, ''))} error={n === null ? '1-25 arası tam sayı gir.' : undefined} editable={supported} />
+      <Field label="Günlük sınır" hint="1-25" keyboardType="number-pad" inputMode="numeric" value={limit} onChangeText={(v) => setLimit(v.replace(/[^0-9]/g, ''))} error={n === null ? '1-25 arası tam sayı gir.' : undefined} editable={supported} />
       <Txt variant="small">{left == null ? 'Bugün kalan hak: bilinmiyor' : `Bugün kalan hak: ${left}`}</Txt>
       <Button title="Sınırı kaydet" icon="save-outline" disabled={!supported || n === null || n === data.easy_apply_daily_limit} busy={save.isPending} onPress={() => n !== null && save.mutate({ easy_apply_daily_limit: n })} />
     </Card>
@@ -150,7 +148,7 @@ function GmailCard() {
       if (pwd.trim()) await api.secrets.put('gmail_app_password', pwd.replace(/\s+/g, ''));
     },
     {
-      ok: 'Gmail bilgileri kaydedildi.',
+      ok: 'Kaydedildi',
       invalidate: [['secrets'], ['inbox']],
       onSuccess: () => {
         setAddr('');
@@ -160,9 +158,8 @@ function GmailCard() {
   );
   return (
     <Card>
-      <Txt variant="small" muted>Mail gönderimi ve gelen kutusu takibi için. Uygulama şifresi şifreli saklanır, bir daha gösterilmez.</Txt>
-      <Field label={`Gmail adresi${isSet('gmail_address') ? ', kayıtlı' : ''}`} value={addr} onChangeText={setAddr} keyboardType="email-address" autoCapitalize="none" autoComplete="email" placeholder={isSet('gmail_address') ? 'Değiştirmek için yeni adres yaz' : 'ornek@gmail.com'} />
-      <Field label={`Uygulama şifresi${isSet('gmail_app_password') ? ', kayıtlı' : ''}`} value={pwd} onChangeText={setPwd} secureTextEntry autoCapitalize="none" autoComplete="off" hint="Google Hesabı > Güvenlik > Uygulama şifreleri. 16 karakterdir." />
+      <Field label={`Gmail adresi${isSet('gmail_address') ? ', kayıtlı' : ''}`} value={addr} onChangeText={setAddr} keyboardType="email-address" autoCapitalize="none" autoComplete="email" placeholder={isSet('gmail_address') ? 'Yeni adres' : 'ornek@gmail.com'} />
+      <Field label={`Uygulama şifresi${isSet('gmail_app_password') ? ', kayıtlı' : ''}`} value={pwd} onChangeText={setPwd} secureTextEntry autoCapitalize="none" autoComplete="off" hint="Google Hesabı > Güvenlik > Uygulama şifreleri" />
       <Button title="Kaydet" icon="save-outline" disabled={!addr.trim() && !pwd.trim()} busy={save.isPending} onPress={() => (secrets.isError ? toast(errMsg(secrets.error), 'err') : save.mutate(undefined))} />
     </Card>
   );
@@ -224,7 +221,7 @@ export default function Settings() {
       if (!f) return;
       setBusy('imp');
       await api.importZip(f);
-      toast('İçe aktarma tamamlandı.');
+      toast('İçe aktarıldı');
       await qc.invalidateQueries();
     } catch (e) {
       toast(errMsg(e), 'err');
@@ -284,22 +281,21 @@ export default function Settings() {
       <SectionTitle>Gelen kutusu takibi</SectionTitle>
       <Card>
         {inbox.isError ? <ErrorBox error={inbox.error} onRetry={() => inbox.refetch()} /> : null}
-        {ib && !ib.configured ? <Notice kind="warn">Gmail adresi ve uygulama şifresi tanımlı değil. Yukarıdan ekle.</Notice> : null}
+        {ib && !ib.configured ? <Notice kind="warn">Gmail bağlı değil</Notice> : null}
         {ib && ib.configured ? (
           <Txt variant="small" muted>
-            {`${ib.checked_at ? `Son kontrol: ${fmtDateTime(ib.checked_at)}. ` : 'Henüz kontrol edilmedi. '}${
+            {`${ib.checked_at ? `Son kontrol: ${fmtDateTime(ib.checked_at)}. ` : ''}${
               ib.ok === false ? ib.error || 'Son kontrol başarısız.' : ib.ok ? `Cevap ${ib.replies ?? 0}, geri dönen ${ib.bounces ?? 0}, otomatik yanıt ${ib.auto_replies ?? 0}.` : ''
             }`}
           </Txt>
         ) : null}
-        <Txt variant="tiny" muted>Gönderdiğin adreslerden gelen cevaplar, geri dönen mailler ve otomatik yanıtlar 15 dakikada bir ayrıştırılır; cevapta bildirim gelir.</Txt>
         <Button title="Şimdi kontrol et" icon="mail-unread-outline" busy={check.isPending} disabled={ib ? !ib.configured : false} onPress={() => check.mutate(undefined)} />
       </Card>
 
       <SectionTitle>Telefondaki CV önbelleği</SectionTitle>
       <Card style={cached.length ? { paddingVertical: 0 } : undefined}>
         {cached.length === 0 ? (
-          <Txt variant="small" muted>{Platform.OS === 'web' ? 'Önbellek yalnızca telefonda tutulur.' : 'Önbellekte CV yok. Açtığın CV’ler çevrimdışı da açılabilsin diye burada tutulur.'}</Txt>
+          <Txt variant="small" muted>{Platform.OS === 'web' ? 'Yalnız telefonda' : 'Önbellekte CV yok'}</Txt>
         ) : (
           cached.map((c) => (
             <ListRow key={c.id} icon="document-outline" title={c.name} subtitle={`${fmtSize(c.size)}, ${fmtDateTime(c.ts)}`} onPress={() => openCachedFile(c.id, c.name).catch((e) => toast(errMsg(e), 'err'))} />
@@ -310,7 +306,7 @@ export default function Settings() {
 
       <SectionTitle>Yedek</SectionTitle>
       <Card>
-        <Txt variant="small" muted>Hayat Belgesi, Arama Profili, ayarlar ve başvuru geçmişi. Şifre ve API anahtarları dosyaya girmez.</Txt>
+        <Txt variant="small" muted>Şifre ve API anahtarları hariç</Txt>
         <Button title="Dışa aktar (.zip)" icon="download-outline" busy={busy === 'exp'} onPress={exportAll} />
         <Button title="İçe aktar (.zip)" icon="cloud-upload-outline" busy={busy === 'imp'} onPress={importZip} />
       </Card>
@@ -322,8 +318,8 @@ export default function Settings() {
       </Card>
       <Txt variant="tiny" muted style={{ textAlign: 'center', marginTop: space.md }}>TechPark Hunter</Txt>
 
-      <ConfirmSheet visible={askOut} danger title="Çıkış yapılsın mı?" text="Bu cihazın oturumu kapanır, bildirim kaydı silinir." confirmLabel="Çıkış yap" onClose={() => setAskOut(false)} onConfirm={() => { setAskOut(false); void signOut({ remote: true }); }} />
-      <ConfirmSheet visible={askClear} danger title="Önbellek temizlensin mi?" text="Telefonda saklanan tüm CV PDF’leri silinir. Sunucudaki kopyalar etkilenmez." confirmLabel="Temizle" onClose={() => setAskClear(false)} onConfirm={() => { clearCvCache(); setCached([]); setAskClear(false); toast('Önbellek temizlendi.'); }} />
+      <ConfirmSheet visible={askOut} danger title="Çıkış yapılsın mı?" text="Bu cihazda bildirim gelmez." confirmLabel="Çıkış yap" onClose={() => setAskOut(false)} onConfirm={() => { setAskOut(false); void signOut({ remote: true }); }} />
+      <ConfirmSheet visible={askClear} danger title="Önbellek temizlensin mi?" text="Sunucudaki kopyalar kalır." confirmLabel="Temizle" onClose={() => setAskClear(false)} onConfirm={() => { clearCvCache(); setCached([]); setAskClear(false); toast('Temizlendi'); }} />
     </Screen>
   );
 }

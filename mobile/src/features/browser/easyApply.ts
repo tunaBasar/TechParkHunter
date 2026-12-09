@@ -23,7 +23,7 @@ export type EaEvent =
   | { t: 'page_changed' }
   | { t: 'cancel' };
 
-export const INVALID_TEXT = 'Sayfada değişiklik oldu; onay kartı geçersiz. Son adımı kontrol et, motor yeni bir kart hazırlayacak.';
+export const INVALID_TEXT = 'Sayfa değişti, onay geçersiz.';
 
 export function eaErrorText(status: number, detail?: string | null, retryAfter?: number | null): string {
   if (status === 403) return 'Easy Apply modu kapalı. Ayarlar > Easy Apply bölümünden açabilirsin.';
@@ -32,15 +32,15 @@ export function eaErrorText(status: number, detail?: string | null, retryAfter?:
     return `Bugünlük Easy Apply hakkın doldu ya da iki başvuru arası beklemen gerekiyor.${wait}`;
   }
   if (status === 409) return 'Bu ilana ya da firmaya daha önce başvurulmuş; Easy Apply ile tekrar başvurulmaz.';
-  if (status === 404) return 'Sunucu Easy Apply onayını henüz desteklemiyor. Gönder\'e kendin basabilirsin.';
+  if (status === 404) return 'Sunucu Easy Apply onayını desteklemiyor. Gönder\'e sen bas.';
   if (status === 0) return 'Sunucuya ulaşılamadı; onay alınamadı.';
   return detail ? `Onay alınamadı: ${detail}` : `Onay alınamadı. Sunucu ${status} döndü.`;
 }
 
 const REASON_TR: Record<string, string> = {
-  hash_mismatch: 'Sayfa onaydan sonra değişti; başvuru yapılmadı.',
-  expired: 'Onayın süresi doldu; başvuru yapılmadı.',
-  changed: 'Sayfada değişiklik oldu; başvuru yapılmadı.',
+  hash_mismatch: 'Sayfa onaydan sonra değişti, başvuru yapılmadı.',
+  expired: 'Onayın süresi doldu, başvuru yapılmadı.',
+  changed: 'Sayfa değişti, başvuru yapılmadı.',
   used: 'Bu onay zaten kullanıldı.',
 };
 
@@ -59,7 +59,7 @@ export function eaReduce(s: EaState, e: EaEvent): EaState {
     case 'result':
       if (s.k !== 'submitting') return s;
       return e.ok
-        ? { k: 'done', ok: true, text: 'Easy Apply başvurusu gönderildi ve kaydedildi.' }
+        ? { k: 'done', ok: true, text: 'Easy Apply başvurusu gönderildi' }
         : { k: 'done', ok: false, text: REASON_TR[e.reason ?? ''] ?? (e.reason ? `Başvuru yapılmadı: ${e.reason}` : 'Başvuru yapılmadı.') };
     case 'page_changed':
       if (s.k === 'ready' || s.k === 'approving') return { k: 'invalid', text: INVALID_TEXT };

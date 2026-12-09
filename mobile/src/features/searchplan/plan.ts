@@ -5,9 +5,9 @@ export const LEVEL_LABEL: Record<PlanLevel, string> = { intern: 'staj', entry: '
 export const MODE_LABEL: Record<PlaceMode, string> = { office: 'ofis', remote: 'uzaktan', any: 'fark etmez' };
 export const DAY_OPTIONS = [1, 3, 7, 14, 30];
 
-export const NO_PLAN_TEXT = "Arama planı yok. Claude'a hazırlat";
-export const STALE_TEXT = "Arama Profili değişti, plan eski. Claude'a yeniden hazırlat.";
-export const NEED_PROVIDER_TEXT = "Önce Claude'u bağla";
+export const NO_PLAN_TEXT = "Arama planı hazırla";
+export const STALE_TEXT = "Arama Profili değişti";
+export const NEED_PROVIDER_TEXT = "Yapay zeka bağlı değil";
 
 const cap = (s: string) => (s ? s[0].toLocaleUpperCase('tr-TR') + s.slice(1) : s);
 

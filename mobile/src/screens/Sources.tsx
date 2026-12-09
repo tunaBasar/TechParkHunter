@@ -16,7 +16,7 @@ export function SourceRow({ s, onToggle }: { s: Source; onToggle: (v: boolean) =
         <View style={{ flex: 1 }}>
           <Txt weight="600">{s.name || s.id}</Txt>
           <Txt variant="tiny" muted>
-            {s.needs_browser ? (s.session === 'logged_in' ? 'Oturum açık' : "Giriş gerekli, Platformlar'dan bağlan") : 'Girişsiz kaynak'}
+            {s.needs_browser ? (s.session === 'logged_in' ? 'Oturum açık' : 'Giriş gerekli') : 'Girişsiz'}
             {lastRun?.at ? `, son: ${fmtDateTime(lastRun.at)}` : ''}
           </Txt>
         </View>
@@ -50,7 +50,7 @@ export default function Sources() {
   return (
     <Screen refresh={refresh} keyboard={false}>
       <Card style={{ paddingVertical: 0 }}>
-        <ListRow icon="link-outline" title="Platformlar" subtitle="Site girişleri ve oturum durumu" chevron onPress={() => router.push('/platformlar' as Href)} />
+        <ListRow icon="link-outline" title="Platformlar" chevron onPress={() => router.push('/platformlar' as Href)} />
       </Card>
       {src.isLoading ? (
         <Loading rows={3} />
@@ -69,9 +69,6 @@ export default function Sources() {
       )}
 
       <SectionTitle>Önerilen iş alarmları</SectionTitle>
-      <Txt variant="small" muted>
-        Yapay zeka Arama Profiline göre alarm önerir. Onayladığında otomasyon alarmı kurar.
-      </Txt>
       {al.isLoading ? (
         <Loading rows={2} />
       ) : al.isError ? (
