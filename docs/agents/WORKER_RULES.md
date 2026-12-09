@@ -495,4 +495,4 @@ kullanım hakkını hızlı bitiriyor. Koordinatör kullanıcıya sormadan kulla
 
 ## Bildirim dinleyici derlemesi
 
-Varsayılan APK bildirim dinleyicisiz derlenir. Dinleyicili derleme `TPH_NOTIFY_LISTENER=1` ile yapılır ve Play Protect yüzünden yalnız adb ile kurulabilir.
+Varsayılan APK bildirim dinleyicisiz derlenir. Dinleyicili derleme `TPH_NOTIFY_LISTENER=1` ile yapılır; tarayıcıdan kurarken Play Protect taraması bir kez kapatılır. Kullanıcıya `app_variant=notify` ayarıyla güncelleme olarak sunulur (`publish_apk.sh --notify-only`).

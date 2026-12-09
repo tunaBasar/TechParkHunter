@@ -1,0 +1,48 @@
+# Geliştirme notları
+
+Kurulum ve kullanım için [README.md](../README.md). API ayrıntısı için [api_contract.md](api_contract.md).
+
+## Make komutları
+
+| Komut | Ne yapar |
+|---|---|
+| `make install` | `uv sync`, Playwright Chromium ve `mobile/` için `npm install` |
+| `make dev` | Backend ve Expo web arayüzünü birlikte başlatır |
+| `make backend` | Yalnız FastAPI, `localhost:8000` |
+| `make frontend` | Yalnız Expo web |
+| `make scrape SITE=<slug>` | Tek teknokent sitesini tarar, ör. `make scrape SITE=itu_ari` |
+| `make scrape-all` | Tanımlı bütün teknokent sitelerini sırayla tarar |
+| `make clean` | `__pycache__`, yerel SQLite veritabanı ve taranmış JSON dosyalarını siler |
+
+`make backend` giriş zorunluluğuyla başlar. Yerelde girişsiz denemek için `cd backend && AUTH_REQUIRED=false uv run uvicorn app.main:app --reload --port 8000`.
+
+## Yeni teknokent sitesi ekleme
+
+Teknokent firma listeleri YAML ayarıyla taranır, kod yazmak gerekmez.
+
+1. `backend/app/scraping/sites/` altına `<slug>.yaml` ekle. Şablon olarak `itu_ari.yaml` dosyasını kopyala.
+2. Alanlar:
+   - `site`: ad, slug, `base_url`, `company_list_url`
+   - `navigation`: `pagination`, `infinite_scroll` ya da `load_more` ve ilgili seçiciler
+   - `selectors`: firma kartı ve `name`, `sector`, `description`, `website`, `logo` seçicileri. İsteğe bağlı `detail_page`.
+   - `filters.sector_keywords`: sektör etiketleri için anahtar kelimeler
+3. `GET /api/scrape/sites` yeni siteyi listeler, `POST /api/scrape/<slug>` taramayı başlatır.
+4. `cd backend && uv run pytest -q tests/test_teknokent_configs.py` ayar dosyalarını denetler.
+
+## Claude bağlayıcısı
+
+Sunucu claude.ai'ye özel bağlayıcı olarak eklenebilen uzak bir MCP sunucusu sunar. Claude bununla ilan arayabilir, değerlendirebilir ve başvuru paketi hazırlayabilir. Gönderme, başvurma, sırları okuma ve limitleri değiştirme yetkisi yoktur.
+
+1. `backend/.env` içinde `MCP_PUBLIC_URL=https://<alan>` yaz, sonda `/` olmasın. API'yi yeniden başlat.
+2. Uygulamada **Ben > Claude bağlayıcısı** ekranından `https://<alan>/mcp` adresini kopyala.
+3. claude.ai'de **Settings > Connectors > Add custom connector** ile adresi ekle. OAuth istemci alanlarını boş bırak.
+4. Açılan izin sayfasında uygulama şifrenle giriş yap.
+
+Bağlı istemciler aynı ekrandan iptal edilir. Erişim belirteci 1 saat, yenileme belirteci 30 gün geçerlidir.
+
+Bağlanamıyorsa `https://<alan>/.well-known/oauth-protected-resource/mcp` adresini aç. JSON dönmeli ve `resource` alanı `MCP_PUBLIC_URL` ile `/mcp` birleşimi olmalı.
+
+## Motor ve eklenti
+
+- Doldurma motoru: [engine/README.md](../engine/README.md). Motoru değiştirince `cd engine && npm run build` mobil için üretilen dosyayı da günceller.
+- Eklenti: [extension/README.md](../extension/README.md). `cd extension && npm run build` çıktısı `.output/chrome-mv3`, `npm run zip` dağıtım zip'i.
