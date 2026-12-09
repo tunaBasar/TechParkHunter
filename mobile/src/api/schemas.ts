@@ -457,7 +457,7 @@ export const SearchRun = z
 export type SearchRun = z.infer<typeof SearchRun>;
 export const SearchRunMaybe = SearchRun.nullable();
 
-const ACTIVITY_KINDS = ['evaluated', 'recommended', 'packet_ready', 'packet_generating', 'applied', 'approvals', 'collected'];
+const ACTIVITY_KINDS = ['evaluated', 'recommended', 'packet_ready', 'packet_generating', 'applied', 'approvals', 'collected', 'prefiltered'];
 const ActivityItem = z.object({ kind: z.string(), job_id: z.union([z.string(), z.number()]).nullish().transform((v) => (v == null ? null : String(v))), text: str(), at: str() }).loose();
 /** GET /api/activity/today: yapay zekanın bugün yaptıklarının özeti. */
 export const Activity = z
@@ -470,6 +470,8 @@ export const Activity = z
     packets_generating: num(),
     applied: num(),
     pending_approvals: num(),
+    /** Ön süzgecin elediği ilan sayısı. */
+    prefiltered: num(),
     last_collect_at: z.string().nullish(),
     /** Claude'un henüz bakmadığı kayıtlı ilan sayısı. */
     saved_waiting: num(),

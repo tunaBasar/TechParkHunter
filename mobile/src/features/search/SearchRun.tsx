@@ -16,11 +16,12 @@ import { driveRun } from './machine';
 
 export const NOT_SUPPORTED = 'Sunucu aramayı henüz desteklemiyor.';
 
-type Ctx = { run: SearchRun | null; running: boolean; error: string; start: () => void };
-const SearchRunCtx = createContext<Ctx>({ run: null, running: false, error: '', start: () => {} });
+type Ctx = { run: SearchRun | null; running: boolean; error: string; lost: boolean; start: () => void };
+const SearchRunCtx = createContext<Ctx>({ run: null, running: false, error: '', lost: false, start: () => {} });
 export const useSearchRun = () => useContext(SearchRunCtx);
 
 const is = (e: unknown, status: number) => e instanceof ApiError && e.status === status;
+const transient = (e: unknown) => e instanceof ApiError && (e.status === 0 || e.status >= 500);
 
 export function SearchRunProvider({ children }: { children: ReactNode }) {
   const { token } = useAuth();
@@ -30,6 +31,8 @@ export function SearchRunProvider({ children }: { children: ReactNode }) {
   phoneRun.current = phone.run;
   const [run, setRun] = useState<SearchRun | null>(null);
   const [error, setError] = useState('');
+  const [lost, setLost] = useState(false);
+  const seen = useRef(false);
   const [driving, setDriving] = useState(false);
   const busy = useRef(false);
   const stopped = useRef(false);
@@ -54,8 +57,14 @@ export function SearchRunProvider({ children }: { children: ReactNode }) {
             collectPhone: async () => (await phoneRun.current(false))?.found ?? 0,
             sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
             stopped: () => stopped.current,
-            onUpdate: setRun,
+            onUpdate: (r) => {
+              seen.current = true;
+              setError('');
+              setRun(r);
+            },
             isConflict: (e) => is(e, 409),
+            isTransient: transient,
+            onConnection: setLost,
           },
           start,
         );
@@ -65,9 +74,10 @@ export function SearchRunProvider({ children }: { children: ReactNode }) {
           void qc.invalidateQueries({ queryKey: ['live-status'] });
         }
       } catch (e) {
-        if (start) setError(is(e, 404) ? NOT_SUPPORTED : errMsg(e));
+        if (start || seen.current) setError(is(e, 404) ? NOT_SUPPORTED : errMsg(e));
       } finally {
         busy.current = false;
+        setLost(false);
         setDriving(false);
       }
     },
@@ -92,8 +102,8 @@ export function SearchRunProvider({ children }: { children: ReactNode }) {
   }, [token]);
 
   const value = useMemo<Ctx>(
-    () => ({ run, running: driving, error, start: () => void drive(true) }),
-    [run, driving, error, drive],
+    () => ({ run, running: driving, error, lost, start: () => void drive(true) }),
+    [run, driving, error, lost, drive],
   );
   return <SearchRunCtx.Provider value={value}>{children}</SearchRunCtx.Provider>;
 }

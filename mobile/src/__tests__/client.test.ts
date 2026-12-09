@@ -81,3 +81,25 @@ test('hesap silme şifreyi gövdede gönderir', async () => {
   expect(init.method).toBe('DELETE');
   expect(JSON.parse(init.body)).toEqual({ password: 'gizli' });
 });
+
+test('varsayılan zaman aşımı: GET 30 sn, POST 120 sn, aşımda ağ hatası', async () => {
+  jest.useFakeTimers();
+  try {
+    mockFetch.mockImplementation((_u: string, init: { signal: AbortSignal }) =>
+      new Promise((_r, rej) => init.signal.addEventListener('abort', () => rej(new Error('abort')))),
+    );
+    const get = request('GET', '/x', z.any());
+    const gp = expect(get).rejects.toMatchObject({ status: 0, kind: 'network', message: expect.stringContaining('Sunucuya ulaşılamadı') });
+    await jest.advanceTimersByTimeAsync(30_000);
+    await gp;
+    const post = request('POST', '/x', z.any(), { body: {} });
+    let settled = false;
+    const pp = expect(post).rejects.toMatchObject({ status: 0 }).then(() => (settled = true));
+    await jest.advanceTimersByTimeAsync(119_000);
+    expect(settled).toBe(false);
+    await jest.advanceTimersByTimeAsync(1_000);
+    await pp;
+  } finally {
+    jest.useRealTimers();
+  }
+});

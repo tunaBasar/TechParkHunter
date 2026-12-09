@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as S from '@/api/schemas';
-import { accSuffix, driveRun, lastRunText, progressText, savedWaitingText, type DriveDeps } from '../machine';
+import { accSuffix, driveRun, lastRunText, progressText, savedWaitingText, searchLine, RETRY_TEXT, type DriveDeps } from '../machine';
 
 type R = S.SearchRun;
 const mk = (phase: string, status: string, counts: Partial<R['counts']> = {}, extra: Partial<R> = {}): R =>
@@ -156,4 +156,86 @@ test('Activity: saved_waiting ve last_run; eski sunucuda yok', () => {
   const old = S.Activity.parse({ date: 'd', items: [] });
   expect(old.saved_waiting).toBeNull();
   expect(old.last_run).toBeNull();
+});
+
+const net = () => Object.assign(new Error('net'), { status: 0 });
+const transient = (e: unknown) => (e as { status?: number }).status === 0 || ((e as { status?: number }).status ?? 0) >= 500;
+
+test('ağ hatasında yoklama yeniden denenir ve sürüş sürer', async () => {
+  const waits: number[] = [];
+  const conn: boolean[] = [];
+  let n = 0;
+  const { d, updates } = deps([mk('saved', 'running'), mk('done', 'done', { recommended: 1 })], {
+    sleep: async (ms) => void waits.push(ms),
+    isTransient: transient,
+    onConnection: (l) => void conn.push(l),
+  });
+  const inner = d.latest;
+  d.latest = jest.fn(async () => {
+    if (n++ < 2) throw net();
+    return inner();
+  });
+  const r = await driveRun(d, true);
+  expect(r?.status).toBe('done');
+  expect(waits).toEqual([2500, 2500, 5000]);
+  expect(conn).toEqual([true, true, false]);
+  expect(updates.length).toBe(2);
+});
+
+test('phone-done sırasında 5xx yeniden denenir', async () => {
+  let n = 0;
+  const { d, calls } = deps([mk('internet', 'waiting_phone'), mk('done', 'done')], { isTransient: transient });
+  const inner = d.phoneDone;
+  d.phoneDone = jest.fn(async (id, f) => {
+    if (n++ === 0) throw Object.assign(new Error('x'), { status: 503 });
+    return inner(id, f);
+  });
+  expect((await driveRun(d, true))?.status).toBe('done');
+  expect(calls).toEqual(['start', 'collect', 'phone-done:r1:7']);
+});
+
+test('ardışık hatalar 90 sn geçince hata fırlatılır, 4xx hemen', async () => {
+  let t = 0;
+  const waits: number[] = [];
+  const { d } = deps([mk('saved', 'running')], {
+    isTransient: transient,
+    now: () => t,
+    sleep: async (ms) => {
+      waits.push(ms);
+      t += ms;
+    },
+  });
+  d.latest = jest.fn(async () => {
+    throw net();
+  });
+  await expect(driveRun(d, true)).rejects.toThrow('net');
+  expect(waits.slice(0, 4)).toEqual([2500, 2500, 5000, 10000]);
+  expect(waits.reduce((a, b) => a + b, 0)).toBeGreaterThan(90000);
+  expect(waits.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(100000);
+  const { d: d2 } = deps([mk('saved', 'running')], { isTransient: transient });
+  d2.latest = jest.fn(async () => {
+    throw Object.assign(new Error('bad'), { status: 400 });
+  });
+  await expect(driveRun(d2, true)).rejects.toThrow('bad');
+  expect(d2.latest).toHaveBeenCalledTimes(1);
+});
+
+test('searchLine: hata, ilerleme, bağlantı, son çalışma', () => {
+  const done = mk('done', 'done', { saved_evaluated: 4, recommended: 1 }, { finished_at: '2026-12-09T09:30:00Z' });
+  const running = mk('internet', 'running');
+  expect(searchLine({ error: 'Sunucuya ulaşılamadı.', running: false, run: done, last: null })).toEqual({ text: 'Sunucuya ulaşılamadı.', failed: true });
+  expect(searchLine({ error: '', running: true, run: running, last: done, lost: true })?.text).toBe(RETRY_TEXT);
+  expect(searchLine({ error: '', running: true, run: running, last: done })?.text).toBe('İnternette aranıyor');
+  expect(searchLine({ error: '', running: false, run: null, last: done })?.text).toMatch(/^Son arama \d\d:\d\d: Claude 4 ilana baktı, 1 öneri$/);
+  expect(searchLine({ error: '', running: false, run: done, last: null })?.failed).toBe(false);
+  expect(searchLine({ error: '', running: false, run: null, last: null })).toBeNull();
+});
+
+test('Activity: prefiltered alanı ve olayı; yapay zekasız başlık yanlış sayı söylemez', () => {
+  const a = S.Activity.parse({ date: 'd', prefiltered: 5, items: [{ kind: 'prefiltered', text: 'Ön süzgeç 5 ilanı eledi', at: 'x' }] });
+  expect(a.prefiltered).toBe(5);
+  expect(a.items.map((i) => i.kind)).toEqual(['prefiltered']);
+  expect(S.Activity.parse({ date: 'd', items: [] }).prefiltered ?? 0).toBe(0);
+  const t = require('@/lib/ai').summaryLines(a, 'Yapay zeka').title;
+  expect(t).toBe('Yapay zeka bugün henüz ilan okumadı.');
 });

@@ -50,6 +50,9 @@ export type RequestOptions = {
 export const authHeaders = (): Record<string, string> =>
   session.token ? { Authorization: `Bearer ${session.token}` } : {};
 
+export const GET_TIMEOUT_MS = 30_000;
+export const WRITE_TIMEOUT_MS = 120_000;
+
 async function raw(method: string, path: string, opts: RequestOptions = {}): Promise<Response> {
   const { body, form, auth = true, server, signal } = opts;
   const base = server ?? session.server;
@@ -58,15 +61,21 @@ async function raw(method: string, path: string, opts: RequestOptions = {}): Pro
   if (auth) Object.assign(headers, authHeaders());
   if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
   let res: Response;
+  // Çağıran signal vermediyse varsayılan zaman aşımı: GET 30 sn, diğerleri 120 sn.
+  const ctl = signal ? null : new AbortController();
+  const timer = ctl ? setTimeout(() => ctl.abort(), method === 'GET' ? GET_TIMEOUT_MS : WRITE_TIMEOUT_MS) : null;
   try {
     res = await fetch(apiUrl(path, base), {
       method,
       headers,
       body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
-      signal,
+      signal: signal ?? ctl?.signal,
     });
   } catch {
     throw new ApiError('Sunucuya ulaşılamadı. İnternet bağlantını ve sunucu adresini kontrol et.', 0, 'network');
+  }
+  finally {
+    if (timer) clearTimeout(timer);
   }
   if (res.status === 401 && auth) {
     session.token = null;

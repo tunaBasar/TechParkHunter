@@ -3,7 +3,7 @@ import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useNavigation, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchRun } from '@/features/search/SearchRun';
-import { lastRunText, progressText, savedWaitingText } from '@/features/search/machine';
+import { savedWaitingText, searchLine } from '@/features/search/machine';
 import { api } from '@/api';
 import type { Job } from '@/api/schemas';
 import { useAction, useRefresh } from '@/lib/hooks';
@@ -78,7 +78,7 @@ export const JobCard = memo(function JobCard({ job, onPress, selected }: { job: 
   );
 });
 
-const KIND_COLOR: Record<string, 'apply' | 'maybe' | 'primary' | 'stageApplied'> = { recommended: 'apply', packet_ready: 'apply', packet_generating: 'maybe', applied: 'stageApplied', approvals: 'maybe', evaluated: 'primary', collected: 'primary' };
+const KIND_COLOR: Record<string, 'apply' | 'maybe' | 'primary' | 'stageApplied' | 'faint'> = { recommended: 'apply', packet_ready: 'apply', packet_generating: 'maybe', applied: 'stageApplied', approvals: 'maybe', evaluated: 'primary', collected: 'primary', prefiltered: 'faint' };
 
 type Item = { k: 'h'; label: string; n: number } | { k: 'j'; job: Job };
 
@@ -205,10 +205,8 @@ export default function Feed() {
 
   const summary = activity.data ? summaryLines(activity.data, ai) : null;
   const pending = activity.data?.pending_approvals ?? queue.data?.filter((q) => q.status === 'draft').length ?? 0;
-  const progress = search.error || (search.run ? progressText(search.run, ai) : '');
-  const failed = !!search.error || search.run?.status === 'error';
+  const line = searchLine({ error: search.error, running: search.running, run: search.run, last: activity.data?.last_run, lost: search.running && search.lost }, ai);
   const saved = savedWaitingText(activity.data?.saved_waiting, ai);
-  const lastRun = search.run ? null : lastRunText(activity.data?.last_run, ai);
   const searchBar = (
     <View style={{ gap: space.sm, paddingHorizontal: space.xs }}>
       <Button
@@ -220,13 +218,12 @@ export default function Feed() {
         onPress={search.start}
         style={{ alignSelf: 'flex-start' }}
       />
-      {progress ? (
-        <Txt variant="small" color={failed ? 'danger' : 'muted'} numberOfLines={2}>
-          {progress}
+      {line ? (
+        <Txt variant="small" color={line.failed ? 'danger' : 'muted'} numberOfLines={2}>
+          {line.text}
         </Txt>
       ) : null}
       {saved && !search.running ? <Txt variant="small" muted numberOfLines={1}>{saved}</Txt> : null}
-      {lastRun && !search.running ? <Txt variant="small" color="faint" numberOfLines={1}>{lastRun}</Txt> : null}
     </View>
   );
   const header = (

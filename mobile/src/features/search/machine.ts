@@ -5,6 +5,11 @@
 import type { SearchRun } from '@/api/schemas';
 
 export const POLL_MS = 2500;
+/** Ağ hatasında yeniden deneme beklemeleri; sonuncusu sonrakilerde tekrarlanır. */
+export const RETRY_MS = [2500, 5000, 10000];
+/** Ardışık hatalar bu süreyi geçerse sürüş durur. */
+export const GIVE_UP_MS = 90000;
+export const RETRY_TEXT = 'Bağlantı koptu, yeniden deneniyor';
 
 export type DriveDeps = {
   start: () => Promise<SearchRun>;
@@ -19,6 +24,12 @@ export type DriveDeps = {
   onUpdate: (r: SearchRun) => void;
   /** Hata durumu: 409 dışındaki istek hataları. */
   isConflict: (e: unknown) => boolean;
+  /** Ağ hatası ya da 5xx: yeniden denenir. Verilmezse hiçbir hata yeniden denenmez. */
+  isTransient?: (e: unknown) => boolean;
+  /** Bağlantı koptu (true) ya da düzeldi (false). */
+  onConnection?: (lost: boolean) => void;
+  /** Saat, ms. */
+  now?: () => number;
 };
 
 export const isActive = (r: SearchRun | null | undefined): r is SearchRun => !!r && (r.status === 'running' || r.status === 'waiting_phone');
@@ -42,6 +53,30 @@ export async function driveRun(d: DriveDeps, start: boolean): Promise<SearchRun 
     if (!isActive(run)) return null;
   }
   const phoneSent = new Set<string>();
+  const now = d.now ?? Date.now;
+  let failSince: number | null = null;
+  let attempt = 0;
+  /** Geçici hatada artan beklemeyle yeniden dener; 90 sn aşılırsa hatayı fırlatır; durdurulursa null. */
+  const retrying = async <T,>(fn: () => Promise<T>): Promise<{ v: T } | null> => {
+    for (;;) {
+      try {
+        const v = await fn();
+        if (failSince !== null) d.onConnection?.(false);
+        failSince = null;
+        attempt = 0;
+        return { v };
+      } catch (e) {
+        if (!d.isTransient?.(e)) throw e;
+        const t = now();
+        if (failSince === null) failSince = t;
+        if (t - failSince > GIVE_UP_MS) throw e;
+        d.onConnection?.(true);
+        await d.sleep(RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)]);
+        attempt += 1;
+        if (d.stopped()) return null;
+      }
+    }
+  };
   while (run) {
     d.onUpdate(run);
     if (isFinished(run)) return run;
@@ -54,12 +89,17 @@ export async function driveRun(d: DriveDeps, start: boolean): Promise<SearchRun 
       } catch {
         found = 0;
       }
-      run = await d.phoneDone(run.id, found);
+      const id = run.id;
+      const r = await retrying(() => d.phoneDone(id, found));
+      if (!r) return null;
+      run = r.v;
       continue;
     }
     await d.sleep(POLL_MS);
     if (d.stopped()) return null;
-    run = await d.latest();
+    const r = await retrying(d.latest);
+    if (!r) return null;
+    run = r.v;
   }
   return null;
 }
@@ -104,6 +144,22 @@ export function lastRunText(r: SearchRun | null | undefined, ai = 'Claude'): str
   const c = r.counts;
   const seen = c.saved_evaluated + c.internet_evaluated;
   return `${at}: ${ai} ${seen} ilana baktı, ${c.recommended} öneri`;
+}
+
+/**
+ * Düğmenin altındaki tek satır. Hata varsa hata, çalışma sürerken ilerleme, bitmişse son çalışma özeti.
+ * `run` bu oturumdaki çalışma, `last` sunucudaki son çalışma.
+ */
+export function searchLine(
+  o: { error: string; running: boolean; run: SearchRun | null | undefined; last: SearchRun | null | undefined; lost?: boolean },
+  ai = 'Claude',
+): { text: string; failed: boolean } | null {
+  if (o.error) return { text: o.error, failed: true };
+  if (o.lost) return { text: RETRY_TEXT, failed: false };
+  if (o.run && (o.run.status === 'running' || o.run.status === 'waiting_phone')) return { text: progressText(o.run, ai), failed: false };
+  if (o.run?.status === 'error') return { text: progressText(o.run, ai), failed: true };
+  const t = lastRunText(isFinished(o.run) ? o.run : o.last, ai);
+  return t ? { text: t, failed: false } : null;
 }
 
 /** Bugün ekranı kayıtlı ilan satırı. */
