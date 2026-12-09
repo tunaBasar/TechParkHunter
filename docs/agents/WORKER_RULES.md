@@ -496,3 +496,24 @@ kullanım hakkını hızlı bitiriyor. Koordinatör kullanıcıya sormadan kulla
 ## Bildirim dinleyici derlemesi
 
 Varsayılan APK bildirim dinleyicisiz derlenir. Dinleyicili derleme `TPH_NOTIFY_LISTENER=1` ile yapılır; tarayıcıdan kurarken Play Protect taraması bir kez kapatılır. Kullanıcıya `app_variant=notify` ayarıyla güncelleme olarak sunulur (`publish_apk.sh --notify-only`).
+
+## Uyum puanı ve LinkedIn boş sonuç (2026-12-09 12:30)
+
+Kullanıcı kararı: ilan puanı bir **uyum puanıdır**: ilanın istedikleri ile kullanıcının Hayat Belgesi (beceriler,
+projeler, deneyim, eğitim, dil) karşılaştırılır. Kullanıcının istekleri (şehir, ofis/uzaktan, maaş, şirket, başlangıç)
+puana GİRMEZ; bunlar puansız `notes` olarak yazılır ve yalnız `decision`'ı etkileyebilir. Başlangıç noktası 50; her
+artı/eksi kalem puanı ve gerekçesiyle yazılır, toplamı kod hesaplar.
+
+- `ai_eval` sürüm 2: `{score, score_version: 2, base: 50, breakdown: [{points, kind, text}], notes: [str], decision,
+  reasons, reason, risks, evaluated_at}`. `points` tamsayı -25..+25, en çok 10 kalem; `kind` skill | experience |
+  education | language | project | domain | other. `score = clamp(50 + toplam, 0, 100)` kodda. Artı kalem Hayat
+  Belgesindeki somut bir gerçeğe, eksi kalem ilandaki somut bir isteğe dayanır. Ön süzgeç kayıtları (`by: prefilter`)
+  aynen kalır.
+- `GET /api/jobs?sort=fit`: sürüm fark etmeksizin yapay zeka puanı azalan, sonra değerlendirilmemişler (ATS puanı,
+  tarih), en sonda ön süzgeç elenenleri. Varsayılan sıralama değişmez.
+- `POST /api/jobs/evaluate {outdated: true, limit}`: puanı eski yöntemle (score_version yok) verilmiş, açık
+  (skipped/applied değil) ilanları önceki puan sırasıyla yeniden puanlar. Yalnız kullanıcı basınca.
+- Bugün: bütün görünümler puana göre sıralı. İlan: 50'den başlayan artı/eksi döküm ve puansız notlar.
+- LinkedIn guest araması sonuç yoksa 200 ve boş gövde döner. Boş sonuç durdurma sebebi DEĞİLDİR; yalnız o sorgu
+  atlanır. Durdurma yalnız 999, doğrulama/giriş sayfası ve art arda 429 kuralıyla. Cihazda kalmış `empty` kilidi yok
+  sayılır.
