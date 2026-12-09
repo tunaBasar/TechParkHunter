@@ -5,7 +5,7 @@ import { describe, fieldValue, isPressed, scan, type Field, type Scan } from "./
 import { isMarketing, isOpenButton, isSensitive, isSuccessText, matchKey } from "./rules";
 import { clickNext, closeCombo, easyApplySubmit, openCombo, pickOption, pressChoice, toggleChoice, UnsafeAction, type EasyApplyApproval, type EasyApplyGate } from "./safe";
 import { canonicalJson, sha256 } from "./sha256";
-import { textOf } from "./text";
+import { norm, textOf } from "./text";
 import type { Transport } from "./transport";
 
 export const PROTOCOL_VERSION = 1;
@@ -164,7 +164,8 @@ export class Engine {
   }
 
   private helloMaybe(s: Scan, force: boolean) {
-    const sig = (this.adapter?.id || "") + "|" + (s.present ? s.fields.map((f) => f.key).join(",") : "-");
+    const links = s.present ? [] : this.openLinks();
+    const sig = (this.adapter?.id || "") + "|" + (s.present ? s.fields.map((f) => f.key).join(",") : "-") + "|" + links.map((l) => l.href).join(",");
     if (!force && sig === this.lastHelloSig) return;
     const now = Date.now();
     const wait = this.lastHelloAt + this.opts.helloThrottleMs - now;
@@ -182,7 +183,37 @@ export class Engine {
         fields: s.fields.filter((f) => f.type !== "file" && !this.sensitive(f)).map(describe),
         file_inputs: s.fields.filter((f) => f.type === "file").map((f) => ({ key: f.key, label: f.label, accept: f.accept || "" })),
       } : null,
+      ...(!s.present && links.length ? { open_links: links } : {}),
     });
+  }
+
+  /** Form yokken: başka sayfaya giden, metni OPEN_WORDS'e uyan görünür <a href> bağlantıları (en çok 3). Tıklanmaz. */
+  private openLinks(): { text: string; href: string }[] {
+    const here = new URL(this.win.location.href); here.hash = "";
+    const out: { rank: number; text: string; href: string }[] = [];
+    const seen = new Set<string>();
+    for (const a of deepAll(this.win.document, "a[href]") as HTMLAnchorElement[]) {
+      if (!isVisible(a)) continue;
+      const raw = a.getAttribute("href") || "";
+      let u: URL;
+      try { u = new URL(raw, this.win.location.href); } catch { continue; }
+      if (u.protocol !== "http:" && u.protocol !== "https:") continue;
+      const target = new URL(u.href); target.hash = "";
+      if (target.href === here.href || seen.has(u.href)) continue;
+      if (/\/(log-?in|sign-?in|sign-?up|register|session|users?\/(new|sign))\b/i.test(u.pathname)) continue; // kilit/giriş bağlantısı başvuru sayfası değil
+      const text = (a.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120);
+      const aria = (a.getAttribute("aria-label") || "").trim();
+      const cands = [text, aria].filter(Boolean);
+      let rank = 9;
+      for (const c of cands) {
+        if (isOpenButton(c)) rank = Math.min(rank, 0);
+        else if (/^(apply now|apply|başvur)$/.test(norm(c))) rank = Math.min(rank, 1);
+      }
+      if (rank === 9) continue;
+      seen.add(u.href);
+      out.push({ rank, text: text || aria, href: u.href });
+    }
+    return out.sort((x, y) => x.rank - y.rank).slice(0, 3).map(({ text, href }) => ({ text, href }));
   }
 
   private isTop() { try { return this.win.top === this.win; } catch { return false; } }

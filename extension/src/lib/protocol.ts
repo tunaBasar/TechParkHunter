@@ -5,7 +5,7 @@ export type FileRes = { key: string; kind: "cv" | "cover_letter"; ok: boolean };
 export type EaSummaryMsg = { company?: string | null; title?: string | null; steps: number; fields_filled: number; cv_file?: string | null };
 
 export type EngineMsg =
-  | { type: "hello"; frame: { url: string; top: boolean }; ats: string | null; form: unknown | null }
+  | { type: "hello"; frame: { url: string; top: boolean }; ats: string | null; form: unknown | null; open_links?: { text: string; href: string }[] }
   | { type: "fill_result"; filled: Filled[]; missing: FieldInfo[]; skipped: { key: string; label: string; reason: string }[]; files: FileRes[] }
   | { type: "questions"; items: FieldInfo[] }
   | { type: "step"; index: number; total?: number | null; final: boolean }
@@ -30,7 +30,7 @@ export function parseEngineMsg(raw: unknown): EngineMsg | null {
   switch (m.type) {
     case "hello":
       if (!m.frame || typeof m.frame.url !== "string") return null;
-      return { type: "hello", frame: { url: m.frame.url, top: !!m.frame.top }, ats: typeof m.ats === "string" ? m.ats : null, form: m.form && typeof m.form === "object" ? m.form : null };
+      return { type: "hello", frame: { url: m.frame.url, top: !!m.frame.top }, ats: typeof m.ats === "string" ? m.ats : null, form: m.form && typeof m.form === "object" ? m.form : null, open_links: Array.isArray(m.open_links) ? m.open_links.filter((l: any) => l && typeof l.href === "string").slice(0, 3).map((l: any) => ({ text: String(l.text || ""), href: l.href })) : undefined };
     case "fill_result":
       return {
         type: "fill_result",

@@ -243,8 +243,10 @@ eklentisi aynı mesajları kendi kanalıyla taşır, bu yüzden motor taşıyıc
 Mesajlar JSON `{v: 1, type, ...}`.
 
 Motor -> host:
-- `hello {frame: {url, top}, ats: string|null, form: {fields, file_inputs}|null}`: çerçeve yüklenince ve form
-  bulununca (DOM değişiminde en fazla saniyede bir).
+- `hello {frame: {url, top}, ats: string|null, form: {fields, file_inputs}|null, open_links?: [{text, href}]}`:
+  çerçeve yüklenince ve form bulununca (DOM değişiminde en fazla saniyede bir). `open_links` yalnız form yokken,
+  en çok 3: görünür, mutlak http(s), farklı sayfaya giden `<a href>` ve metni OPEN_WORDS ile eşleşen bağlantılar.
+  Motor bunlara tıklamaz; host "Başvuru sayfasını aç" düğmesi olarak gösterir.
 - `fill_result {filled: [{key, label, source}], missing: [{key, label, type, required, options?}],
   skipped: [{key, label, reason: "sensitive"|"marketing"|"unknown"}], files: [{key, kind: "cv"|"cover_letter", ok}]}`.
 - `questions {items: [{key, label, type, required, options?}]}`: motorun cevaplayamadığı sorular.

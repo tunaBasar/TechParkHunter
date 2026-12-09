@@ -44,6 +44,7 @@ Mesajlar JSON `{v: 1, type, ...}`. Ayrıntı: `docs/agents/WORKER_RULES.md` "Mot
   `easy_apply_invalidated {reason: "changed"}`, `easy_apply_result`, `error`.
 - Host -> motor: `fill` (çerçeve başına bir kez yeter; sonraki adımlar/SPA değişimleri aynı yükle doldurulur),
   `answers`, `easy_apply_submit`.
+- `hello.open_links: [{text, href}]` (en çok 3): yalnız sayfada form yokken; metni/aria-label'ı OPEN_WORDS'e uyan (ya da yalnız "Apply now"/"Apply"/"Başvur" yazan) görünür, başka sayfaya giden http(s) `<a href>`. Motor tıklamaz; host "Başvuru sayfasını aç" gösterir.
 - Alan anahtarları (`f12:name`) çerçeve ömrü boyunca sabittir.
 - `snapshot_hash` = SHA-256(kanonik JSON `{url, steps: [{"name|etiket": değer}, ...]}`), hassas alanlar hariç.
 
