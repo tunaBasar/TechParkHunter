@@ -180,6 +180,7 @@ async def phone_sources(settings: Settings = Depends(get_settings),
     run = runs.waiting_phone_run()
     if not run:
         return []
+    runs.phone_touch()
     since = (datetime.now(timezone.utc) - timedelta(days=KNOWN_IDS_DAYS)).isoformat()
 
     async def tag(items):
@@ -230,9 +231,12 @@ async def ingest_jobs(
     from app.jobs.models import JobPosting
     from app.live.sites import SITE_BY_NAME
 
+    from app.search import runs as search_runs
+
     info = SITE_BY_NAME.get(body.site)
     if info is None or not info.get("phone_collect"):
         raise HTTPException(400, "Bu site için telefondan ilan toplama desteklenmiyor.")
+    search_runs.phone_touch()  # telefon canlı: bekleyen aramanın zaman aşımı uzar
     from app.jobs.prefilter import apply_prefilter
     from app.platform import activity
 

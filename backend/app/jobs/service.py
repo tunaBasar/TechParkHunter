@@ -93,7 +93,7 @@ async def _known_ids(store: JobStore) -> set[str]:
 
     try:
         async with aiosqlite.connect(store.db_path) as db:
-            cur = await db.execute("SELECT id FROM jobs")
+            cur = await db.execute("SELECT id FROM jobs WHERE COALESCE(updated_at,'') != 'seed'")
             return {r[0] for r in await cur.fetchall()}
     except Exception:  # noqa: BLE001  tablo yoksa hepsi yeni
         return set()

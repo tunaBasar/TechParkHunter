@@ -40,5 +40,6 @@ async def phone_done(run_id: int, body: PhoneDone):
         return runs.phone_done(run_id, body.found)
     except runs.RunNotFound:
         raise HTTPException(404, "Arama bulunamadı") from None
-    except runs.RunStateError as exc:
-        raise HTTPException(409, str(exc)) from None
+    except runs.RunStateError:
+        # Geç gelen bildirim (arama bitti/atlandı/iptal ya da zaten bildirildi): hata değil.
+        return {"ok": True, "late": True}

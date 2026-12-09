@@ -140,6 +140,9 @@ def _row_to_job(row: aiosqlite.Row) -> JobPosting:
     return JobPosting(**{k: v for k, v in d.items() if v is not None or k in ("remote", "ats_score")})
 
 
+SEED_MARK = "seed"
+
+
 class JobStore:
     def __init__(self, db_path: str):
         self.db_path = db_path
@@ -154,11 +157,12 @@ class JobStore:
                 await db.execute(sql)
             await db.commit()
 
-    async def upsert(self, jobs: list[JobPosting]) -> int:
-        """Yeni ilan sayısını döner."""
-        now = datetime.now(timezone.utc).isoformat()
+    async def upsert(self, jobs: list[JobPosting], seeded: bool = False) -> int:
+        """Yeni ilan sayısını döner. `seeded`: ortak dizinden tohumlanan satırlar `updated_at='seed'`
+        işaretlenir; kullanıcının kendi toplaması bunları ilk kez görünce yeni sayar."""
+        now = SEED_MARK if seeded else datetime.now(timezone.utc).isoformat()
         async with aiosqlite.connect(self.db_path) as db:
-            cur = await db.execute("SELECT id FROM jobs")
+            cur = await db.execute("SELECT id FROM jobs WHERE COALESCE(updated_at,'') != ?", (SEED_MARK,))
             existing = {r[0] for r in await cur.fetchall()}
             new = 0
             for job in jobs:

@@ -54,7 +54,7 @@ async def copy_shared_jobs() -> int:
                                          "status": type(j).model_fields["status"].default}))
     if not jobs:
         return 0
-    return await get_job_store().upsert(jobs)
+    return await get_job_store().upsert(jobs, seeded=True)
 
 
 async def seed_new_user() -> dict:

@@ -262,7 +262,8 @@ def test_runs_endpoints_409_and_phone_done(api):
     assert c.post(f"/api/search/runs/{rid + 99}/phone-done", json={"found": 1}).status_code == 404
     assert c.post(f"/api/search/runs/{rid}/phone-done", json={"found": -1}).status_code == 422
     assert c.post(f"/api/search/runs/{rid}/phone-done", json={"found": 4}).status_code == 200
-    assert c.post(f"/api/search/runs/{rid}/phone-done", json={"found": 4}).status_code == 409
+    late = c.post(f"/api/search/runs/{rid}/phone-done", json={"found": 4})
+    assert late.status_code == 200 and late.json() == {"ok": True, "late": True}
     done = _wait(c, lambda x: x["status"] == "done")
     assert done["counts"]["internet_found"] == 4
     act = c.get("/api/activity/today").json()
@@ -420,3 +421,78 @@ def test_capture_gmail_enrich_error_keeps_skeleton(rs, monkeypatch):
     assert run(runs.capture_gmail())["new"] == 1
     jobs, _ = run(rs.store.list())
     assert len(jobs) == 1 and jobs[0].description == "" and rs.calls == []
+
+
+# --- etkinliğe göre telefon beklemesi -------------------------------------------------------
+
+def _drive(rs, monkeypatch, script, total):
+    """Sahte saatle (t) çalışmayı sürer; `script`: {sanal_sn: eylem}. Bekleme bitince sonucu döner."""
+    runs = rs.runs
+    t = [1000.0]
+    monkeypatch.setattr(runs, "_clock", lambda: t[0])
+    monkeypatch.setattr(runs, "PHONE_TIMEOUT", 600.0)
+    monkeypatch.setattr(runs, "PHONE_MAX", 1800.0)
+    monkeypatch.setattr(runs, "PHONE_POLL", 0.001)
+    assign_all(rs)
+    r = runs.create()
+
+    async def driver():
+        for _ in range(500):
+            if runs.get(r["id"])["status"] == "waiting_phone":
+                break
+            await asyncio.sleep(0.005)
+        base = t[0]
+        for sec in range(0, total, 30):
+            t[0] = base + sec
+            act = script.get(sec)
+            if act:
+                act()
+            await asyncio.sleep(0.01)
+            if runs.get(r["id"])["status"] != "waiting_phone":
+                return
+
+    async def main():
+        res, _ = await asyncio.gather(runs.execute(r["id"]), driver())
+        return res
+    return run(main()), r["id"]
+
+
+def test_ingest_activity_extends_phone_wait(rs, monkeypatch):
+    runs = rs.runs
+    script = {i: runs.phone_touch for i in range(300, 1500, 300)}  # her 5 dk ingest
+    script[1530] = lambda: runs.phone_done(runs.latest()["id"], 5)
+    res, rid = _drive(rs, monkeypatch, script, 1700)
+    assert res["phone"]["status"] == "done" and res["counts"]["internet_found"] >= 5
+
+
+def test_phone_wait_hard_cap_30_min(rs, monkeypatch):
+    runs = rs.runs
+    script = {i: runs.phone_touch for i in range(300, 2400, 300)}  # sürekli etkin
+    res, _ = _drive(rs, monkeypatch, script, 2400)
+    assert res["phone"]["status"] == "skipped"
+    assert any("Telefon" in n and "atlandı" in n for n in res["notes"])
+
+
+def test_phone_idle_10_min_skips(rs, monkeypatch):
+    res, _ = _drive(rs, monkeypatch, {}, 900)
+    assert res["status"] == "done" and res["phone"]["status"] == "skipped"
+    assert any("Telefon 10 dakika" in n for n in res["notes"])
+
+
+def test_late_phone_done_endpoint_not_error(api, monkeypatch):
+    c = api
+    runs = c.rs.runs
+    res, rid = _drive(c.rs, monkeypatch, {}, 900)
+    r = c.post(f"/api/search/runs/{rid}/phone-done", json={"found": 3})
+    assert r.status_code == 200 and r.json() == {"ok": True, "late": True}
+
+
+def test_collect_counts_new_user_seeded_jobs_count_as_new(rs):
+    from app.jobs.models import JobPosting
+    jobs = [JobPosting(source="remoteok", external_id=str(i), url=f"https://x.example/{i}", title="Dev")
+            for i in range(3)]
+    assert run(rs.store.upsert(jobs, seeded=True)) == 3
+    from app.jobs.service import _known_ids
+    assert run(_known_ids(rs.store)) == set()  # tohumlanan satırlar "yeni" sayılır
+    assert run(rs.store.upsert(jobs)) == 3  # kullanıcının ilk toplaması: yeni
+    assert run(rs.store.upsert(jobs)) == 0  # ikincisinde artık bilinen

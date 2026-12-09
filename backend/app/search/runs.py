@@ -32,7 +32,9 @@ from app.platform.db import connect, default_db_path
 log = logging.getLogger(__name__)
 TZ = ZoneInfo("Europe/Istanbul")
 
-PHONE_TIMEOUT = 600.0  # saniye
+PHONE_TIMEOUT = 600.0  # saniye: telefonun SON etkinliğinden (phone-sources, ingest, phone-done) sonra
+PHONE_MAX = 1800.0  # saniye: bekleme için mutlak üst sınır
+_phone_seen: dict = {}  # _key(run_id) -> son telefon etkinliği (_clock)
 PHONE_POLL = 2.0
 ENRICH_MAX = 20  # capture_gmail çağrısı başına en çok Kariyer.net ilan sayfası
 ENRICH_GAP = 3.0  # ilan sayfaları arası bekleme (sn); testte 0
@@ -172,6 +174,19 @@ def last_done_recent(hours: float = 24, now: datetime | None = None) -> bool:
     return now - fin < timedelta(hours=hours)
 
 
+def _clock() -> float:
+    import time
+
+    return time.monotonic()
+
+
+def phone_touch() -> None:
+    """Telefon etkinliği (phone-sources, ingest): telefonu bekleyen çalışmanın zaman aşımını uzatır."""
+    run = active()
+    if run and run["status"] == "waiting_phone":
+        _phone_seen[_key(run["id"])] = _clock()
+
+
 def waiting_phone_run() -> dict | None:
     run = active()
     return run if run and run["status"] == "waiting_phone" else None
@@ -202,6 +217,7 @@ def phone_done(run_id: int, found: int) -> dict:
     if run["status"] != "waiting_phone" or run["phone"]["status"] != "pending":
         raise RunStateError("Bu arama telefon toplamasını beklemiyor.")
     _update(run_id, phone_status="done", phone_found=max(0, int(found)))
+    _phone_seen[_key(run_id)] = _clock()
     return get(run_id)
 
 
@@ -356,19 +372,23 @@ async def _internet_phase(run: _Run) -> None:
     found = await collect_public()
     run.counts["internet_found"] += found
     run.save(status="waiting_phone", waiting_since=_now())
-    waited = 0.0
+    started = _clock()
+    _phone_seen[_key(run.id)] = started
     while True:
         r = get(run.id)
         if r["phone"]["status"] == "done":
             run.counts["internet_found"] += int(r["phone"]["found"] or 0)
             break
-        if waited >= PHONE_TIMEOUT:
+        now = _clock()
+        last = _phone_seen.get(_key(run.id), started)
+        if now - last >= PHONE_TIMEOUT or now - started >= PHONE_MAX:
+            _phone_seen.pop(_key(run.id), None)
             _update(run.id, phone_status="skipped")
             run.notes.append("Telefon 10 dakika içinde LinkedIn/Indeed toplamasını bildirmedi; "
                              "bu aramada telefon kaynakları atlandı.")
             break
         await asyncio.sleep(PHONE_POLL)
-        waited += PHONE_POLL
+    _phone_seen.pop(_key(run.id), None)
     run.save(status="running")
     activity.record("run_internet", f"İnternette {run.counts['internet_found']} yeni ilan buldu")
     stats = await _evaluate(INTERNET_EVAL_LIMIT)
