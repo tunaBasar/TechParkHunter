@@ -442,6 +442,39 @@ haklı olarak eledi. Koordinatör kullanıcının LinkedIn sunucu kaynağını k
   Yeni mezun ve junior."), düzenleme ve "Claude'a yeniden hazırlat". Platformlar: LinkedIn yalnız telefon satırı;
   her site için "Son toplama: 2 saat önce, 12 ilan". Bugün özetinde kaynak başına gelen ilan sayısı
   (`activity/today` `items` kind `collected` metni: "LinkedIn'den 12, Indeed'den 8 ilan geldi").
+
+### İsteğe bağlı arama, kayıtlı ilanlar önce (2026-12-09 09:02)
+Kullanıcı kararı (bütün kullanıcılar için, kişiye özel değil): arama ve yapay zeka işleri kendiliğinden sürekli çalışmaz,
+kullanım hakkını hızlı bitiriyor. Koordinatör kullanıcıya sormadan kullanıcıya özel ayar/veri değiştirmez; çalışanlar da.
+
+- **Arama yalnız istenince.** Bugün ekranında "Ara" düğmesi. Bir arama çalışması iki aşamalıdır:
+  1. `saved`: kayıtlı ilanlar. Gmail iş alarmları o an okunur, telefonun yakaladığı bildirimler (aşağıda) ve daha önce
+     kaydedilip henüz değerlendirilmemiş ilanlar Claude'a verilir. İnternette arama yapılmaz.
+  2. `internet`: kayıtlılar bitince internette arama: sunucunun herkese açık kaynakları (WWR, RemoteOK, Jobgether vb.) ve
+     telefonun LinkedIn/Indeed toplaması (arama planından), sonra yeni ilanların değerlendirmesi.
+  Uygulama: `POST /api/search/runs {}` -> `{id, phase: "saved"|"internet"|"done", status: "running"|"waiting_phone"|
+  "done"|"error", counts: {saved_found, saved_evaluated, internet_found, internet_evaluated, recommended}, started_at,
+  finished_at?, error?}`; `GET /api/search/runs/latest`; `internet` aşamasında sunucu `waiting_phone` olur, telefon
+  LinkedIn/Indeed toplamasını yapıp `POST /api/search/runs/{id}/phone-done {found}` ile bildirir (telefon toplaması
+  yalnız bir arama çalışması içinde ya da bekleyen zamanlanmış çalışma için yapılır, uygulama açılışında kendiliğinden
+  yapılmaz). Aynı anda tek çalışma (409). Kullanım sınırında çalışma durur ve `error` metni sınırı söyler.
+- **Zamanlanmış arama ayarı:** `search_schedule: {enabled: false, times: ["09:00"]}` (Europe/Istanbul, en çok 3 saat),
+  varsayılan KAPALI. Açıksa sunucu o saatlerde aynı çalışmayı başlatır; telefon aşaması uygulama açılınca bekleyen
+  çalışma için tamamlanır. Eski zamanlanmış işler kalkar: günde 3 toplama, 15 dakikada bir değerlendirme, otomatik
+  paket. Telefonun açılışta kendiliğinden LinkedIn/Indeed toplaması kalkar.
+- **CV ve ön yazı yalnız istenince:** kullanıcı ilan için "Başvur" ya da "Hazırla" deyince. `auto_packet_daily_limit` ayarı
+  ve otomatik paket kalkar (ayar uca gelirse yok sayılır).
+- **Kayıtlı ilanlar yapay zekasız yakalanır:** Gmail alarmları periyodik okunabilir ama ayrıştırma deterministiktir, yapay
+  zeka çağrısı yapılmaz; ilanlar `new` ve değerlendirilmemiş kalır. Bugün ekranı: "Kayıtlı 14 ilan var. Ara'ya basınca
+  Claude bakar."
+- **Telefon bildirimleri:** Android `NotificationListenerService` (yerel modül). Yalnız izin verilen iş uygulamalarının
+  bildirimleri (LinkedIn, Indeed, Kariyer.net, Youthall, Glassdoor gibi; liste ayarda, kullanıcı açıp kapatır) cihazda
+  okunur; diğer uygulamaların bildirimleri hiç saklanmaz ve cihazdan çıkmaz. Saklanan: paket, başlık, metin, zaman.
+  `POST /api/alerts/notifications {items: [{package, app, title, text, posted_at}]}` (en çok 50, boyut sınırlı,
+  tekrarlar aynı kayıt). `saved` aşamasında Claude (görev `alerts`) bu ipuçlarından iş/şirket/anahtar kelime çıkarır:
+  tam ilan ise kayıt, değilse `internet` aşamasında ek arama sorgusu. İzin akışı: Bildirim erişimi ayarına yönlendirme;
+  Android'in yan yüklenen uygulamalarda kısıtladığı ayar varsa resmi belgeye göre adım adım kısa yönerge. Outlook yok.
+
 ## Kod ilkeleri
 
 - Kullanıcı tercihleri (şehir, maaş, başlangıç, hariç şirketler, yazım tarzı)
