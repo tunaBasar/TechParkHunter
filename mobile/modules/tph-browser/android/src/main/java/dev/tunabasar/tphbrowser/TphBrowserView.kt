@@ -228,6 +228,20 @@ class TphBrowserView(context: Context, appContext: AppContext) : ExpoView(contex
     imm?.hideSoftInputFromWindow(webView.windowToken, 0)
   }
 
+  /** Klavye açılınca odaklı alanı görünür alanın ortasına kaydırır. Farklı kökenli iframe sessizce geçilir. */
+  fun scrollFocusedIntoView() {
+    if (destroyed) return
+    webView.evaluateJavascript(
+      "(function(){try{var d=document,a=d.activeElement,last=a;" +
+        "for(var i=0;a&&i<20;i++){var n=null;" +
+        "if(a.shadowRoot&&a.shadowRoot.activeElement){n=a.shadowRoot.activeElement;}" +
+        "else if(a.tagName==='IFRAME'||a.tagName==='FRAME'){try{var fd=a.contentDocument;if(fd&&fd.activeElement&&fd.activeElement!==fd.body){n=fd.activeElement;}}catch(e){}}" +
+        "if(!n)break;last=n;a=n;}" +
+        "if(last&&last!==d.body&&last.scrollIntoView)last.scrollIntoView({block:'center'});}catch(e){}})();",
+      null
+    )
+  }
+
   fun evalTop(js: String) {
     webView.evaluateJavascript(js, null)
   }

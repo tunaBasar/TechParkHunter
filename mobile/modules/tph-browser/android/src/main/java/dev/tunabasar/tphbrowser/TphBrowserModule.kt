@@ -41,6 +41,7 @@ class TphBrowserModule : Module() {
       AsyncFunction("stopLoading") { view: TphBrowserView -> view.stop() }.runOnQueue(Queues.MAIN)
       AsyncFunction("loadUrl") { view: TphBrowserView, url: String -> view.load(url) }.runOnQueue(Queues.MAIN)
       AsyncFunction("hideKeyboard") { view: TphBrowserView -> view.hideKeyboard() }.runOnQueue(Queues.MAIN)
+      AsyncFunction("scrollFocusedIntoView") { view: TphBrowserView -> view.scrollFocusedIntoView() }.runOnQueue(Queues.MAIN)
       AsyncFunction("evalInTop") { view: TphBrowserView, js: String -> view.evalTop(js) }.runOnQueue(Queues.MAIN)
 
       OnViewDestroys { view: TphBrowserView -> view.destroy() }

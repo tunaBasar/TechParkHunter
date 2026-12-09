@@ -26,6 +26,7 @@ import { ApiError } from '@/api/client';
 import { useAiName } from '@/lib/ai';
 import { ENGINE_SOURCE } from './engine.generated';
 import { encodeCmd, parseEngineMsg, type FieldInfo, type FileBlob, type FillCmd, type FillContext } from './protocol';
+import { kbLayout, useKeyboardInset } from './keyboardInset';
 import { kbStep, markFillSent, pendingFills, resetFills, route, statusLine, totals, type Frames, type KbArm, type RouteAction, type Status } from './bridge';
 import { eaReduce, type EaState } from './easyApply';
 import { browserApi, cvFileName, downloadCv } from './api';
@@ -59,6 +60,8 @@ function Browser({ jobId, url }: BrowserParams) {
   const toast = useToast();
   const insets = useSafeAreaInsets();
   const ref = useRef<TphBrowserHandle>(null);
+  const rootRef = useRef<React.ComponentRef<typeof View>>(null);
+  const kb = kbLayout(useKeyboardInset(rootRef, () => void ref.current?.scrollFocusedIntoView().catch(() => {})));
 
   const [ctx, setCtx] = useState<FillContext | null>(null);
   const [ctxMissing, setCtxMissing] = useState(false);
@@ -375,7 +378,7 @@ function Browser({ jobId, url }: BrowserParams) {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.bg }}>
+    <View ref={rootRef} testID="browser-root" style={{ flex: 1, backgroundColor: c.bg, paddingBottom: kb.paddingBottom }}>
       <RouterStack.Screen
         options={{
           title,
@@ -414,7 +417,7 @@ function Browser({ jobId, url }: BrowserParams) {
         {ea.k !== 'idle' ? <EaCard ea={ea} onApprove={approve} onCancel={() => eaDispatch({ t: 'cancel' })} /> : null}
       </View>
 
-      <Panel
+      {kb.panelHidden ? null : <Panel
         open={open}
         setOpen={setOpen}
         totals={t}
@@ -433,7 +436,7 @@ function Browser({ jobId, url }: BrowserParams) {
           await Clipboard.setStringAsync(text);
           toast(`${label} kopyalandı.`);
         }}
-      />
+      />}
     </View>
   );
 }

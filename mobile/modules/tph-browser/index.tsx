@@ -47,6 +47,7 @@ export type TphBrowserHandle = {
   loadUrl(url: string): Promise<void>;
   evalInTop(js: string): Promise<void>;
   hideKeyboard(): Promise<void>;
+  scrollFocusedIntoView(): Promise<void>;
 };
 
 let NativeView: ComponentType<TphBrowserProps & { ref?: Ref<TphBrowserHandle> }> | null = null;
