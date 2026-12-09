@@ -176,7 +176,7 @@ Eşleme kodu: `backend/app/ai/providers/thinking.py`. Sağlayıcı nesnelerinde 
 seçili modelin seviyeyi iletip iletemeyeceğini söyler. API varsayılanları: openai `gpt-6.2-sol`,
 gemini `gemini-4-hydrogen`.
 
-`ai_eval` biçimi: `{score, decision: apply|maybe|skip, reasons[], reason, risks[], evaluated_at}`.
+`ai_eval` biçimi: `{score, decision: apply|maybe|skip, reasons[], reason, risks[], evaluated_at}`. Ön süzgeç kaydında ayrıca `by: "prefilter"` (+ `prefilter: true`) bulunur.
 Sağlayıcı atanmamışsa 409, sağlayıcı hatasında 502. Routing anahtarlarına `validate`
 eklenmiştir. İlan özetinde `ats.signals` (bilgi amaçlı işaretler) vardır;
 `ats.knockouts` artık boş döner.
@@ -405,7 +405,7 @@ Geçersiz `stage` 400, kayıt yok ya da başka kullanıcının 404. Değişiklik
 ## Bugün özeti, otomatik paket, başvuru adresi (`backend-d`)
 
 ### `GET /api/activity/today`
-`{date, provider: {label, ok, note?, resets_at?}|null, evaluated, recommended, packets_ready, packets_generating, applied,
+`{date, provider: {label, ok, note?, resets_at?}|null, evaluated, recommended, prefiltered, packets_ready, packets_generating, applied,
 pending_approvals, last_collect_at, items: [{kind, job_id?, text, at}]}`. Gün Europe/Istanbul. `provider` değerlendirmeyi
 yapan sağlayıcı, atanmamışsa null. `ok` false iken `note` nedeni söyler: kullanım sınırında (`resets_at` ISO UTC dolu)
 "Claude'un kullanım sınırı doldu, 13:30'da devam edecek." (saat Europe/Istanbul), bağlantı hatasında "Claude bağlantısında
@@ -414,9 +414,9 @@ Sınır dolana dek zamanlanmış işler (değerlendirme, otomatik paket, outreac
 yapay zeka işleri (değerlendir, paket, outreach, plan önerisi) 409 `{"detail": "Claude'un kullanım sınırı doldu, 13:30'da
 yeniden açılır."}` döner. Tanınan hatalar: Claude CLI JSON (`api_error_status` 429 / `usage_limit_reached` /
 `rate_limit_error`, "resets 10:30am (UTC)" metninden zaman, yoksa +1 saat), API 429 (Retry-After varsa o), OpenAI
-`insufficient_quota`/`rate_limit_exceeded`, Gemini `RESOURCE_EXHAUSTED`. `evaluated`/`recommended` bugünkü değerlendirmeler
-(recommended = karar `apply`). `pending_approvals` onay kuyruğunda `draft` öğeler. `last_collect_at` son başarılı toplama
-(ISO UTC) ya da null. `items` en yeni başta, en çok 20; `kind`: evaluated, recommended, packet_ready, packet_generating,
+`insufficient_quota`/`rate_limit_exceeded`, Gemini `RESOURCE_EXHAUSTED`. `evaluated`/`recommended` bugünkü YALNIZ yapay zeka değerlendirmeleri
+(recommended = karar `apply`). Ön süzgeç elemeleri (ai_eval `by: "prefilter"`; eski kayıtlarda score 0 + "Bölge kısıtı:" gerekçesi) bunlara girmez, `prefiltered` sayılır ve "Ön süzgeç 3 ilanı eledi" olayı (`kind: "prefiltered"`) eklenir. `pending_approvals` onay kuyruğunda `draft` öğeler. `last_collect_at` son başarılı toplama
+(ISO UTC) ya da null. `items` en yeni başta, en çok 20; `kind`: evaluated, recommended, prefiltered, packet_ready, packet_generating,
 applied, approvals, collected. `text` Türkçe ve sağlayıcının etiketini kullanır ("Claude 9 ilanı değerlendirdi",
 "GitLab ilanı için CV hazır"). `job_id` yalnız ilana bağlı olaylarda. Kullanıcıya özel (yalıtımlı).
 

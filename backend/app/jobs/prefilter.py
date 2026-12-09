@@ -74,9 +74,21 @@ def check(job, allowed: list[str] | None = None) -> str | None:
     return None
 
 
+def is_prefilter_eval(ev: dict | None) -> bool:
+    """ai_eval'i ön süzgeç mi yazdı? Yeni kayıtlarda `by`/`prefilter` alanı; eski biçimde
+    score 0 + decision skip + "Bölge kısıtı:" gerekçesi."""
+    ev = ev or {}
+    if ev.get("by") == "prefilter" or ev.get("prefilter") is True:
+        return True
+    if ev.get("by"):
+        return False
+    reason = str(ev.get("reason") or (ev.get("reasons") or [""])[0] or "")
+    return ev.get("decision") == "skip" and not ev.get("score") and reason.startswith("Bölge kısıtı")
+
+
 def eval_for(reason: str) -> dict:
     return {"score": 0, "decision": "skip", "reasons": [reason], "reason": reason, "risks": [],
-            "prefilter": True, "evaluated_at": datetime.now(timezone.utc).isoformat()}
+            "prefilter": True, "by": "prefilter", "evaluated_at": datetime.now(timezone.utc).isoformat()}
 
 
 def apply_prefilter(jobs: list, allowed: list[str] | None = None) -> list:

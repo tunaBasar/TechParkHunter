@@ -195,7 +195,14 @@ def today(now: datetime | None = None) -> dict:
     who = prov["label"] if prov else "Yapay zeka"
     items: list[dict] = []
 
-    jobs = _today_jobs(start, end)
+    from app.jobs.prefilter import is_prefilter_eval
+
+    all_jobs = _today_jobs(start, end)
+    jobs = [j for j in all_jobs if not is_prefilter_eval(j["eval"])]
+    prefiltered = [j for j in all_jobs if is_prefilter_eval(j["eval"])]
+    if prefiltered:
+        items.append({"kind": "prefiltered", "text": f"Ön süzgeç {len(prefiltered)} ilanı eledi",
+                      "at": max(j["eval"].get("evaluated_at", "") for j in prefiltered)})
     recommended = [j for j in jobs if j["eval"].get("decision") == "apply"]
     if jobs:
         last = max(j["eval"].get("evaluated_at", "") for j in jobs)
@@ -253,5 +260,6 @@ def today(now: datetime | None = None) -> dict:
     items.sort(key=lambda i: i.get("at") or "", reverse=True)
     items = [{k: v for k, v in i.items() if not (k == "job_id" and not v)} for i in items[:MAX_ITEMS]]
     return {"date": date, "provider": prov, "evaluated": len(jobs), "recommended": len(recommended),
+            "prefiltered": len(prefiltered),
             "packets_ready": ready, "packets_generating": generating, "applied": applied,
             "pending_approvals": pending, "last_collect_at": last_collect, "items": items}

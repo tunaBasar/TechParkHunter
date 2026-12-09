@@ -226,13 +226,45 @@ def test_activity_today_shape_and_texts(auto):
     pk = auto.packets.list_packets()[0]
     auto.packets._update(pk["id"], status="ready")
     d = activity.today()
-    assert set(d) == {"date", "provider", "evaluated", "recommended", "packets_ready", "packets_generating",
+    assert set(d) == {"date", "provider", "evaluated", "recommended", "prefiltered", "packets_ready", "packets_generating",
                       "applied", "pending_approvals", "last_collect_at", "items"}
     assert d["provider"] == {"label": "Claude", "ok": True}
     assert (d["evaluated"], d["recommended"], d["packets_ready"], d["packets_generating"]) == (2, 1, 1, 0)
     texts = [i["text"] for i in d["items"]]
     assert "Claude 2 ilanı değerlendirdi" in texts and "GitLab ilanı için CV hazır" in texts
     assert all({"kind", "text", "at"} <= set(i) for i in d["items"])
+
+
+def _mkprefilter(store, n, legacy=False):
+    from app.jobs.prefilter import eval_for
+    ev = eval_for("Bölge kısıtı: \"US only\" (kabul edilen bölgeler: Türkiye)")
+    if legacy:
+        ev = {k: v for k, v in ev.items() if k not in ("by", "prefilter")}
+    j = JobPosting(source="manual", external_id=f"p{n}", url=f"https://x.test/p{n}", title=f"US {n}",
+                   company=f"P{n}", ats_score=70, status="skipped", ai_eval=ev)
+    run(store.upsert([j]))
+
+
+def test_prefilter_not_counted_as_ai_without_provider(auto):
+    from app.platform import activity
+    _mkprefilter(auto.store, 1)
+    _mkprefilter(auto.store, 2, legacy=True)
+    d = activity.today()
+    assert d["provider"] is None and d["evaluated"] == 0 and d["recommended"] == 0 and d["prefiltered"] == 2
+    assert [(i["kind"], i["text"]) for i in d["items"]] == [("prefiltered", "Ön süzgeç 2 ilanı eledi")]
+
+
+def test_prefilter_separate_with_provider(auto):
+    from app.platform import activity
+    from app.jobs.prefilter import is_prefilter_eval
+    auto.provide()
+    mkjob(auto.store, 1)
+    _mkprefilter(auto.store, 1)
+    d = activity.today()
+    assert (d["evaluated"], d["recommended"], d["prefiltered"]) == (1, 1, 1)
+    assert "Claude 1 ilanı değerlendirdi" in [i["text"] for i in d["items"]]
+    assert is_prefilter_eval({"decision": "skip", "score": 0, "reason": "Bölge kısıtı: x"})
+    assert not is_prefilter_eval({"decision": "skip", "score": 0, "reason": "Uygun değil", "by": "ai"})
 
 
 def test_activity_today_without_provider(auto):
