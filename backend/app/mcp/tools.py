@@ -88,11 +88,14 @@ def build_server(**kwargs) -> MCPServer:
     @mcp.tool()
     async def search_jobs(query: str = "", decision: Literal["apply", "maybe", "skip", ""] = "",
                           min_score: int | None = None, source: str = "", status: str = "",
-                          limit: int = 20, offset: int = 0) -> dict:
-        """İlanları ara/listele (ATS puanına göre). decision: yapay zeka kararı."""
+                          limit: int = 20, offset: int = 0,
+                          sort: Literal["", "fit"] = "") -> dict:
+        """İlanları ara/listele (varsayılan ATS puanına göre; sort="fit" yapay zeka uyum puanına
+        göre). decision: yapay zeka kararı. ai_eval.breakdown 50'den başlayan artı/eksi kalemler,
+        ai_eval.notes puansız notlar."""
         jobs, total = await get_job_store().list(
             status or None, source or None, min_score, query or None, False,
-            max(1, min(limit, 50)), max(0, offset), decision=decision or None)
+            max(1, min(limit, 50)), max(0, offset), decision=decision or None, sort=sort or None)
         return {"toplam": total, "ilanlar": [_job_view(j) for j in jobs]}
 
     @mcp.tool()
@@ -105,7 +108,8 @@ def build_server(**kwargs) -> MCPServer:
 
     @mcp.tool()
     async def evaluate_job(job_id: str) -> dict:
-        """İlanı Arama Profiline göre yapay zekayla değerlendirir (sağlayıcı gerekir)."""
+        """İlanın Hayat Belgesine uyum puanını yapay zekayla çıkarır (50 + artı/eksi kalemler; karar
+        Arama Profilini de dikkate alır). Sağlayıcı gerekir."""
         from app.ai.evaluate import evaluate_job as run
         from app.ai.providers.base import ProviderError, ProviderNotConfigured
 

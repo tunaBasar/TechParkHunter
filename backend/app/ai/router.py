@@ -58,14 +58,14 @@ def _all_secret_values() -> list[str]:
 
 
 def build_system(task: str, system: str, prompt: str, lang: str | None = None,
-                 knowledge_query: str | None = None) -> str:
+                 knowledge_query: str | None = None, knowledge_limit: int | None = None) -> str:
     parts = [SAFETY]
     if task in PROFILE_TASKS:
         profile = _profile_text()
         if profile:
             parts.append("ARAMA PROFİLİ (kullanıcının tercihleri ve notları):\n" + profile)
     if task in KNOWLEDGE_TASKS:
-        ctx = _knowledge_context(knowledge_query or prompt)
+        ctx = _knowledge_context(knowledge_query or prompt, knowledge_limit or KNOWLEDGE_CHUNKS)
         parts.append("HAYAT BELGESİ (ilgili bölümler; kişi hakkındaki tek doğru kaynak):\n"
                      + (ctx or "(Hayat Belgesi boş ya da ilgili bölüm bulunamadı.)"))
     if task in WRITING_TASKS:
@@ -82,7 +82,7 @@ def build_system(task: str, system: str, prompt: str, lang: str | None = None,
 
 async def run_task(task: str, system: str, prompt: str, schema: dict | None = None, *,
                    lang: str | None = None, knowledge_query: str | None = None,
-                   max_tokens: int = 2048):
+                   max_tokens: int = 2048, knowledge_limit: int | None = None):
     """Görevi atanmış sağlayıcıyla çalıştırır. Atama yoksa ProviderNotConfigured."""
     if task not in TASKS:
         raise ValueError(f"Bilinmeyen görev: {task}")
@@ -93,7 +93,7 @@ async def run_task(task: str, system: str, prompt: str, schema: dict | None = No
     rec, provider = reg.for_task(task)
     if provider is None:
         raise ProviderNotConfigured(f"'{task}' görevi için sağlayıcı yok")
-    full_system = build_system(task, system, prompt, lang, knowledge_query)
+    full_system = build_system(task, system, prompt, lang, knowledge_query, knowledge_limit)
     secrets = _all_secret_values()
     full_system, prompt = redact(full_system, secrets), redact(prompt, secrets)
     logger.info("Yapay zeka görevi: %s -> %s (%s/%s)", task, rec["label"], rec["type"], rec["mode"])

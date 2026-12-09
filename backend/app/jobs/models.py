@@ -116,6 +116,20 @@ ON CONFLICT(id) DO UPDATE SET
 """
 
 
+# Uyum sırası (sort=fit): yapay zeka puanlı ilanlar puan azalan, sonra değerlendirilmemişler
+# (ATS puanı, tarih), en sonda ön süzgeç kayıtları (by=prefilter ya da eski biçim).
+_PREFILTER_SQL = (
+    "(json_extract(ai_eval, '$.by') = 'prefilter' OR json_extract(ai_eval, '$.prefilter') = 1 "
+    "OR (json_extract(ai_eval, '$.by') IS NULL AND json_extract(ai_eval, '$.decision') = 'skip' "
+    "AND COALESCE(json_extract(ai_eval, '$.score'), 0) = 0 "
+    "AND (COALESCE(json_extract(ai_eval, '$.reason'), json_extract(ai_eval, '$.reasons[0]'), '') "
+    "LIKE 'Bölge kısıtı%')))")
+FIT_ORDER = (
+    f"CASE WHEN {_PREFILTER_SQL} THEN 2 "
+    "WHEN json_extract(ai_eval, '$.decision') IS NOT NULL THEN 0 ELSE 1 END, "
+    "json_extract(ai_eval, '$.score') DESC NULLS LAST, ats_score DESC NULLS LAST, collected_at DESC")
+
+
 def _row_to_job(row: aiosqlite.Row) -> JobPosting:
     d = dict(row)
     d["tags"] = json.loads(d.get("tags") or "[]")
@@ -178,6 +192,7 @@ class JobStore:
         limit: int = 200,
         offset: int = 0,
         decision: Optional[str] = None,
+        sort: Optional[str] = None,
     ) -> tuple[list[JobPosting], int]:
         where, params = [], []
         if status:
@@ -201,10 +216,25 @@ class JobStore:
             db.row_factory = aiosqlite.Row
             cur = await db.execute(f"SELECT COUNT(*) FROM jobs {clause}", params)
             total = (await cur.fetchone())[0]
+            order = FIT_ORDER if sort == "fit" else "ats_score DESC NULLS LAST, collected_at DESC"
             cur = await db.execute(
-                f"SELECT * FROM jobs {clause} ORDER BY ats_score DESC NULLS LAST, collected_at DESC "
-                "LIMIT ? OFFSET ?", params + [limit, offset])
+                f"SELECT * FROM jobs {clause} ORDER BY {order} LIMIT ? OFFSET ?",
+                params + [limit, offset])
             return [_row_to_job(r) for r in await cur.fetchall()], total
+
+    async def list_outdated_evals(self, version: int) -> list[JobPosting]:
+        """Kararı olan ama `version` sürümüyle puanlanmamış, açık (skipped/applied değil) ilanlar;
+        önceki puan azalan. Ön süzgeç süzmesi çağıranda (is_prefilter_eval)."""
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                "SELECT * FROM jobs WHERE json_extract(ai_eval, '$.decision') IS NOT NULL "
+                "AND COALESCE(json_extract(ai_eval, '$.score_version'), 0) != ? "
+                "AND COALESCE(json_extract(ai_eval, '$.by'), '') != 'prefilter' "
+                "AND COALESCE(status, 'new') NOT IN ('skipped', 'applied') "
+                "ORDER BY json_extract(ai_eval, '$.score') DESC NULLS LAST, ats_score DESC NULLS LAST, "
+                "collected_at DESC", (version,))
+            return [_row_to_job(r) for r in await cur.fetchall()]
 
     async def update(self, job_id: str, fields: dict) -> bool:
         allowed = {"status", "notes", "ai_eval", "ats", "ats_score", "apply_type", "apply_url", "apply_url_source",

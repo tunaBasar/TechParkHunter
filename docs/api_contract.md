@@ -94,8 +94,9 @@ Ayar anahtarları (varsayılanlar): `ai_eval_threshold` (40),
 | GET/PUT | `/api/ai/routing` | GET: `{"evaluate": id\|null, "cv": ..., "cover_letter": ..., "answers": ..., "outreach": ..., "alerts": ..., "enrich": ..., "validate": ..., "models": {görev: model\|null, 8 görev}, "thinking": {görev: "off"\|"low"\|"medium"\|"high"\|null, 8 görev}}`. PUT gövdesi `{görev: id\|null}` (eski biçim) ve isteğe bağlı `"models"` ile `"thinking"`; GET yanıtı olduğu gibi PUT'a verilebilir. Yanıt GET ile aynı biçimdedir. Bkz. "Görev bazlı model" ve "Düşünme seviyesi" |
 | POST | `/api/ai/routing/preset` | `{"provider_id": id, "tasks": [...]?}` önerilen model ve düşünme seviyesini uygular, GET biçiminde döner. Bilinmeyen sağlayıcı 404, bilinmeyen görev 400 |
 | GET | `/api/ai/recommendations` | sağlayıcı başına görev bazlı model + düşünme önerisi (giriş ister). Bkz. "Düşünme seviyesi" |
-| POST | `/api/jobs/{id}/evaluate` | yapay zeka değerlendirmesi (puan, gerekçe, riskler, karar) |
-| POST | `/api/jobs/evaluate` | toplu değerlendirme `{force, limit}`: `ai_eval_threshold` üstündeki ilanlar |
+| POST | `/api/jobs/{id}/evaluate` | yapay zeka uyum puanı (50 + artı/eksi döküm, puansız notlar, karar) |
+| POST | `/api/jobs/evaluate` | toplu değerlendirme `{force, limit}`: `ai_eval_threshold` üstündeki ilanlar; `{outdated: true, limit}`: eski yöntemle puanlanmış açık ilanları yeniden puanlar (bkz. "Uyum puanı") |
+| GET | `/api/jobs/eval-stats` | `{outdated_evals, evaluated, unevaluated}` açık ilanlarda (bkz. "Uyum puanı") |
 | GET | `/api/knowledge/enrich` | zenginleştirme işinin durumu |
 
 ### Görev bazlı model
@@ -176,7 +177,52 @@ Eşleme kodu: `backend/app/ai/providers/thinking.py`. Sağlayıcı nesnelerinde 
 seçili modelin seviyeyi iletip iletemeyeceğini söyler. API varsayılanları: openai `gpt-6.2-sol`,
 gemini `gemini-4-hydrogen`.
 
-`ai_eval` biçimi: `{score, decision: apply|maybe|skip, reasons[], reason, risks[], evaluated_at}`. Ön süzgeç kaydında ayrıca `by: "prefilter"` (+ `prefilter: true`) bulunur.
+`ai_eval` biçimi: aşağıdaki "Uyum puanı" bölümü. Eski kayıtlar `{score, decision: apply|maybe|skip, reasons[], reason, risks[], evaluated_at}` (score_version yok) okunmaya devam eder. Ön süzgeç kaydında ayrıca `by: "prefilter"` (+ `prefilter: true`) bulunur.
+
+### Uyum puanı (ai_eval sürüm 2)
+
+Puan bir ATS uyum puanıdır: ilanın istedikleri ile Hayat Belgesi (beceri, proje, iş/staj deneyimi, eğitim, dil,
+alan bilgisi). Konum, ofis/hibrit/uzaktan, maaş, şirket, başlangıç, vize ve Arama Profili istekleri puana girmez;
+`notes`'a puansız yazılır ve yalnız `decision`'ı etkiler. Model kalemleri yazar, `score = clamp(50 + Σpoints, 0, 100)`
+kodda hesaplanır (modelin verdiği score yok sayılır). `points` tamsayı -25..+25'e kırpılır, en çok 10 kalem, boş
+metinli kalem atılır. `kind`: skill | experience | education | language | project | domain | other (bilinmeyen → other).
+`reason` = en büyük artı ve en büyük eksi kalemin özeti (geriye uyum). `by: "ai"`.
+Karar da kodda: model yalnız `profile_conflict` sınıflar (none | preference: şehir, çalışma biçimi, maaş gibi tercih
+uyumsuzluğu | exclude: Arama Profilinin açık dışlama kuralı, ör. hariç şirket; bilinmeyen değer → none; nedeni
+`notes`'ta). `decision`: exclude → skip; score < 40 → skip; score ≥ 60 ve none → apply; diğer → maybe. Modelin
+gönderdiği decision yok sayılır.
+
+```json
+{"score": 63, "score_version": 2, "base": 50,
+ "breakdown": [
+   {"points": 12, "kind": "skill", "text": "Python ve FastAPI zorunlu, Hayat Belgesinde var"},
+   {"points": 8, "kind": "project", "text": "Örnek Sipariş API projesi REST servis isteğine uyuyor"},
+   {"points": -10, "kind": "experience", "text": "3 yıl deneyim isteniyor, 1 yıl staj var"},
+   {"points": 3, "kind": "skill", "text": "Docker artı sayılıyor, kişisel projede kullanılmış"}],
+ "notes": ["Ankara'da ofisten çalışma isteniyor.", "Maaş belirtilmemiş."],
+ "profile_conflict": "preference", "decision": "maybe", "reasons": ["Teknik uyum iyi, deneyim açığı var"],
+ "reason": "+12 Python ve FastAPI zorunlu, Hayat Belgesinde var. -10 3 yıl deneyim isteniyor, 1 yıl staj var.",
+ "risks": ["Deneyim şartı esnek mi sorulmalı"], "by": "ai",
+ "evaluated_at": "2026-12-09T12:30:00+00:00"}
+```
+
+- `GET /api/jobs?sort=fit`: SQL'de, limit öncesi: yapay zeka puanlı ilanlar (sürüm fark etmez) `ai_eval.score`
+  azalan; sonra değerlendirilmemişler (`ats_score` azalan, `collected_at` azalan); en sonda ön süzgeç kayıtları.
+  `sort` yoksa varsayılan sıra (`ats_score` azalan) değişmez. Geçersiz değer 422.
+- `POST /api/jobs/evaluate {"outdated": true, "limit": 30}`: kararı olan, `score_version` 2 olmayan, ön süzgeç
+  kaydı olmayan, status skipped/applied olmayan ilanları önceki puan azalan sırayla yeniden puanlar. `limit`
+  varsayılan 30, üst 100 (1-500 kabul edilir, 100'e indirilir). Sağlayıcı yoksa 409, kullanım sınırında aynı hata
+  biçimi; başka değerlendirme sürüyorsa `skipped` döner. Yanıt:
+  ```json
+  {"mode": "outdated", "candidates": 30, "evaluated": 29,
+   "errors": [{"job_id": "indeed_ab12cd34ef56", "error": "..."}],
+   "apply": ["linkedin_0a1b2c3d4e5f"], "remaining_outdated": 41}
+  ```
+  Kilitliyken: `{"mode": "outdated", "skipped": "Başka bir değerlendirme sürüyor", "evaluated": 0, "remaining_outdated": 71}`.
+- `GET /api/jobs/eval-stats` (activity/today'e eklenmedi; ayrı uç): açık ilanlar (status skipped/applied değil):
+  `{"outdated_evals": 71, "evaluated": 12, "unevaluated": 300}`. `outdated_evals` eski yöntemle puanlanmış,
+  ön süzgeç kayıtları sayılmaz; `unevaluated` kararı olmayanlar (eşik altı dahil).
+- MCP `search_jobs` aracına `sort: "" | "fit"` eklendi; `get_job`/`evaluate_job` ai_eval'i aynen döner.
 Sağlayıcı atanmamışsa 409, sağlayıcı hatasında 502. Routing anahtarlarına `validate`
 eklenmiştir. İlan özetinde `ats.signals` (bilgi amaçlı işaretler) vardır;
 `ats.knockouts` artık boş döner.
@@ -185,7 +231,7 @@ eklenmiştir. İlan özetinde `ats.signals` (bilgi amaçlı işaretler) vardır;
 
 | Yöntem | Yol | Açıklama |
 |---|---|---|
-| GET | `/api/jobs` | mevcut; ek filtre `decision` (apply/maybe/skip) |
+| GET | `/api/jobs` | mevcut; ek filtre `decision` (apply/maybe/skip), `sort=fit` uyum puanı sırası |
 | POST | `/api/jobs/manual` | `{"url"?, "text"?, "title"?, "company"?, "location"?}`: kullanıcının bulduğu ilanı ekler; URL verilirse sayfayı okur, metin verilirse onu kullanır; puanlayıp `{"id"}` döner |
 | GET/PATCH | `/api/jobs/{id}` | mevcut. GET yanıtında `ats` ham alanları (`base`, `tailored`, `lang`) korur ve listedeki özet alanlarını (`base_score`, `score`, `signals`, `knockouts`, `flags`, `matched`, `missing`) aynı adlarla ekler, istemci liste ve detayı tek biçimde okuyabilir. `description` detayda tam, listede ilk 400 karakterdir |
 | POST | `/api/jobs/collect` | mevcut, girişli kaynaklar dahil |
@@ -446,6 +492,9 @@ Mevcut kayıtlar için (sunucuda, `backend/` içinde): `uv run python -m scripts
 
 Bu bölüm yukarıdaki eski `/api/live/cookies`, `/api/live/sites/status`, `/api/jobs/phone-sources`, `/api/jobs/ingest`
 satırlarını genişletir; çakışmada bu bölüm geçerlidir.
+
+### LinkedIn yer adları
+- Arama planı yerleri LinkedIn guest aramasına İngilizce gönderilir (`search_plan.LINKEDIN_PLACES`): Avrupa->Europe, Almanya->Germany, Türkiye->Turkey vb.; tabloda olmayan ad ASCII harfe indirilir. Indeed adresleri değişmez.
 
 ### LinkedIn yalnız telefonda
 - `GET /api/live/sites`: `linkedin` -> `server_reachable:false, phone_collect:true, check:"phone"`, `note` dolu.

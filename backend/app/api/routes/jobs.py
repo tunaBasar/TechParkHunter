@@ -1,3 +1,4 @@
+import json
 import hashlib
 import re
 from pathlib import Path
@@ -74,12 +75,14 @@ async def list_jobs(
     q: Optional[str] = None,
     hide_knocked_out: bool = False,
     decision: Optional[Literal["apply", "maybe", "skip"]] = None,
+    sort: Optional[Literal["fit"]] = None,
     limit: int = 100,
     offset: int = 0,
     store: JobStore = Depends(get_job_store),
 ):
+    """`sort=fit`: yapay zeka uyum puanı azalan, sonra değerlendirilmemişler, en sonda ön süzgeç."""
     jobs, total = await store.list(status, source, min_score, q, hide_knocked_out, limit, offset,
-                                   decision=decision)
+                                   decision=decision, sort=sort)
     return {"jobs": [_summary(j) for j in jobs], "total": total}
 
 
@@ -285,6 +288,36 @@ async def lookup_job(url: str = "", store: JobStore = Depends(get_job_store)):
         if target in (norm(u or ""), norm(au or "")):
             return {"job_id": jid}
     return {"job_id": None}
+
+
+@router.get("/eval-stats")
+async def eval_stats(store: JobStore = Depends(get_job_store)):
+    """Açık ilanlarda (skipped/applied değil, ön süzgeç hariç) değerlendirme sayıları.
+    `outdated_evals`: eski yöntemle (score_version 2 değil) puanlanmış olanlar."""
+    import aiosqlite
+
+    from app.ai.evaluate import is_current
+    from app.jobs.prefilter import is_prefilter_eval
+
+    async with aiosqlite.connect(store.db_path) as db:
+        cur = await db.execute("SELECT ai_eval FROM jobs WHERE COALESCE(status, 'new') "
+                               "NOT IN ('skipped', 'applied')")
+        rows = await cur.fetchall()
+    out = {"outdated_evals": 0, "evaluated": 0, "unevaluated": 0}
+    for (raw,) in rows:
+        try:
+            ev = json.loads(raw or "{}")
+        except ValueError:
+            ev = {}
+        if not ev.get("decision"):
+            out["unevaluated"] += 1
+        elif is_prefilter_eval(ev):
+            continue
+        elif is_current(ev):
+            out["evaluated"] += 1
+        else:
+            out["outdated_evals"] += 1
+    return out
 
 
 @router.get("/{job_id}")

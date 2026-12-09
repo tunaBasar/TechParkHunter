@@ -254,16 +254,20 @@ async def decide(sid: int, action: Literal["accept", "reject"]):
 
 class BatchEvaluate(BaseModel):
     force: bool = False
-    limit: int = Field(default=50, ge=1, le=500)
+    # outdated=true: eski yöntemle puanlanmış açık ilanları yeniden puanla (varsayılan 30, üst 100).
+    outdated: bool = False
+    limit: Optional[int] = Field(default=None, ge=1, le=500)
 
 
 @evaluate_router.post("/evaluate")
 async def evaluate_batch(body: BatchEvaluate = BatchEvaluate(),
                          store: JobStore = Depends(get_job_store)):
-    from app.ai.evaluate import evaluate_pending
+    from app.ai.evaluate import evaluate_outdated, evaluate_pending
 
     try:
-        return await evaluate_pending(store, force=body.force, limit=body.limit)
+        if body.outdated:
+            return await evaluate_outdated(store, limit=min(body.limit or 30, 100))
+        return await evaluate_pending(store, force=body.force, limit=body.limit or 50)
     except ProviderError as exc:
         raise _ai_error(exc) from None
 

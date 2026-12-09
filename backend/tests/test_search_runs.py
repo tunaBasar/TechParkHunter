@@ -74,8 +74,9 @@ def rs(env, monkeypatch):  # noqa: F811
             return e.hints
         title = next(l for l in prompt.splitlines() if l.startswith("Başlık: "))[8:]
         e.order.append(f"eval:{title}")
-        return {"score": 90, "decision": "apply" if "öner" in title or "1" in title else "skip",
-                "reasons": ["r"], "risks": []}
+        return {"score": 90, "profile_conflict": "none" if "öner" in title or "1" in title else "exclude",
+                "reasons": ["r"], "risks": [],
+                "breakdown": [{"points": 20, "kind": "skill", "text": "Python"}]}
     e.responder = responder
     return e
 

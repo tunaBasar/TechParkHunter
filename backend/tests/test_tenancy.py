@@ -771,3 +771,29 @@ def test_app_variant_user_isolation(app_client, tmp_path, monkeypatch):
     assert app_client.get("/api/app/version", headers=_h(a["token"])).json()["version"] == "1.0.1"
     assert app_client.get("/api/app/version", headers=_h(b["token"])).json()["version"] == "1.0.0"
     assert app_client.get("/api/settings", headers=_h(b["token"])).json()["app_variant"] == "standard"
+
+
+def test_fit_sort_and_eval_stats_isolated(app_client, multiuser):
+    import asyncio
+
+    from app.api.deps import get_job_store
+
+    c = app_client
+    a, b = _two_users(c)
+    ha, hb = _h(a["token"]), _h(b["token"])
+    r = c.post("/api/jobs/manual", headers=ha, json={
+        "text": "Backend Developer ilanı. Python ve FastAPI ile servis geliştirme. " * 3,
+        "title": "Backend Developer", "url": JOB_URL, "company": "Örnek Yazılım", "location": "Ankara"})
+    jid = r.json()["id"]
+    with tenancy.use_user(a["user"]["id"]):
+        store = get_job_store()
+        asyncio.run(store.update(jid, {"ai_eval": {"score": 55, "decision": "maybe", "reasons": []}}))
+    assert c.get("/api/jobs/eval-stats", headers=ha).json() == {
+        "outdated_evals": 1, "evaluated": 0, "unevaluated": 0}
+    assert c.get("/api/jobs/eval-stats", headers=hb).json() == {
+        "outdated_evals": 0, "evaluated": 0, "unevaluated": 0}
+    assert c.get("/api/jobs/?sort=fit", headers=ha).json()["jobs"][0]["id"] == jid
+    assert c.get("/api/jobs/?sort=fit", headers=hb).json()["total"] == 0
+    r = c.post("/api/jobs/evaluate", headers=hb, json={"outdated": True})
+    assert r.status_code == 200 and r.json()["remaining_outdated"] == 0 and r.json()["evaluated"] == 0
+    assert c.get("/api/jobs/?sort=bogus", headers=ha).status_code == 422
