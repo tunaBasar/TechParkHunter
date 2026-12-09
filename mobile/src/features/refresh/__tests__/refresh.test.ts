@@ -27,22 +27,29 @@ describe('zamanlama', () => {
 });
 
 describe('yeniden gönderim kararı', () => {
+  it('LinkedIn asla: sunucu LinkedIn oturumunu kullanmaz, eski sunucu server_reachable true dese de', () => {
+    expect(shouldResend({ site: 'linkedin', server_reachable: true }, 'logged_in', true)).toBe(false);
+    expect(shouldResend({ site: 'LinkedIn', server_reachable: false }, 'logged_in', true)).toBe(false);
+  });
+  it('server_reachable false olan siteye gönderilmez (genel kural)', () => {
+    expect(shouldResend({ site: 'kariyernet', server_reachable: false }, 'logged_in', true)).toBe(false);
+  });
   it('Indeed asla', () => {
     expect(shouldResend({ site: 'indeed', server_reachable: true }, 'logged_in', true)).toBe(false);
     expect(shouldResend({ site: 'Indeed', server_reachable: false }, 'logged_in', true)).toBe(false);
   });
   it('koşullar', () => {
-    expect(shouldResend({ site: 'linkedin', server_reachable: true }, 'logged_in', true)).toBe(true);
-    expect(shouldResend({ site: 'linkedin', server_reachable: true }, 'logged_in', false)).toBe(false);
-    expect(shouldResend({ site: 'linkedin', server_reachable: true }, 'not_logged_in', true)).toBe(false);
+    expect(shouldResend({ site: 'kariyernet', server_reachable: true }, 'logged_in', true)).toBe(true);
+    expect(shouldResend({ site: 'kariyernet', server_reachable: true }, 'logged_in', false)).toBe(false);
+    expect(shouldResend({ site: 'kariyernet', server_reachable: true }, 'not_logged_in', true)).toBe(false);
   });
 });
 
 function deps(over: Partial<Deps>, memo: Memo = {}) {
   const saved: Memo[] = [];
   const d: Deps = {
-    sites: async () => [site('linkedin'), site('indeed')],
-    status: async () => [{ site: 'linkedin', needs_reconnect: true }, { site: 'indeed', needs_reconnect: true }],
+    sites: async () => [site('kariyernet'), site('indeed')],
+    status: async () => [{ site: 'kariyernet', needs_reconnect: true }, { site: 'indeed', needs_reconnect: true }],
     probe: jest.fn(async () => 'logged_in' as const),
     resend: jest.fn(async () => {}),
     notify: jest.fn(async () => {}),
@@ -57,25 +64,25 @@ function deps(over: Partial<Deps>, memo: Memo = {}) {
 describe('runRefresh', () => {
   it('24 saatten yeni siteyi yoklamaz', async () => {
     const t = 1_000_000_000_000;
-    const { d } = deps({}, { linkedin: { at: t - 1000, state: 'logged_in' }, indeed: { at: t - 1000, state: 'logged_in' } });
+    const { d } = deps({}, { kariyernet: { at: t - 1000, state: 'logged_in' }, indeed: { at: t - 1000, state: 'logged_in' } });
     const r = await runRefresh(d);
     expect(r.probed).toEqual([]);
   });
   it('bağlıyken kopunca bildirim, /platformlar', async () => {
-    const { d } = deps({ probe: jest.fn(async () => 'not_logged_in' as const) }, { linkedin: { at: 0, state: 'logged_in' } });
+    const { d } = deps({ probe: jest.fn(async () => 'not_logged_in' as const) }, { kariyernet: { at: 0, state: 'logged_in' } });
     const r = await runRefresh(d);
-    expect(r.dropped).toEqual(['linkedin']);
-    expect(d.notify).toHaveBeenCalledWith('TechPark Hunter', 'LINKEDIN oturumu kapandı', '/platformlar');
+    expect(r.dropped).toEqual(['kariyernet']);
+    expect(d.notify).toHaveBeenCalledWith('TechPark Hunter', 'KARIYERNET oturumu kapandı', '/platformlar');
   });
-  it('needs_reconnect: LinkedIn gönderilir, Indeed gönderilmez', async () => {
+  it('needs_reconnect: Kariyer.net gönderilir, LinkedIn ve Indeed gönderilmez', async () => {
     const { d } = deps({});
     const r = await runRefresh(d);
-    expect(r.resent).toEqual(['linkedin']);
+    expect(r.resent).toEqual(['kariyernet']);
     expect(d.resend).toHaveBeenCalledTimes(1);
   });
   it('engel sonucu önceki durumu bozmaz', async () => {
-    const { d, saved } = deps({ probe: jest.fn(async () => 'blocked' as const) }, { linkedin: { at: 0, state: 'logged_in' } });
+    const { d, saved } = deps({ probe: jest.fn(async () => 'blocked' as const) }, { kariyernet: { at: 0, state: 'logged_in' } });
     await runRefresh(d);
-    expect(saved[0].linkedin.state).toBe('logged_in');
+    expect(saved[0].kariyernet.state).toBe('logged_in');
   });
 });

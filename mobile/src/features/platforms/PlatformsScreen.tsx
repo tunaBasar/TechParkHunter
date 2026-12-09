@@ -14,11 +14,12 @@ import { useAction, useRefresh } from '@/lib/hooks';
 import { fmtDateTime } from '@/lib/format';
 import { useTheme } from '@/theme';
 import { Button, Card, Empty, ErrorBox, Loading, Row, Screen, Txt } from '@/ui';
-import { INJECT_PROBE, probeResult, type PhoneCheckResult } from '@/features/weblogin/nav';
+import { INJECT_PROBE, probeFromMessage, type PhoneCheckResult } from '@/features/weblogin/nav';
 import { hiddenSupported, useHiddenPage } from '@/features/phonecollect/HiddenPage';
 import { usePhoneCollect } from '@/features/phonecollect/PhoneCollect';
 import { hiddenQueue } from '@/features/refresh/schedule';
-import { phoneLine, serverLine, type Tone } from './status';
+import { connectButton, phoneLine, serverLine, type Tone } from './status';
+import { lastCollectText, stopLine } from '@/features/phonecollect/lastCollect';
 
 const TONE_COLOR = { ok: 'apply', warn: 'maybe', err: 'danger', info: 'muted' } as const;
 const TONE_ICON = { ok: 'checkmark-circle', warn: 'alert-circle', err: 'close-circle', info: 'ellipse-outline' } as const;
@@ -48,9 +49,8 @@ export default function PlatformsScreen() {
   const probe = useCallback(
     (s: LiveSite) => {
       return hiddenQueue.run(async (): Promise<PhoneCheckResult | 'none'> => {
-        const m = await load(s.login_url, INJECT_PROBE, 20_000);
-        if (!m || typeof m.url !== 'string') return 'unknown';
-        return probeResult(s.login_url, { url: m.url, title: typeof m.title === 'string' ? m.title : '', password: m.password === true, logout: m.logout === true });
+        const m = await load(s.login_url, INJECT_PROBE, 25_000);
+        return probeFromMessage(s.login_url, m);
       });
     },
     [load],
@@ -86,7 +86,8 @@ export default function PlatformsScreen() {
             st={byStatus.get(s.site)}
             statusError={status.isError}
             probe={probe}
-            collectText={s.phone_collect ? collector.last?.text : undefined}
+            collectText={lastCollectText(byStatus.get(s.site), collector.sites[s.site]) ?? undefined}
+            stopText={s.site === 'linkedin' ? stopLine(collector.linkedinStop, Date.now()) ?? undefined : undefined}
             onConnect={() => router.push({ pathname: '/web-giris/[site]', params: { site: s.site } })}
           />
         ))
@@ -103,6 +104,7 @@ function SiteCard({
   statusError,
   probe,
   collectText,
+  stopText,
   onConnect,
 }: {
   s: LiveSite;
@@ -110,6 +112,7 @@ function SiteCard({
   statusError: boolean;
   probe: (s: LiveSite) => Promise<PhoneCheckResult | 'none'>;
   collectText?: string;
+  stopText?: string;
   onConnect: () => void;
 }) {
   const phone = useQuery({
@@ -124,25 +127,26 @@ function SiteCard({
   const phoneState = !hiddenSupported ? undefined : phone.isFetching ? 'checking' : phone.data;
   const pl = hiddenSupported ? phoneLine(s, phoneState) : null;
   const sl = statusError ? null : serverLine(s, st);
-  const connected = phone.data === 'logged_in' || st?.last_check?.reason === 'verified';
+  const btn = connectButton(phone.isFetching ? 'checking' : phone.data, !!sl && st?.last_check?.reason === 'verified', hiddenSupported);
 
   return (
     <Card>
       <Row>
         <Txt variant="title" style={{ flex: 1 }}>{s.label || s.site}</Txt>
-        {st?.last_check?.at ? <Txt variant="tiny" muted>{fmtDateTime(st.last_check.at)}</Txt> : null}
+        {sl && st?.last_check?.at ? <Txt variant="tiny" muted>{fmtDateTime(st.last_check.at)}</Txt> : null}
       </Row>
       {pl ? <Line label="Telefon" tone={pl.tone} text={pl.text} /> : null}
       {sl ? <Line label="Sunucu" tone={sl.tone} text={sl.text} /> : null}
-      {!s.server_reachable && !hiddenSupported ? (
+      {!sl && !hiddenSupported ? (
         <Line label="Sunucu" tone="info" text="Bu site yalnızca telefondan bağlanır." />
       ) : null}
       {collectText ? <Txt variant="tiny" muted>{collectText}</Txt> : null}
+      {stopText ? <Txt variant="tiny" color="maybe">{stopText}</Txt> : null}
       <Row style={{ flexWrap: 'wrap' }}>
         {Platform.OS !== 'web' ? (
-          <Button small kind={connected ? 'secondary' : 'primary'} icon="log-in-outline" title={connected ? 'Yeniden bağlan' : 'Bağlan'} onPress={onConnect} accessibilityLabel={`${s.label || s.site} için bağlan`} />
+          <Button small kind={btn.primary ? 'primary' : 'secondary'} icon="log-in-outline" title={btn.title} onPress={onConnect} accessibilityLabel={`${s.label || s.site} için bağlan`} />
  ) : null}
-        {s.server_reachable && st?.cookies_present ? (
+        {sl && st?.cookies_present ? (
           <Button small icon="refresh" title="Yeniden dene" busy={check.isPending} onPress={() => check.mutate(undefined)} accessibilityLabel={`${s.label || s.site} sunucu oturumunu yeniden kontrol et`} />
         ) : null}
       </Row>

@@ -1,4 +1,5 @@
 /** Telefonda oturum tazeleme kararları. Saf fonksiyonlar (birim testli). */
+import { canSendCookies } from '@/features/weblogin/cookies';
 export const REFRESH_EVERY_MS = 24 * 3600_000;
 
 /** Site için son kontrol 24 saatten eskiyse (ya da hiç yoksa) kontrol zamanı gelmiştir. */
@@ -14,9 +15,9 @@ export function sessionDropped(prev: Phone | null | undefined, now: Phone): bool
   return prev === 'logged_in' && now === 'not_logged_in';
 }
 
-/** Telefonda bağlı, sunucu yeniden bağlanma istiyor, site sunucuya açık: çerezleri sessizce gönder. Indeed asla. */
+/** Telefonda bağlı, sunucu yeniden bağlanma istiyor, site sunucuya açık: çerezleri sessizce gönder. LinkedIn ve Indeed asla. */
 export function shouldResend(site: { site: string; server_reachable: boolean }, phone: Phone, needsReconnect: boolean): boolean {
-  if (site.site.toLowerCase() === 'indeed' || !site.server_reachable) return false;
+  if (!canSendCookies(site)) return false;
   return phone === 'logged_in' && needsReconnect;
 }
 

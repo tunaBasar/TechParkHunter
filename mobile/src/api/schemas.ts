@@ -303,6 +303,12 @@ export const SiteStatus = z.object({
   cookies_present: z.boolean(),
   needs_reconnect: z.boolean().nullish().transform((v) => v ?? false),
   last_check: z.object({ at: z.string(), logged_in: z.boolean().nullable(), reason: CheckReason }).nullable(),
+  /** Son toplama (sunucu ya da telefondan gelen ilanlar); eski sunucuda yok. */
+  last_collect: z
+    .object({ at: z.string(), count: z.number().nullish(), found: z.number().nullish(), source: z.string().nullish() })
+    .loose()
+    .nullish()
+    .catch(null),
 });
 export type SiteStatus = z.infer<typeof SiteStatus>;
 export const SiteStatuses = z.array(SiteStatus);
@@ -310,7 +316,16 @@ export const SiteStatuses = z.array(SiteStatus);
 export const SiteCheck = z.object({ site: z.string(), logged_in: z.boolean().nullable(), reason: CheckReason, cached: z.boolean().nullish() });
 export type SiteCheck = z.infer<typeof SiteCheck>;
 /** GET /api/jobs/phone-sources */
-export const PhoneSource = z.object({ site: z.string().min(1), urls: z.array(z.string().url()), max_per_url: z.number().int().positive() });
+export const PhoneSource = z
+  .object({
+    site: z.string().min(1),
+    urls: z.array(z.string().url()),
+    max_per_url: z.number().int().positive(),
+    // LinkedIn: ayrıntı adresi kalıbı ({id}) ve toplam ayrıntı sınırı; eski sunucuda yok.
+    detail_url_template: z.string().nullish(),
+    max_details: z.number().int().nonnegative().nullish(),
+  })
+  .loose();
 export type PhoneSource = z.infer<typeof PhoneSource>;
 export const PhoneSources = z.array(PhoneSource);
 /** POST /api/jobs/ingest gövdesindeki ilan. */
@@ -435,3 +450,31 @@ export const Activity = z
   })
   .loose();
 export type Activity = z.infer<typeof Activity>;
+
+// --- Arama planı ------------------------------------------------------------------
+export const PlaceMode = z.enum(['office', 'remote', 'any']);
+export type PlaceMode = z.infer<typeof PlaceMode>;
+export const PlanLevel = z.enum(['intern', 'entry', 'junior']);
+export type PlanLevel = z.infer<typeof PlanLevel>;
+/** GET/PUT /api/search-plan. Eski ya da bilinmeyen değerler atlanır. */
+export const SearchPlan = z
+  .object({
+    keywords: z.array(z.string()).catch([]).transform((l) => l.map((x) => x.trim()).filter(Boolean)),
+    places: z
+      .array(z.unknown())
+      .catch([])
+      .transform((l) =>
+        l.flatMap((x) => {
+          const r = z.object({ name: z.string().catch(''), mode: PlaceMode.catch('any') }).safeParse(x);
+          return r.success ? [r.data] : [];
+        }),
+      ),
+    levels: z.array(z.unknown()).catch([]).transform((l) => l.flatMap((x) => (PlanLevel.safeParse(x).success ? [x as PlanLevel] : []))),
+    posted_within_days: z.number().int().positive().nullish(),
+    updated_at: z.string().nullish(),
+    source: z.string().nullish(),
+    stale: z.boolean().nullish().transform((v) => v ?? false),
+  })
+  .loose();
+export type SearchPlan = z.infer<typeof SearchPlan>;
+export type SearchPlanInput = { keywords: string[]; places: { name: string; mode: PlaceMode }[]; levels: PlanLevel[]; posted_within_days: number | null };

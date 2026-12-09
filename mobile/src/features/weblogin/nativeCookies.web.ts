@@ -9,3 +9,5 @@ export async function clearSiteCookies(_urls: string[]): Promise<number> {
   return 0;
 }
 export async function clearAllCookies(): Promise<void> {}
+
+export async function flushCookies(): Promise<void> {}

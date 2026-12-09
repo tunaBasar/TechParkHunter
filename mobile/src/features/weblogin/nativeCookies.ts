@@ -41,3 +41,8 @@ export async function clearAllCookies(): Promise<void> {
   await CookieManager.clearAll();
   await CookieManager.flush().catch(() => {});
 }
+
+/** Bellekteki çerezleri diske yazar. Android ~30 sn'de bir yazar; uygulama güncellemesi süreci öldürünce yazılmamış çerez kaybolur. */
+export async function flushCookies(): Promise<void> {
+  await CookieManager.flush().catch(() => {});
+}

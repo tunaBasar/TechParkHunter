@@ -27,7 +27,7 @@ describe('probeResult (her site için login_url yöntemi)', () => {
   it('yönlendirme yok, form yok: bilinmiyor; doğrulama sayfası: blocked', () => {
     expect(probeResult(SITES.youthall, { url: SITES.youthall })).toBe('unknown');
     expect(probeResult(SITES.indeed, { url: SITES.indeed, title: 'Just a moment...', password: true })).toBe('blocked');
-    expect(probeResult(SITES.linkedin, { url: 'https://www.linkedin.com/checkpoint/challenge/x' })).toBe('not_logged_in');
+    expect(probeResult(SITES.linkedin, { url: 'https://www.linkedin.com/checkpoint/challenge/x' })).toBe('blocked');
   });
   it('check=none sitede sunucu satırı', () => {
     expect(serverLine({ server_reachable: true, check: 'none' }, undefined)?.text).toBe('Oturum telefonda kontrol edilir');

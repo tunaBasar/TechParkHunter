@@ -126,6 +126,12 @@ export const api = {
     removeAnswer: (id: string) => request('DELETE', `/fill/saved-answers/${encodeURIComponent(id)}`, S.Ok),
   },
   saveUrl: (body: { url: string; title?: string; text?: string }) => send('POST', '/jobs/save-url', S.SaveUrlResult, body),
+  searchPlan: {
+    get: () => get('/search-plan', S.SearchPlan.nullable()),
+    put: (plan: S.SearchPlanInput) => send('PUT', '/search-plan', S.SearchPlan, plan),
+    /** Yapay zeka Arama Profili'nden önerir ve kaydeder; sağlayıcı yoksa 409. */
+    suggest: () => send('POST', '/search-plan/suggest', S.SearchPlan),
+  },
   phone: {
     sources: () => get('/jobs/phone-sources', S.PhoneSources),
     ingest: (site: string, jobs: S.IngestJob[]) => send('POST', '/jobs/ingest', S.IngestResult, { site, jobs: jobs.slice(0, 200) }),

@@ -17,10 +17,10 @@ import type { LiveSite } from '@/api/schemas';
 import { Button, Empty, Loading, Notice, Row, Txt } from '@/ui';
 import { space, useTheme } from '@/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { buildCookiePayload } from './cookies';
+import { buildCookiePayload, canSendCookies } from './cookies';
 import { INJECT_NAV, decideNav, loadErrorText, looksLoggedIn, parsePageMsg } from './nav';
 import { PHONE_ONLY_TEXT, cookieResultText } from '@/features/platforms/status';
-import { clearAllCookies, clearSiteCookies, cookiesSupported, readCookies } from './nativeCookies';
+import { clearAllCookies, clearSiteCookies, cookiesSupported, flushCookies, readCookies } from './nativeCookies';
 
 // WebViewProps (iOS & Android & Windows kesişimi) TS 6 ile `never`e indirgeniyor; yalnızca
 // Android kullanıldığı için Android prop tipleriyle sarılır.
@@ -150,8 +150,10 @@ function WebLogin({ s }: { s: LiveSite }) {
     if (connected) return;
     setConnected(true);
     web.current?.stopLoading();
+    // Oturum çerezleri hemen diske: güncelleme ya da süreç kapanması yeni girişi silmesin.
+    void flushCookies();
     void qc.invalidateQueries({ queryKey: ['phone-check', s.site] });
-    if (s.server_reachable) void submit();
+    if (canSendCookies(s)) void submit();
   }, [connected, qc, s, submit]);
 
   const reload = () => {
@@ -177,9 +179,9 @@ function WebLogin({ s }: { s: LiveSite }) {
       <View style={{ flex: 1, backgroundColor: c.bg, padding: space.lg, paddingBottom: Math.max(insets.bottom, space.lg), gap: space.md, justifyContent: 'center' }}>
         <RouterStack.Screen options={{ title: `${title} bağlandı` }} />
         <Empty icon="checkmark-circle-outline" title={`${title} bağlandı`}>
-          {s.server_reachable ? 'Telefonda giriş tamam. Çerezler sunucu tarayıcısına aktarılıyor.' : PHONE_ONLY_TEXT}
+          {canSendCookies(s) ? 'Telefonda giriş tamam. Çerezler sunucu tarayıcısına aktarılıyor.' : PHONE_ONLY_TEXT}
         </Empty>
-        {s.server_reachable ? (
+        {canSendCookies(s) ? (
           phase.k === 'sending' ? (
             <Loading rows={1} />
           ) : phase.k === 'done' ? (

@@ -13,6 +13,7 @@ import { ApiError } from '@/api/client';
 import { NotificationsBell } from '@/features/push';
 import { Ionicons } from '@expo/vector-icons';
 import { summaryLines, useActivity, useAiName } from '@/lib/ai';
+import { NoPlanLine } from '@/features/searchplan/SearchPlanCard';
 import Intro from './Intro';
 import { useWide } from '@/lib/layout';
 import { useTheme } from '@/theme';
@@ -226,6 +227,7 @@ export default function Feed() {
               ))}
             </View>
           ) : null}
+          <NoPlanLine />
           {activity.data && !activity.data.provider && providers.data?.length === 0 ? (
             <Pressable accessibilityRole="link" onPress={() => router.push('/saglayicilar')} style={{ marginTop: space.sm }}>
               <Txt variant="small" color="primary" weight="600">Claude'u bağla, ilanları senin yerine okusun</Txt>
@@ -239,6 +241,7 @@ export default function Feed() {
         <View style={{ gap: space.sm, paddingHorizontal: space.xs }}>
           <Txt variant="h1">{headline.title}</Txt>
           <Txt muted>{headline.sub}</Txt>
+          <NoPlanLine />
         </View>
       )}
       {providers.data && providers.data.length === 0 ? (

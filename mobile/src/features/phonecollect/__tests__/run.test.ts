@@ -42,7 +42,7 @@ describe('runPhoneCollect', () => {
     expect(sleep).toHaveBeenCalledWith(5000);
     expect(ingest).toHaveBeenCalledTimes(1);
     expect(ingest.mock.calls[0][0]).toBe('indeed');
-    expect(s).toEqual({ pages: 2, found: 4, created: 4, updated: 0, verify: false, failed: 0 });
+    expect(s).toEqual({ pages: 2, found: 4, created: 4, updated: 0, verify: false, failed: 0, bySite: { indeed: { found: 4, created: 4, updated: 0 } } });
     expect(summaryText(s)).toBe('Telefondan 4 ilan alındı: 4 yeni, 0 güncellendi.');
   });
 

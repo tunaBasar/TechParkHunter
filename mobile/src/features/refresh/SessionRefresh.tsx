@@ -9,7 +9,7 @@ import { useAuth } from '@/lib/auth';
 import { getItem, setItem } from '@/lib/storage';
 import { showLocal } from '@/features/push/device';
 import { hiddenSupported, useHiddenPage } from '@/features/phonecollect/HiddenPage';
-import { INJECT_PROBE, probeResult } from '@/features/weblogin/nav';
+import { INJECT_PROBE, probeFromMessage } from '@/features/weblogin/nav';
 import { buildCookiePayload } from '@/features/weblogin/cookies';
 import { runRefresh, type Memo, type SiteInfo } from './run';
 import { hiddenQueue, type Phone } from './schedule';
@@ -46,9 +46,8 @@ export function SessionRefresh({ children }: { children?: ReactNode }) {
           probe: (s) =>
             hiddenQueue.run(async (): Promise<Phone> => {
               const url = s.login_url;
-              const m = await loadRef.current(url, INJECT_PROBE, 20_000);
-              if (!m || typeof m.url !== 'string') return 'unknown';
-              return probeResult(url, { url: m.url, title: typeof m.title === 'string' ? m.title : '', password: m.password === true, logout: m.logout === true });
+              const m = await loadRef.current(url, INJECT_PROBE, 25_000);
+              return probeFromMessage(url, m);
             }),
           resend: async (s) => {
             const { readCookies } = await import('@/features/weblogin/nativeCookies');

@@ -12,7 +12,7 @@ const WebView = RNWebView as unknown as React.ComponentType<AndroidWebViewProps>
 
 export const hiddenSupported = Platform.OS !== 'web';
 
-type Job = { url: string; inject: string; resolve: (m: Record<string, unknown> | null) => void; timer: ReturnType<typeof setTimeout> };
+type Job = { url: string; inject: string; resolve: (m: Record<string, unknown> | null) => void; timer: ReturnType<typeof setTimeout>; status?: number; navs: string[] };
 
 export function useHiddenPage() {
   const [cur, setCur] = useState<{ url: string; inject: string; n: number } | null>(null);
@@ -25,7 +25,8 @@ export function useHiddenPage() {
     clearTimeout(j.timer);
     job.current = null;
     setCur(null);
-    j.resolve(m);
+    // Gezinilen adresler: yoklama, giriş ekranıyla aynı kanıtı (yönlendirme zinciri) kullanır.
+    j.resolve(m ? { ...m, navs: j.navs } : j.navs.length ? { timeout: true, navs: j.navs } : null);
   }, []);
 
   /** Adresi açar; betik mesajı ya da zaman aşımında (null) çözülür. */
@@ -35,7 +36,7 @@ export function useHiddenPage() {
         if (!hiddenSupported) return resolve(null);
         if (job.current) finish(null);
         const timer = setTimeout(() => finish(null), timeoutMs);
-        job.current = { url, inject, resolve, timer };
+        job.current = { url, inject, resolve, timer, navs: [] };
         n.current += 1;
         setCur({ url, inject, n: n.current });
       }),
@@ -44,7 +45,8 @@ export function useHiddenPage() {
 
   const element =
     cur && hiddenSupported ? (
-      <View pointerEvents="none" style={{ position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden' }} importantForAccessibility="no-hide-descendants">
+      // Telefon boyutunda, ekran dışında: 1x1 görünüm alanı sayfaların farklı (ya da hiç) çizilmesine yol açıyordu.
+      <View pointerEvents="none" style={{ position: 'absolute', left: -10000, top: 0, width: 390, height: 780, opacity: 0, overflow: 'hidden' }} importantForAccessibility="no-hide-descendants">
         <WebView
           key={cur.n}
           source={{ uri: cur.url }}
@@ -53,16 +55,32 @@ export function useHiddenPage() {
           domStorageEnabled
           setSupportMultipleWindows={false}
           injectedJavaScript={cur.inject}
-          onShouldStartLoadWithRequest={(r) => decideNav(r.url).allow}
+          onShouldStartLoadWithRequest={(r) => {
+            const ok = decideNav(r.url).allow;
+            // Uygulamaya geçiş (intent://, voyager://) engellenir; o anki ana belge adresi kanıttır.
+            if (!ok && r.mainDocumentURL && job.current) job.current.navs.push(r.mainDocumentURL);
+            else if (ok && r.isTopFrame !== false && job.current && /^https?:/i.test(r.url)) job.current.navs.push(r.url);
+            return ok;
+          }}
+          onNavigationStateChange={(nav) => {
+            if (job.current && /^https?:/i.test(nav.url) && job.current.navs[job.current.navs.length - 1] !== nav.url) job.current.navs.push(nav.url);
+          }}
           onMessage={(e) => {
             try {
               const m = JSON.parse(e.nativeEvent.data) as Record<string, unknown>;
-              if (m && typeof m === 'object' && typeof m.url === 'string' && !/^about:/i.test(m.url)) finish(m);
+              const st = job.current?.status;
+              if (m && typeof m === 'object' && typeof m.url === 'string' && !/^about:/i.test(m.url)) finish(st ? { ...m, status: st } : m);
             } catch {
               // yok say
             }
           }}
           onError={() => finish({ error: true })}
+          onHttpError={(e) => {
+            const st = e.nativeEvent.statusCode;
+            // 429 ve 999 (LinkedIn bot yanıtı): sayfayı beklemeden bildir; diğerlerinde sayfa betiği yine çalışır.
+            if (st === 429 || st === 999) finish({ url: e.nativeEvent.url || cur.url, status: st, error: true });
+            else if (job.current) job.current.status = st;
+          }}
         />
       </View>
     ) : null;

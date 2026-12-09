@@ -1,6 +1,7 @@
 /** Platformlar ekranı metinleri. Saf fonksiyonlar (birim testli). */
 import type { CheckReason, LiveSite, SiteStatus } from '@/api/schemas';
 import type { PhoneCheckResult } from '@/features/weblogin/nav';
+import { PHONE_ONLY_SITES } from '@/features/weblogin/cookies';
 
 export type Tone = 'ok' | 'warn' | 'err' | 'info';
 
@@ -20,8 +21,8 @@ export const NEEDS_RECONNECT_TEXT = 'Sunucudaki oturum kopmuş, yeniden bağlan'
 export const PHONE_ONLY_TEXT = 'Telefonda bağlı. İlanlar telefondan alınır, başvuru telefondan yapılır.';
 
 /** Sunucu satırı. Sunucuya erişemeyen sitede (Indeed) çerez gönderilmez, sunucu durumu gösterilmez. */
-export function serverLine(site: Pick<LiveSite, 'server_reachable'> & { check?: LiveSite['check'] }, st: SiteStatus | undefined): { tone: Tone; text: string } | null {
-  if (!site.server_reachable) return null;
+export function serverLine(site: Pick<LiveSite, 'server_reachable'> & { check?: LiveSite['check']; site?: string }, st: SiteStatus | undefined): { tone: Tone; text: string } | null {
+  if (!site.server_reachable || (site.site && PHONE_ONLY_SITES.includes(site.site.toLowerCase()))) return null;
   // Sunucu kontrolü olmayan sitede durum telefonda belirlenir.
   if (site.check === 'none') return st?.cookies_present ? { tone: 'info', text: 'Çerezler sunucuda, oturum telefonda kontrol edilir' } : { tone: 'info', text: 'Oturum telefonda kontrol edilir' };
   if (!st || (!st.cookies_present && !st.last_check)) return { tone: 'info', text: 'Sunucuda oturum yok, bağlan' };
@@ -57,4 +58,19 @@ export function cookieResultText(loggedIn: boolean | null, reason?: string | nul
   }
   if (loggedIn === false) return { tone: 'warn', text: 'Sunucu: oturum açık değil, yeniden bağlan.' };
   return { tone: 'warn', text: 'Sunucu kontrolü tamamlanamadı. Yeniden dene.' };
+}
+
+export type ConnectButton = { primary: boolean; title: string };
+
+/**
+ * Bağlan düğmesi yalnız telefonda oturum gerçekten yoksa birincil. Bilinmiyor, doğrulama ve kontrol sürerken
+ * ikincil kalır; kullanıcı gereksiz yere yeniden giriş yapmaya yönlendirilmez.
+ */
+export function connectButton(phone: PhoneCheckResult | 'checking' | 'none' | undefined, serverVerified: boolean, phoneSupported = true): ConnectButton {
+  if (phone === 'logged_in' || serverVerified) return { primary: false, title: 'Yeniden bağlan' };
+  if (phone === 'not_logged_in') return { primary: true, title: 'Bağlan' };
+  if (phone === 'blocked') return { primary: false, title: 'Aç ve doğrula' };
+  // Telefon yoklaması olmayan hedefte (web) eski davranış.
+  if (!phoneSupported) return { primary: true, title: 'Bağlan' };
+  return { primary: false, title: 'Bağlan' };
 }
