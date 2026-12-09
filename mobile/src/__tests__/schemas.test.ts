@@ -1,7 +1,7 @@
 import * as S from '@/api/schemas';
 import { atsOf, evalOf, isTime } from '@/lib/format';
 import { lruInsert, lruTouch } from '@/lib/cvCache';
-import { buildSettingsPayload } from '@/screens/Settings';
+import { NUM, SCHEDULE_HINT, buildSettingsPayload, checkSchedule } from '@/screens/Settings';
 
 // Örnekler GERÇEK backend biçiminden (backend/app/**, ~/.jcode/scratch/ui_real/get_shapes.json).
 test('Settings gerçek yanıtı', () => {
@@ -69,17 +69,35 @@ test('CV LRU: sınır aşılınca en eski düşer, dokunma öne alır', () => {
 
 test('Ayar formu doğrulaması', () => {
   const form = { ai_eval_threshold: '40', outreach_threshold: '70', daily_invite_limit: '10', daily_email_limit: '10', cv_retention_days: '30', phone_cv_cache: '10' };
-  expect(buildSettingsPayload(form, ['19:30', '08:30']).payload?.collect_times).toEqual(['08:30', '19:30']);
-  expect(buildSettingsPayload({ ...form, cv_retention_days: '0' }, []).errors.cv_retention_days).toBeTruthy();
-  expect(buildSettingsPayload(form, ['8:3']).errors.collect_times).toBeTruthy();
+  expect(buildSettingsPayload(form).payload?.ai_eval_threshold).toBe(40);
+  expect(buildSettingsPayload({ ...form, cv_retention_days: '0' }).errors.cv_retention_days).toBeTruthy();
   expect(isTime('23:59')).toBe(true);
 });
 
-test('otomatik CV sınırı: eski sunucuda yoksa atlanır, varsa 0-20', () => {
-  const base = { ai_eval_threshold: '40', outreach_threshold: '70', daily_invite_limit: '10', daily_email_limit: '10', cv_retention_days: '30', phone_cv_cache: '10' };
-  expect(buildSettingsPayload({ ...base, auto_packet_daily_limit: '' } as never, []).payload?.auto_packet_daily_limit).toBeUndefined();
-  expect(buildSettingsPayload({ ...base, auto_packet_daily_limit: '5' } as never, []).payload?.auto_packet_daily_limit).toBe(5);
-  expect(buildSettingsPayload({ ...base, auto_packet_daily_limit: '21' } as never, []).errors.auto_packet_daily_limit).toBeTruthy();
+test('otomatik CV satırı kalktı: form ve gövdede auto_packet_daily_limit yok', () => {
+  expect(NUM.map(([k]) => k as string)).not.toContain('auto_packet_daily_limit');
+  expect(NUM.some(([, label]) => /CV hazırlansın/.test(label))).toBe(false);
+  const form = { ai_eval_threshold: '40', outreach_threshold: '70', daily_invite_limit: '10', daily_email_limit: '10', cv_retention_days: '30', phone_cv_cache: '10', auto_packet_daily_limit: '5' };
+  const p = buildSettingsPayload(form as never).payload ?? {};
+  expect('auto_packet_daily_limit' in p).toBe(false);
+  expect('collect_times' in p).toBe(false);
+});
+
+test('zamanlanmış arama: SS:DD, tekrarsız, sıralı, en çok 3', () => {
+  expect(checkSchedule(['19:30', '09:00', '09:00']).times).toEqual(['09:00', '19:30']);
+  expect(checkSchedule(['9:00']).error).toBeTruthy();
+  expect(checkSchedule(['24:00']).error).toBeTruthy();
+  expect(checkSchedule(['08:00', '12:00', '18:00']).times).toHaveLength(3);
+  expect(checkSchedule(['08:00', '12:00', '18:00', '21:00']).error).toMatch(/En çok 3/);
+  expect(checkSchedule([]).times).toEqual([]);
+  expect(SCHEDULE_HINT).toBe('Açıksa Claude bu saatlerde kendiliğinden arar. Kullanım hakkını harcar.');
+});
+
+test('Ayarlar: search_schedule okunur, auto_packet atılır', () => {
+  const base = { ai_eval_threshold: 1, outreach_threshold: 1, daily_invite_limit: 1, daily_email_limit: 1, cv_retention_days: 1, collect_times: [], phone_cv_cache: 1 };
+  const s = S.Settings.parse({ ...base, search_schedule: { enabled: false, times: ['09:00'] } });
+  expect(s.search_schedule).toEqual({ enabled: false, times: ['09:00'] });
+  expect(S.Settings.parse(base).search_schedule).toBeUndefined();
 });
 
 test('Routing: görev anahtarları + models (yeni biçim) ve eski biçim', () => {

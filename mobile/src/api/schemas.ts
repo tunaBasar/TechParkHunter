@@ -45,8 +45,8 @@ export const Settings = z
     collect_times: z.array(z.string()),
     phone_cv_cache: z.number(),
     live_idle_minutes: z.number().optional(),
-    /** Uygun ilanlar için günlük otomatik paket sınırı; eski sunucuda yok. */
-    auto_packet_daily_limit: z.number().optional(),
+    /** Zamanlanmış arama; eski sunucuda yok. */
+    search_schedule: z.object({ enabled: z.boolean(), times: z.array(z.string()) }).loose().optional(),
     // Faz B: Easy Apply. Eski sunucuda yoksa kapalı sayılır.
     easy_apply_enabled: z.boolean().optional(),
     easy_apply_daily_limit: z.number().optional(),
@@ -218,6 +218,17 @@ export const Alert = z.object({
 });
 export type Alert = z.infer<typeof Alert>;
 export const Alerts = z.object({ alerts: z.array(Alert) });
+
+/** Telefonun yakaladığı iş uygulaması bildirimi (notify hattı). */
+export const CapturedNotification = z.object({
+  package: z.string(),
+  app: z.string().nullish(),
+  title: z.string().nullish(),
+  text: z.string().nullish(),
+  posted_at: z.union([z.string(), z.number()]).nullish(),
+});
+export type CapturedNotification = z.infer<typeof CapturedNotification>;
+export const CapturedNotifications = z.object({ items: z.array(CapturedNotification) });
 
 export const Company = z
   .object({
@@ -426,6 +437,26 @@ export const SavedAnswers = z
 export const SaveUrlResult = z.object({ job_id: z.union([z.string(), z.number()]).transform(String), created: z.boolean().nullish() }).loose();
 export type SaveUrlResult = z.infer<typeof SaveUrlResult>;
 
+const count = () => z.number().nullish().transform((v) => v ?? 0);
+/** POST /api/search/runs, GET /api/search/runs/latest */
+export const SearchRun = z
+  .object({
+    id: z.union([z.string(), z.number()]).transform(String),
+    phase: z.string(),
+    status: z.string(),
+    counts: z
+      .object({ saved_found: count(), saved_evaluated: count(), internet_found: count(), internet_evaluated: count(), recommended: count() })
+      .loose()
+      .nullish()
+      .transform((v) => v ?? { saved_found: 0, saved_evaluated: 0, internet_found: 0, internet_evaluated: 0, recommended: 0 }),
+    started_at: str(),
+    finished_at: z.string().nullish(),
+    error: z.string().nullish(),
+  })
+  .loose();
+export type SearchRun = z.infer<typeof SearchRun>;
+export const SearchRunMaybe = SearchRun.nullable();
+
 const ACTIVITY_KINDS = ['evaluated', 'recommended', 'packet_ready', 'packet_generating', 'applied', 'approvals', 'collected'];
 const ActivityItem = z.object({ kind: z.string(), job_id: z.union([z.string(), z.number()]).nullish().transform((v) => (v == null ? null : String(v))), text: str(), at: str() }).loose();
 /** GET /api/activity/today: yapay zekanın bugün yaptıklarının özeti. */
@@ -440,6 +471,12 @@ export const Activity = z
     applied: num(),
     pending_approvals: num(),
     last_collect_at: z.string().nullish(),
+    /** Claude'un henüz bakmadığı kayıtlı ilan sayısı. */
+    saved_waiting: num(),
+    last_run: z.unknown().optional().transform((v) => {
+      const r = SearchRun.safeParse(v);
+      return r.success ? r.data : null;
+    }),
     items: z
       .array(z.unknown())
       .catch([])

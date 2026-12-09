@@ -73,6 +73,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       'expo-screen-orientation',
       ['expo-share-intent', { disableIOS: true, androidIntentFilters: ['text/*'] }],
       './plugins/withReleaseSigning',
+      './modules/tph-notify/app.plugin.js',
     ],
     experiments: { typedRoutes: true },
   };

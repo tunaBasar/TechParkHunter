@@ -1,19 +1,19 @@
 /**
- * Telefon toplayıcısı: uygulama kökünde tek gizli WebView. Tetikleyiciler: Akış'ta "Şimdi topla"
- * (run(true)) ve uygulama öne geldiğinde en fazla 6 saatte bir.
+ * Telefon toplayıcısı: uygulama kökünde tek gizli WebView. Yalnız bir arama çalışması içinden
+ * (`waiting_phone`) ya da elle başlar; açılışta ya da öne gelişte kendiliğinden toplama yapılmaz.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AppState } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
 import { useAuth } from '@/lib/auth';
 import { getItem, setItem } from '@/lib/storage';
 import { useToast } from '@/ui/Toast';
-import { INJECT_HARVEST, dueForCollect } from './extract';
+import { INJECT_HARVEST } from './extract';
 import { hiddenSupported, useHiddenPage } from './HiddenPage';
 import { hiddenQueue } from '@/features/refresh/schedule';
 import { ShareBridge } from '@/features/share/ShareBridge';
 import { SessionRefresh } from '@/features/refresh/SessionRefresh';
+import { SearchRunProvider } from '@/features/search/SearchRun';
 import { runPhoneCollect, summaryText, type CollectSummary } from './run';
 import { dayKey } from './linkedin';
 import { mergeLast, stoppedToday, type LastMap, type LinkedinStop } from './lastCollect';
@@ -34,14 +34,15 @@ async function readJson<T>(key: string): Promise<T | null> {
 type Ctx = {
   running: boolean;
   last: { at: number; summary: CollectSummary; text: string } | null;
-  run: (manual: boolean) => Promise<void>;
+  /** Toplar; özet ya da (desteklenmiyor, meşgul, hata) null. `manual` hatayı ve özeti bildirir. */
+  run: (manual: boolean) => Promise<CollectSummary | null>;
   supported: boolean;
   /** Telefonun site başına son toplama kaydı. */
   sites: LastMap;
   /** LinkedIn bugün durduysa nedeni. */
   linkedinStop: LinkedinStop | null;
 };
-const PhoneCollectCtx = createContext<Ctx>({ running: false, last: null, run: async () => {}, supported: false, sites: {}, linkedinStop: null });
+const PhoneCollectCtx = createContext<Ctx>({ running: false, last: null, run: async () => null, supported: false, sites: {}, linkedinStop: null });
 export const usePhoneCollect = () => useContext(PhoneCollectCtx);
 
 export function PhoneCollectProvider({ children }: { children: ReactNode }) {
@@ -62,12 +63,8 @@ export function PhoneCollectProvider({ children }: { children: ReactNode }) {
   useEffect(() => () => void (alive.current = false), []);
 
   const run = useCallback(
-    async (manual: boolean) => {
-      if (!hiddenSupported || !token || busy.current) return;
-      if (!manual) {
-        const prev = Number((await getItem(LAST_KEY).catch(() => null)) || 0) || null;
-        if (!dueForCollect(prev, Date.now())) return;
-      }
+    async (manual: boolean): Promise<CollectSummary | null> => {
+      if (!hiddenSupported || !token || busy.current) return null;
       busy.current = true;
       setRunning(true);
       try {
@@ -97,9 +94,11 @@ export function PhoneCollectProvider({ children }: { children: ReactNode }) {
         void qc.invalidateQueries({ queryKey: ['live-status'] });
         if (summary.verify) toast(text, 'err');
         else if (manual && (summary.pages || summary.failed)) toast(text);
+        return summary;
       } catch (e) {
         // Eski sunucuda uçlar yoksa (404) sessiz geç; elle başlatıldıysa bildir.
         if (manual) toast(`Telefondan toplama başarısız: ${(e as Error).message}`, 'err');
+        return null;
       } finally {
         busy.current = false;
         setRunning(false);
@@ -108,22 +107,12 @@ export function PhoneCollectProvider({ children }: { children: ReactNode }) {
     [token, load, qc, toast],
   );
 
-  // Öne gelişte (ve açılışta) en fazla 6 saatte bir.
-  const runRef = useRef(run);
-  runRef.current = run;
-  useEffect(() => {
-    if (!token || !hiddenSupported) return;
-    void runRef.current(false);
-    const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active') void runRef.current(false);
-    });
-    return () => sub.remove();
-  }, [token]);
-
   const value = useMemo(() => ({ running, last, run, supported: hiddenSupported, sites, linkedinStop: liStop }), [running, last, run, sites, liStop]);
   return (
     <PhoneCollectCtx.Provider value={value}>
-      <SessionRefresh>{children}</SessionRefresh>
+      <SessionRefresh>
+        <SearchRunProvider>{children}</SearchRunProvider>
+      </SessionRefresh>
       <ShareBridge />
       {element}
     </PhoneCollectCtx.Provider>

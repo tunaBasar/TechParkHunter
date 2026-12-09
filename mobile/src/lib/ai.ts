@@ -36,7 +36,7 @@ export function useAiName(): string {
 export function summaryLines(a: Activity, name: string): { title: string; detail: string } {
   const n = (v: number | null | undefined) => v ?? 0;
   if (!n(a.evaluated) && !n(a.packets_ready) && !n(a.packets_generating)) {
-    return { title: `${name} bugün henüz ilan okumadı.`, detail: a.last_collect_at ? 'Yeni ilanlar toplandıkça okuyup puanlayacak.' : 'İlanlar toplanınca okuyup puanlayacak.' };
+    return { title: `${name} bugün henüz ilan okumadı.`, detail: "Ara'ya basınca ilanları okuyup puanlar." };
   }
   const title = `${name} bugün ${n(a.evaluated)} ilan okudu.`;
   const parts: string[] = [];

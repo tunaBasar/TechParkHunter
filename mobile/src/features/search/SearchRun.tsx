@@ -1,0 +1,99 @@
+/**
+ * Arama çalışması: Bugün ekranındaki "Ara" düğmesi. Uygulama kökünde tek sürücü; arka planda yoklama durur,
+ * öne gelince devam eder. Açılışta süren (zamanlanmış) çalışma `waiting_phone` ise telefon aşaması tamamlanır.
+ */
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AppState } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { api } from '@/api';
+import { ApiError } from '@/api/client';
+import type { SearchRun } from '@/api/schemas';
+import { useAuth } from '@/lib/auth';
+import { errMsg } from '@/lib/format';
+import { usePhoneCollect } from '@/features/phonecollect/PhoneCollect';
+import { uploadCapturedNotifications } from '@/features/notify';
+import { driveRun } from './machine';
+
+export const NOT_SUPPORTED = 'Sunucu aramayı henüz desteklemiyor.';
+
+type Ctx = { run: SearchRun | null; running: boolean; error: string; start: () => void };
+const SearchRunCtx = createContext<Ctx>({ run: null, running: false, error: '', start: () => {} });
+export const useSearchRun = () => useContext(SearchRunCtx);
+
+const is = (e: unknown, status: number) => e instanceof ApiError && e.status === status;
+
+export function SearchRunProvider({ children }: { children: ReactNode }) {
+  const { token } = useAuth();
+  const qc = useQueryClient();
+  const phone = usePhoneCollect();
+  const phoneRun = useRef(phone.run);
+  phoneRun.current = phone.run;
+  const [run, setRun] = useState<SearchRun | null>(null);
+  const [error, setError] = useState('');
+  const [driving, setDriving] = useState(false);
+  const busy = useRef(false);
+  const stopped = useRef(false);
+
+  const drive = useCallback(
+    async (start: boolean) => {
+      if (!token || busy.current) return;
+      busy.current = true;
+      stopped.current = false;
+      setDriving(true);
+      if (start) {
+        setError('');
+        // Telefonun yakaladığı iş bildirimleri `saved` aşamasından önce sunucuda olsun.
+        await uploadCapturedNotifications().catch(() => {});
+      }
+      try {
+        const done = await driveRun(
+          {
+            start: api.search.start,
+            latest: () => api.search.latest().catch((e) => (is(e, 404) ? null : Promise.reject(e))),
+            phoneDone: api.search.phoneDone,
+            collectPhone: async () => (await phoneRun.current(false))?.found ?? 0,
+            sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+            stopped: () => stopped.current,
+            onUpdate: setRun,
+            isConflict: (e) => is(e, 409),
+          },
+          start,
+        );
+        if (done) {
+          void qc.invalidateQueries({ queryKey: ['jobs'] });
+          void qc.invalidateQueries({ queryKey: ['activity'] });
+          void qc.invalidateQueries({ queryKey: ['live-status'] });
+        }
+      } catch (e) {
+        if (start) setError(is(e, 404) ? NOT_SUPPORTED : errMsg(e));
+      } finally {
+        busy.current = false;
+        setDriving(false);
+      }
+    },
+    [token, qc],
+  );
+
+  const driveRef = useRef(drive);
+  driveRef.current = drive;
+  useEffect(() => {
+    if (!token) return;
+    void driveRef.current(false);
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') {
+        stopped.current = false;
+        void driveRef.current(false);
+      } else if (s === 'background') stopped.current = true;
+    });
+    return () => {
+      stopped.current = true;
+      sub.remove();
+    };
+  }, [token]);
+
+  const value = useMemo<Ctx>(
+    () => ({ run, running: driving, error, start: () => void drive(true) }),
+    [run, driving, error, drive],
+  );
+  return <SearchRunCtx.Provider value={value}>{children}</SearchRunCtx.Provider>;
+}

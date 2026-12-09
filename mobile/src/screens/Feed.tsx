@@ -2,7 +2,8 @@ import { memo, useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { usePhoneCollect } from '@/features/phonecollect/PhoneCollect';
+import { useSearchRun } from '@/features/search/SearchRun';
+import { lastRunText, progressText, savedWaitingText } from '@/features/search/machine';
 import { api } from '@/api';
 import type { Job } from '@/api/schemas';
 import { useAction, useRefresh } from '@/lib/hooks';
@@ -131,15 +132,7 @@ export default function Feed() {
   const queue = useQuery({ queryKey: ['queue', 'email'], queryFn: () => api.queue.list('email'), enabled: activity.data === null, retry: false });
   const refresh = useRefresh(() => Promise.all([jobs.refetch(), activity.refetch()]));
 
-  const phone = usePhoneCollect();
-  const collect = useAction(() => {
-    // Telefon toplayıcısı (Indeed) arka planda; sunucu toplaması beklenir.
-    void phone.run(true);
-    return api.jobs.collect();
-  }, {
-    ok: (r) => `Toplama tamamlandı${r.new != null ? `: ${r.new} yeni ilan` : ''}.`,
-    invalidate: [['jobs']],
-  });
+  const search = useSearchRun();
   const reeval = useAction(() => api.jobs.evaluateAll({ force: true, limit: 50 }), {
     ok: 'Yeniden değerlendirme tamamlandı.',
     invalidate: [['jobs']],
@@ -151,18 +144,16 @@ export default function Feed() {
     },
   });
 
-  const { isPending: collecting, mutate: runCollect } = collect;
   useLayoutEffect(() => {
     navigation.setOptions({
       headerRight: () => (
         <Row gap={0} style={{ marginRight: space.sm }}>
           <IconButton icon="add" label="İlan ekle" onPress={() => setAdding(true)} />
-          <IconButton icon="refresh" label="İlanları şimdi topla" busy={collecting || phone.running} onPress={() => runCollect(undefined)} />
           <NotificationsBell />
         </Row>
       ),
     });
-  }, [navigation, collecting, runCollect]);
+  }, [navigation]);
 
   const rows = useMemo(() => {
     const all = jobs.data?.jobs ?? [];
@@ -214,6 +205,30 @@ export default function Feed() {
 
   const summary = activity.data ? summaryLines(activity.data, ai) : null;
   const pending = activity.data?.pending_approvals ?? queue.data?.filter((q) => q.status === 'draft').length ?? 0;
+  const progress = search.error || (search.run ? progressText(search.run, ai) : '');
+  const failed = !!search.error || search.run?.status === 'error';
+  const saved = savedWaitingText(activity.data?.saved_waiting, ai);
+  const lastRun = search.run ? null : lastRunText(activity.data?.last_run, ai);
+  const searchBar = (
+    <View style={{ gap: space.sm, paddingHorizontal: space.xs }}>
+      <Button
+        title={search.running ? 'Aranıyor' : 'Ara'}
+        kind="primary"
+        icon="search"
+        busy={search.running}
+        disabled={search.running}
+        onPress={search.start}
+        style={{ alignSelf: 'flex-start' }}
+      />
+      {progress ? (
+        <Txt variant="small" color={failed ? 'danger' : 'muted'} numberOfLines={2}>
+          {progress}
+        </Txt>
+      ) : null}
+      {saved && !search.running ? <Txt variant="small" muted numberOfLines={1}>{saved}</Txt> : null}
+      {lastRun && !search.running ? <Txt variant="small" color="faint" numberOfLines={1}>{lastRun}</Txt> : null}
+    </View>
+  );
   const header = (
     <View style={{ gap: space.xl, marginBottom: space.md }}>
       {summary ? (
@@ -252,6 +267,7 @@ export default function Feed() {
           <NoPlanLine />
         </View>
       )}
+      {searchBar}
       {providers.data && providers.data.length === 0 ? (
         <Notice kind="warn" action={<Button small title="Yapay zeka ekle" onPress={() => router.push('/saglayicilar')} />}>
           Henüz bir yapay zeka bağlamadın. Bağlayınca ilanları senin yerine okur, CV ve ön yazını hazırlar.
@@ -310,14 +326,9 @@ export default function Feed() {
             <Empty
               icon="file-tray-outline"
               title="Bu filtrede ilan yok"
-              action={
-                <Row>
-                  <Button small title="Şimdi topla" icon="refresh" busy={collect.isPending} onPress={() => collect.mutate(undefined)} />
-                  {f === 'new' ? <Button small kind="ghost" title="Hepsini puanla" busy={reeval.isPending} onPress={() => reeval.mutate(undefined)} /> : null}
-                </Row>
-              }
+              action={f === 'new' ? <Button small kind="ghost" title="Hepsini puanla" busy={reeval.isPending} onPress={() => reeval.mutate(undefined)} /> : undefined}
             >
-              İlanlar günde üç kez toplanır.
+              Yeni ilanlar için Ara'ya bas.
             </Empty>
           )
         }

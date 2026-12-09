@@ -1,0 +1,112 @@
+/**
+ * İsteğe bağlı arama çalışması: başlat (409 ise mevcut çalışmayı izle), yokla, `waiting_phone` olunca
+ * telefon toplamasını yap ve phone-done bildir. Bağımlılıklar dışarıdan verilir (testli).
+ */
+import type { SearchRun } from '@/api/schemas';
+
+export const POLL_MS = 2500;
+
+export type DriveDeps = {
+  start: () => Promise<SearchRun>;
+  /** Son çalışma; yoksa null. */
+  latest: () => Promise<SearchRun | null>;
+  phoneDone: (id: string, found: number) => Promise<SearchRun>;
+  /** Telefon toplaması; bulunan ilan sayısı. */
+  collectPhone: () => Promise<number>;
+  sleep: (ms: number) => Promise<void>;
+  /** Arka plana geçildi ya da ekran kapandı: yoklama durur. */
+  stopped: () => boolean;
+  onUpdate: (r: SearchRun) => void;
+  /** Hata durumu: 409 dışındaki istek hataları. */
+  isConflict: (e: unknown) => boolean;
+};
+
+export const isActive = (r: SearchRun | null | undefined): r is SearchRun => !!r && (r.status === 'running' || r.status === 'waiting_phone');
+export const isFinished = (r: SearchRun | null | undefined) => !!r && (r.status === 'done' || r.status === 'error');
+
+/**
+ * Çalışmayı bitene ya da durdurulana kadar sürer. `start` false ise yalnız süren çalışmaya bağlanır
+ * (açılışta bekleyen zamanlanmış çalışma). Bitmiş çalışmayı döner; durdurulduysa ya da çalışma yoksa null.
+ */
+export async function driveRun(d: DriveDeps, start: boolean): Promise<SearchRun | null> {
+  let run: SearchRun | null;
+  if (start) {
+    try {
+      run = await d.start();
+    } catch (e) {
+      if (!d.isConflict(e)) throw e;
+      run = await d.latest();
+    }
+  } else {
+    run = await d.latest();
+    if (!isActive(run)) return null;
+  }
+  const phoneSent = new Set<string>();
+  while (run) {
+    d.onUpdate(run);
+    if (isFinished(run)) return run;
+    if (d.stopped()) return null;
+    if (run.status === 'waiting_phone' && !phoneSent.has(run.id)) {
+      phoneSent.add(run.id);
+      let found = 0;
+      try {
+        found = await d.collectPhone();
+      } catch {
+        found = 0;
+      }
+      run = await d.phoneDone(run.id, found);
+      continue;
+    }
+    await d.sleep(POLL_MS);
+    if (d.stopped()) return null;
+    run = await d.latest();
+  }
+  return null;
+}
+
+/** "2'sini", "3'ünü", "10'unu": sayıya Türkçe belirtme eki. */
+export function accSuffix(n: number): string {
+  const last = n % 10;
+  const byDigit = ['', 'ini', 'sini', 'ünü', 'ünü', 'ini', 'sını', 'sini', 'ini', 'unu'];
+  if (n === 0) return "'ını";
+  if (last) return `'${byDigit[last]}`;
+  if (n % 1000 === 0) return "'ini";
+  if (n % 100 === 0) return "'ünü";
+  const tens = ['', 'unu', 'sini', 'unu', 'ını', 'sini', 'ını', 'ini', 'ini', 'ını'];
+  return `'${tens[(n / 10) % 10]}`;
+}
+
+function savedLine(r: SearchRun, ai: string): string {
+  const c = r.counts;
+  if (!c.saved_found) return 'Kayıtlı ilan yok';
+  return c.recommended ? `${ai} ${c.saved_found} kayıtlı ilandan ${c.recommended}${accSuffix(c.recommended)} önerdi` : `${ai} ${c.saved_found} kayıtlı ilana baktı, öneri yok`;
+}
+
+/** Tek satır ilerleme metni. Hata metni (kullanım sınırı dahil) olduğu gibi. */
+export function progressText(r: SearchRun, ai = 'Claude'): string {
+  const c = r.counts;
+  if (r.status === 'error') return r.error || 'Arama durdu.';
+  if (r.status === 'done') return c.recommended ? `Bitti: ${c.recommended} yeni öneri` : 'Bitti: yeni öneri yok';
+  if (r.status === 'waiting_phone') return 'Telefondan LinkedIn ve Indeed toplanıyor';
+  if (r.phase === 'saved') return 'Kayıtlı ilanlara bakılıyor';
+  if (r.phase === 'internet' && !c.internet_found && !c.internet_evaluated && c.saved_found) return `${savedLine(r, ai)}. İnternette aranıyor`;
+  return 'İnternette aranıyor';
+}
+
+/** Son çalışmanın kısa özeti. */
+export function lastRunText(r: SearchRun | null | undefined, ai = 'Claude'): string | null {
+  if (!r || !isFinished(r)) return null;
+  const d = new Date(r.finished_at || r.started_at || '');
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const when = Number.isNaN(d.getTime()) ? '' : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const at = when ? `Son arama ${when}` : 'Son arama';
+  if (r.status === 'error') return `${at}: ${r.error || 'durdu'}`;
+  const c = r.counts;
+  const seen = c.saved_evaluated + c.internet_evaluated;
+  return `${at}: ${ai} ${seen} ilana baktı, ${c.recommended} öneri`;
+}
+
+/** Bugün ekranı kayıtlı ilan satırı. */
+export function savedWaitingText(n: number | null | undefined, ai = 'Claude'): string | null {
+  return n && n > 0 ? `Kayıtlı ${n} ilan var. Ara'ya basınca ${ai} bakar.` : null;
+}

@@ -98,6 +98,9 @@ export const api = {
   alerts: {
     list: () => get('/alerts', S.Alerts),
     decide: (id: string | number, approve: boolean) => send('POST', `/alerts/${id}/${approve ? 'approve' : 'reject'}`, z.unknown()),
+    notifications: (limit = 5) => get(`/alerts/notifications${qs({ limit })}`, S.CapturedNotifications),
+    uploadNotifications: (items: { package: string; app: string; title: string; text: string; posted_at: string }[]) =>
+      send('POST', '/alerts/notifications', z.unknown(), { items }),
   },
   companies: (params: { search?: string; page?: number; per_page?: number }) => get(`/companies/${qs(params)}`, S.Companies),
   applicant: {
@@ -131,6 +134,11 @@ export const api = {
     put: (plan: S.SearchPlanInput) => send('PUT', '/search-plan', S.SearchPlan, plan),
     /** Yapay zeka Arama Profili'nden önerir ve kaydeder; sağlayıcı yoksa 409. */
     suggest: () => send('POST', '/search-plan/suggest', S.SearchPlan),
+  },
+  search: {
+    start: () => send('POST', '/search/runs', S.SearchRun),
+    latest: () => get('/search/runs/latest', S.SearchRunMaybe),
+    phoneDone: (id: string, found: number) => send('POST', `/search/runs/${encodeURIComponent(id)}/phone-done`, S.SearchRun, { found }),
   },
   phone: {
     sources: () => get('/jobs/phone-sources', S.PhoneSources),

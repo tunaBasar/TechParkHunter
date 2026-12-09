@@ -7,18 +7,18 @@ import { api } from '@/api';
 import { apiUrl, authHeaders, requestBlob } from '@/api/client';
 import type { Settings as SettingsT } from '@/api/schemas';
 import { PushStatusRow } from '@/features/push';
+import { NotifyCaptureCard, NOTIFY_TEXT } from '@/features/notify';
 import { useAuth } from '@/lib/auth';
 import { clearCvCache, listCachedCvs, openCachedFile, type CvEntry } from '@/lib/cvCache';
 import { errMsg, fmtDateTime, fmtSize, isTime } from '@/lib/format';
 import { useAction, useRefresh } from '@/lib/hooks';
 import { pickFile, ZIP_TYPES } from '@/lib/pick';
 import { space } from '@/theme';
-import { Button, Card, Chip, Toggle, ConfirmSheet, ErrorBox, Field, ListRow, Loading, Notice, Row, Screen, SectionTitle, Stack, Txt } from '@/ui';
+import { Button, Card, Chip, Toggle, ConfirmSheet, ErrorBox, Field, ListRow, Loading, Notice, Row, Screen, SectionTitle, Sheet, Stack, Txt } from '@/ui';
 import { useToast } from '@/ui/Toast';
 
-type NumKey = 'auto_packet_daily_limit' | 'ai_eval_threshold' | 'outreach_threshold' | 'daily_invite_limit' | 'daily_email_limit' | 'cv_retention_days' | 'phone_cv_cache';
+type NumKey = 'ai_eval_threshold' | 'outreach_threshold' | 'daily_invite_limit' | 'daily_email_limit' | 'cv_retention_days' | 'phone_cv_cache';
 export const NUM: [NumKey, string, string, number, number][] = [
-  ['auto_packet_daily_limit', 'Günde en çok kaç ilana CV hazırlansın', 'Yapay zeka uygun bulduğu ilanlar için CV ve ön yazıyı kendiliğinden hazırlar. 0 kapatır.', 0, 20],
   ['ai_eval_threshold', 'Yapay zeka değerlendirme eşiği', 'Bu ATS puanının üstündeki ilanlar yapay zekaya gider.', 0, 100],
   ['outreach_threshold', 'Outreach eşiği', 'Yapay zeka puanı bunun üstündeki ilanlar için İK mail ve davet taslağı hazırlanır.', 0, 100],
   ['daily_invite_limit', 'Günlük LinkedIn daveti sınırı', '', 0, 100],
@@ -27,23 +27,81 @@ export const NUM: [NumKey, string, string, number, number][] = [
   ['phone_cv_cache', 'Telefonda tutulacak CV sayısı', 'Son açılan PDF’ler cihazda saklanır, yenisi gelince en eskisi silinir.', 1, 50],
 ];
 
-/** Eski sunucuda olmayabilen alanlar: yoksa formda gösterilmez, gövdeye girmez. */
-const OPTIONAL = new Set<NumKey>(['auto_packet_daily_limit']);
-
 /** Formu doğrular; hata yoksa PUT gövdesini döner. */
-export function buildSettingsPayload(form: Partial<Record<NumKey, string>>, times: string[]): { payload?: Partial<SettingsT>; errors: Record<string, string> } {
+export function buildSettingsPayload(form: Partial<Record<NumKey, string>>): { payload?: Partial<SettingsT>; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
   const payload: Partial<SettingsT> = {};
   for (const [k, label, , min, max] of NUM) {
-    if (form[k] === undefined || (form[k] === '' && OPTIONAL.has(k))) continue;
+    if (form[k] === undefined) continue;
     const v = Number(form[k]);
     if (form[k] === '' || !Number.isInteger(v) || v < min || v > max) errors[k] = `${label}: ${min}-${max} arası tam sayı olmalı.`;
     else payload[k] = v;
   }
-  const bad = times.find((t) => !isTime(t));
-  if (bad) errors.collect_times = `Geçersiz saat: ${bad} (SS:DD)`;
-  else payload.collect_times = [...new Set(times)].sort();
   return Object.keys(errors).length ? { errors } : { payload, errors };
+}
+
+export const MAX_SEARCH_TIMES = 3;
+export const SCHEDULE_HINT = 'Açıksa Claude bu saatlerde kendiliğinden arar. Kullanım hakkını harcar.';
+
+/** Zamanlanmış arama saatleri: SS:DD, tekrarsız, sıralı, en çok 3. */
+export function checkSchedule(times: string[]): { times?: string[]; error?: string } {
+  const bad = times.find((t) => !isTime(t));
+  if (bad) return { error: `Geçersiz saat: ${bad}` };
+  const uniq = [...new Set(times)].sort();
+  if (uniq.length > MAX_SEARCH_TIMES) return { error: `En çok ${MAX_SEARCH_TIMES} saat seçilebilir.` };
+  return { times: uniq };
+}
+
+const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+const MINUTES = ['00', '15', '30', '45'];
+
+function ScheduleCard({ data }: { data: SettingsT }) {
+  const qc = useQueryClient();
+  const supported = data.search_schedule !== undefined;
+  const cur = data.search_schedule ?? { enabled: false, times: [] as string[] };
+  const [picking, setPicking] = useState(false);
+  const [h, setH] = useState('09');
+  const [m, setM] = useState('00');
+  const [err, setErr] = useState('');
+  const save = useAction((p: Partial<SettingsT>) => api.settings.put(p), { ok: 'Kaydedildi.', onSuccess: (r) => qc.setQueryData(['settings'], r) });
+  const put = (enabled: boolean, times: string[]) => {
+    const r = checkSchedule(times);
+    setErr(r.error ?? '');
+    if (r.times) save.mutate({ search_schedule: { enabled, times: r.times } });
+  };
+  return (
+    <Card>
+      <Txt variant="small" muted>{SCHEDULE_HINT}</Txt>
+      {!supported ? <Txt variant="small" muted>Sunucu bu ayarı henüz sunmuyor.</Txt> : null}
+      <Toggle label="Otomatik arama" value={cur.enabled} disabled={!supported || save.isPending} onChange={(v) => put(v, cur.times)} />
+      <Row style={{ flexWrap: 'wrap' }}>
+        {cur.times.map((t) => (
+          <Chip key={t} label={`${t}  ✕`} onPress={() => supported && put(cur.enabled, cur.times.filter((x) => x !== t))} />
+        ))}
+        {supported && cur.times.length < MAX_SEARCH_TIMES ? <Chip label="Saat ekle" onPress={() => setPicking(true)} /> : null}
+      </Row>
+      {err ? <Notice kind="err">{err}</Notice> : null}
+      <Sheet visible={picking} title="Saat seç" onClose={() => setPicking(false)}>
+        <Txt variant="small" weight="600">Saat</Txt>
+        <Row style={{ flexWrap: 'wrap' }}>
+          {HOURS.map((x) => <Chip key={x} label={x} selected={h === x} onPress={() => setH(x)} />)}
+        </Row>
+        <Txt variant="small" weight="600">Dakika</Txt>
+        <Row style={{ flexWrap: 'wrap' }}>
+          {MINUTES.map((x) => <Chip key={x} label={x} selected={m === x} onPress={() => setM(x)} />)}
+        </Row>
+        <Button
+          title={`${h}:${m} ekle`}
+          kind="primary"
+          icon="add"
+          onPress={() => {
+            setPicking(false);
+            put(cur.enabled, [...cur.times, `${h}:${m}`]);
+          }}
+        />
+      </Sheet>
+    </Card>
+  );
 }
 
 export const EASY_APPLY_WARNING =
@@ -118,8 +176,6 @@ export default function Settings() {
   const inbox = useQuery({ queryKey: ['inbox'], queryFn: api.outreach.inbox });
   const refresh = useRefresh(() => Promise.all([q.refetch(), inbox.refetch()]));
   const [form, setForm] = useState<Record<NumKey, string> | null>(null);
-  const [times, setTimes] = useState<string[]>([]);
-  const [newTime, setNewTime] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [cached, setCached] = useState<CvEntry[]>([]);
   const [busy, setBusy] = useState('');
@@ -129,7 +185,6 @@ export default function Settings() {
   useEffect(() => {
     if (!q.data) return;
     setForm(Object.fromEntries(NUM.map(([k]) => [k, q.data[k] == null ? '' : String(q.data[k])])) as Record<NumKey, string>);
-    setTimes(q.data.collect_times);
   }, [q.data]);
   useEffect(() => setCached(listCachedCvs()), []);
 
@@ -138,18 +193,10 @@ export default function Settings() {
 
   function submit() {
     if (!form) return;
-    const { payload, errors: e } = buildSettingsPayload(form, times);
+    const { payload, errors: e } = buildSettingsPayload(form);
     setErrors(e);
     if (payload) save.mutate(payload);
   }
-  function addTime() {
-    const t = newTime.trim();
-    if (!isTime(t)) return setErrors((e) => ({ ...e, collect_times: 'Saat SS:DD biçiminde olmalı (ör. 08:30).' }));
-    setTimes((l) => [...new Set([...l, t])].sort());
-    setNewTime('');
-    setErrors(({ collect_times: _, ...rest }) => rest);
-  }
-
   async function exportAll() {
     setBusy('exp');
     const name = `techpark-hunter-yedek-${new Date().toISOString().slice(0, 10)}.zip`;
@@ -196,27 +243,21 @@ export default function Settings() {
           <SectionTitle>Eşikler ve limitler</SectionTitle>
           <Card>
             <Stack>
-              {NUM.filter(([k]) => !OPTIONAL.has(k) || q.data?.[k] != null).map(([k, label, hint]) => (
+              {NUM.map(([k, label, hint]) => (
                 <Field key={k} label={label} hint={hint || undefined} error={errors[k]} keyboardType="number-pad" inputMode="numeric" value={form[k]} onChangeText={(v) => setForm({ ...form, [k]: v.replace(/[^0-9]/g, '') })} />
               ))}
             </Stack>
           </Card>
-          <SectionTitle>Toplama saatleri</SectionTitle>
-          <Card>
-            <Txt variant="small" muted>İlanlar her gün bu saatlerde toplanır, saatler sunucu saatidir. Boş bırakırsan otomatik toplama kapanır.</Txt>
-            <Row style={{ flexWrap: 'wrap' }}>
-              {times.length ? times.map((t) => <Chip key={t} label={`${t}  ✕`} onPress={() => setTimes((l) => l.filter((x) => x !== t))} />) : <Txt variant="small" muted>Otomatik toplama kapalı.</Txt>}
-            </Row>
-            <Row style={{ alignItems: 'flex-end' }}>
-              <View style={{ flex: 1 }}>
-                <Field label="Yeni saat" value={newTime} onChangeText={setNewTime} placeholder="08:30" keyboardType="numbers-and-punctuation" maxLength={5} error={errors.collect_times} onSubmitEditing={addTime} />
-              </View>
-              <Button title="Ekle" icon="add" onPress={addTime} />
-            </Row>
-          </Card>
           <Button title="Ayarları kaydet" kind="primary" icon="save-outline" busy={save.isPending} onPress={submit} />
         </>
       )}
+
+      {q.data ? (
+        <>
+          <SectionTitle>Otomatik arama</SectionTitle>
+          <ScheduleCard data={q.data} />
+        </>
+      ) : null}
 
       {q.data ? (
         <>
@@ -229,6 +270,9 @@ export default function Settings() {
       <Card style={{ paddingVertical: 0 }}>
         <PushStatusRow />
       </Card>
+
+      <SectionTitle>{NOTIFY_TEXT.title}</SectionTitle>
+      <NotifyCaptureCard />
 
       <SectionTitle>Gmail</SectionTitle>
       <GmailCard />

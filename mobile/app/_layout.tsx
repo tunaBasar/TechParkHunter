@@ -8,6 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { PushBootstrap } from '@/features/push';
+import { NotifyUploader } from '@/features/notify';
 import { PhoneCollectProvider } from '@/features/phonecollect/PhoneCollect';
 import { useWide } from '@/lib/layout';
 import Sidebar from '@/ui/Sidebar';
@@ -96,6 +97,7 @@ export default function RootLayout() {
           <AuthProvider>
             <ToastProvider>
               <PushBootstrap>
+                <NotifyUploader />
                 <PhoneCollectProvider>
                   <RootStack />
                 </PhoneCollectProvider>
