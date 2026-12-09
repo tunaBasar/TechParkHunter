@@ -399,3 +399,36 @@ Geçersiz `stage` 400, kayıt yok ya da başka kullanıcının 404. Değişiklik
 ### Kaldırılanlar (eski APK'lar için 410)
 
 `POST /api/packets/{id}/fill`, `GET /api/live/sessions`, `GET|DELETE /api/live/{session_id}`, `POST /api/live/login` hepsi 410 ve `{"detail": "Bu özellik kalktı. Uygulamayı güncelle."}` döner. WS `/api/live/{session_id}` kalktı. Kalanlar: `/api/live/cookies`, `/api/live/sites`, `/api/live/sites/status`, `/api/live/sites/{site}/check`.
+
+## Bugün özeti, otomatik paket, başvuru adresi (`backend-d`)
+
+### `GET /api/activity/today`
+`{date, provider: {label, ok}|null, evaluated, recommended, packets_ready, packets_generating, applied,
+pending_approvals, last_collect_at, items: [{kind, job_id?, text, at}]}`. Gün Europe/Istanbul. `provider` değerlendirmeyi
+yapan sağlayıcı (`ok` false: son sınama hatalı), atanmamışsa null. `evaluated`/`recommended` bugünkü değerlendirmeler
+(recommended = karar `apply`). `pending_approvals` onay kuyruğunda `draft` öğeler. `last_collect_at` son başarılı toplama
+(ISO UTC) ya da null. `items` en yeni başta, en çok 20; `kind`: evaluated, recommended, packet_ready, packet_generating,
+applied, approvals, collected. `text` Türkçe ve sağlayıcının etiketini kullanır ("Claude 9 ilanı değerlendirdi",
+"GitLab ilanı için CV hazır"). `job_id` yalnız ilana bağlı olaylarda. Kullanıcıya özel (yalıtımlı).
+
+### Otomatik paket
+Ayar `auto_packet_daily_limit` (`GET/PUT /api/settings`, varsayılan 5, PUT'ta 0-20'ye sıkıştırılır, 0 kapalı). Zamanlayıcının
+değerlendirme işi (15 dk) bitince: karar `apply` olan, ya da karar `skip` değilken ATS puanı `outreach_threshold` üstündeki
+ve paketi olmayan ilanlar için `start_packet` çağrılır. Atlananlar: başvurulmuş/kapatılmış ilan, aynı firmaya önceki
+başvuru, `cv` görevine sağlayıcı atanmamışsa hiçbiri. Günlük sayım `activity_log` tablosundan.
+
+### Başvuru adresi çözümü
+WWR, RemoteOK, Jobgether ilanlarında `apply_url` toplama sırasında gerçek adrese çözülür (ilan başına en çok bir sayfa
+isteği, 10 sn zaman aşımı, 1,5 MB sınır, 1 sn bekleme, çalışma başına en çok 25 ilan). Sıra: sayfadaki başvuru bağlantısı
+(Jobgether `applyUrl`), Greenhouse/Lever/Ashby panosunda şirket + tam başlık eşleşmesi, ilan metnindeki ATS bağlantısı.
+İlan nesnesinde `apply_url_source`: "" (toplayıcının verdiği), `page`, `board_match` (şirketin kendi Greenhouse/Lever/Ashby panosunda normalize tam başlık eşleşmesi; pano şirket adıyla eşleşmeli, birden çok aday ya da yalnız benzerlik varsa çözülmez), `text_link`. Not: WWR başvuru düğmesini oturumsuz kullanıcıya kilitler; çoğu WWR ilanı pano eşleşmesiyle çözülür. Çözülemezse eski değer
+kalır, çözülmüş adres yeniden toplamada ezilmez. RemoteOK başlık/şirket/açıklama/konumdaki mojibake toplamada onarılır.
+Mevcut kayıtlar için (sunucuda, `backend/` içinde): `uv run python -m scripts.backfill_apply_urls [--apply] [--user ID]
+[--limit 30] [--delay 1.5]` (varsayılan kuru çalışma; apply_url ve mojibake onarımını raporlar/yazar, idempotent).
+
+## Veri kalitesi (data-quality)
+
+- Alarm ayrıştırıcısı (`app/alerts/parser.py`): bağlantı metni CTA ise ("İlanı görüntüle", "View job", "Başvur", "Detayları gör"...) başlık sayılmaz; başlık, şirket, konum ilan kartındaki metinden alınır. Başlığı bulunamayan alarm ilanı kaydedilmez.
+- Kariyer.net alarm ilanları (robots.txt `/is-ilani/` yoluna izin veriyor; alınamazsa çekilmez) ilan başına tek istekle JSON-LD'den zenginleştirilir (`app/alerts/enrich.py`). Indeed'e dokunulmaz.
+- Ön süzgeç (`app/jobs/prefilter.py`): "US Only", "must reside in ..." gibi açık bölge kısıtı olan yeni ilanlar yapay zekaya gitmeden `status=skipped`, `ai_eval={decision:"skip", prefilter:true, reason}` olur. Kabul edilen bölgeler `prefilter_allowed_regions` ayarından gelir (varsayılan Türkiye, Worldwide, Anywhere, Europe, EMEA). Belirsiz ilan süzülmez.
+- Onarım: `cd backend && uv run python -m scripts.repair_jobs [--apply] [--user ID] [--limit N]` (varsayılan kuru çalışma, idempotent, silme yok).

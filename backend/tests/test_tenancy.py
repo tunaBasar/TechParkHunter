@@ -669,3 +669,28 @@ def test_migration_dry_run_apply_idempotent(tmp_path, monkeypatch, multiuser):
         assert c.get("/api/companies/", headers=h).json()["total"] == 5
 
 
+import json as _json
+from datetime import datetime as _dt, timezone as _tz
+
+
+def test_activity_isolated_between_users(app_client, multiuser):
+    from app.platform import tenancy
+
+    c = app_client
+    a, b = _two_users(c)
+    ha, hb = _h(a["token"]), _h(b["token"])
+    r = c.post("/api/jobs/manual", headers=ha, json={
+        "text": f"{M} Backend ilanı. Python ve FastAPI. " * 4, "title": f"{M} Backend", "company": f"{M} Yazılım",
+        "url": "https://jobs.example.com/zz/77"})
+    jid = r.json()["id"]
+    from app.api.deps import get_job_store
+    with tenancy.use_user(a["user"]["id"]):
+        asyncio.run(get_job_store().update(jid, {"ai_eval": {"decision": "apply", "score": 90,
+                                                      "evaluated_at": _dt.now(_tz.utc).isoformat()}}))
+    ra = c.get("/api/activity/today", headers=ha).json()
+    rb = c.get("/api/activity/today", headers=hb).json()
+    assert ra["evaluated"] == 1 and ra["recommended"] == 1 and M in _json.dumps(ra, ensure_ascii=False)
+    assert rb["evaluated"] == 0 and rb["items"] == [] and M not in _json.dumps(rb, ensure_ascii=False)
+
+
+

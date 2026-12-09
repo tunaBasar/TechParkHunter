@@ -43,10 +43,20 @@ async def update_settings(body: dict[str, Any]):
             v = v is True
         elif k == "easy_apply_daily_limit":
             v = ea.clamp_daily(v)
+        elif k == "auto_packet_daily_limit":
+            from app.apply.auto_packet import clamp_limit
+            v = clamp_limit(v)
         elif k == "easy_apply_min_interval_sec":
             v = ea.clamp_interval(v)
         set_setting(k, v)
     return _settings_view()
+
+
+@router.get("/activity/today")
+async def activity_today():
+    from app.platform import activity
+
+    return activity.today()
 
 
 class SecretBody(BaseModel):

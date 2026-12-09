@@ -148,4 +148,17 @@ async def evaluate_new_job() -> dict | None:
         return None
     if stats.get("evaluated"):
         logger.info("Yeni ilan değerlendirmesi: %s", stats)
+    await run_auto_packets_safe()
     return stats
+
+
+async def run_auto_packets_safe() -> dict | None:
+    """Değerlendirme bittikten sonra uygun ilanlar için paket başlatır; hata değerlendirmeyi bozmaz."""
+    from app.api.deps import get_job_store
+    from app.apply.auto_packet import run_auto_packets
+
+    try:
+        return await run_auto_packets(get_job_store())
+    except Exception:  # noqa: BLE001
+        logger.exception("Otomatik paket adımı başarısız")
+        return None

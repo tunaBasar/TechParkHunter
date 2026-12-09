@@ -1,0 +1,93 @@
+"""Yapay zekaya gitmeden önce açık bölge kısıtı olan ilanları eler.
+
+Yalnızca açık işaretler ("US Only", "must reside in ...") dikkate alınır. Kabul edilen
+bölgeler kullanıcı ayarından gelir (`prefilter_allowed_regions`); kısıt cümlesinde ya da
+konumda kabul edilen bir bölge geçiyorsa ya da emin olunamıyorsa ilan süzülmez.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime, timezone
+
+DEFAULT_ALLOWED = ["Türkiye", "Worldwide", "Anywhere", "Europe", "EMEA"]
+SETTING = "prefilter_allowed_regions"
+
+# Bölge sözlüğü: "X only" kalıbında yalnızca bunlar tanınır (belirsiz sözcükler süzülmez).
+_REGIONS = (r"U\.?S\.?A?\.?|United States(?: of America)?|Canada|U\.?K\.?|United Kingdom|EU|"
+            r"European Union|North America|Americas|LATAM|Latin America|Australia|New Zealand|"
+            r"India|Germany|France|Spain|Brazil|Mexico|Singapore|Japan|APAC|Ireland|Netherlands|"
+            r"Poland|Portugal|Argentina|Colombia|Philippines|Nigeria|Kenya|South Africa|Israel")
+_ONLY_RX = re.compile(rf"(?<![\w.])((?:{_REGIONS})(?:\s*(?:/|,|&|and|or)\s*(?:{_REGIONS}))*)\s*[-–(]?\s*only\b", re.I)
+_RESIDE_RXS = [
+    re.compile(r"\bmust\s+(?:currently\s+)?(?:reside|live|be\s+(?:located|based|resident|living))\s+(?:in|within)\s+(?:the\s+)?([^.;\n]{2,80})", re.I),
+    re.compile(r"\bonly\s+open\s+to\s+(?:candidates|applicants|people|individuals)?\s*(?:currently\s+)?(?:residing|located|based|living)\s+(?:in|within)\s+(?:the\s+)?([^.;\n]{2,80})", re.I),
+    re.compile(r"\bopen\s+only\s+to\s+(?:candidates|applicants|residents)\s*(?:currently\s+)?(?:residing|located|based|living|of)?\s*(?:in|within)?\s*(?:the\s+)?([^.;\n]{2,80})", re.I),
+    re.compile(r"\b(?:residents|citizens)\s+of\s+(?:the\s+)?([^.;\n]{2,60}?)\s+only\b", re.I),
+]
+_ALIASES = {"türkiye": ["turkey", "türkiye", "turkiye"], "worldwide": ["worldwide", "global", "anywhere"],
+            "anywhere": ["anywhere", "worldwide", "global"], "europe": ["europe", "european"],
+            "emea": ["emea"]}
+_LOOKUP_CHARS = 2500  # açıklamanın başı yeterli; sonraki cümleler genelde yasal metindir
+
+
+def allowed_regions() -> list[str]:
+    try:
+        from app.platform.settings import get_setting
+        v = get_setting(SETTING, None)
+    except Exception:  # noqa: BLE001
+        v = None
+    return [str(x) for x in v] if isinstance(v, list) and v else list(DEFAULT_ALLOWED)
+
+
+def _mentions_allowed(text: str, allowed: list[str]) -> bool:
+    low = text.lower()
+    for region in allowed:
+        r = region.lower().strip()
+        for alias in {r, *_ALIASES.get(r, [])}:
+            if alias and re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", low):
+                return True
+    return False
+
+
+def check(job, allowed: list[str] | None = None) -> str | None:
+    """Süzülmesi gerekiyorsa gerekçe metni, yoksa None."""
+    allowed = allowed if allowed is not None else allowed_regions()
+    location = getattr(job, "location", "") or ""
+    desc = (getattr(job, "description", "") or "")[:_LOOKUP_CHARS]
+    title = getattr(job, "title", "") or ""
+    blob = "\n".join((title, location, desc))
+    if _mentions_allowed(location, allowed):
+        return None
+    for m in _ONLY_RX.finditer(blob):
+        ctx = blob[max(0, m.start() - 80):m.end() + 80]
+        if _mentions_allowed(m.group(0), allowed) or _mentions_allowed(ctx, allowed):
+            return None
+        return f"Bölge kısıtı: \"{re.sub(r'\\s+', ' ', m.group(0)).strip()}\" (kabul edilen bölgeler: {', '.join(allowed)})"
+    for rx in _RESIDE_RXS:
+        m = rx.search(blob)
+        if m:
+            region = m.group(1).strip()
+            if _mentions_allowed(region, allowed) or _mentions_allowed(location, allowed):
+                return None
+            return f"Bölge kısıtı: \"{re.sub(r'\\s+', ' ', m.group(0)).strip()[:120]}\" (kabul edilen bölgeler: {', '.join(allowed)})"
+    return None
+
+
+def eval_for(reason: str) -> dict:
+    return {"score": 0, "decision": "skip", "reasons": [reason], "reason": reason, "risks": [],
+            "prefilter": True, "evaluated_at": datetime.now(timezone.utc).isoformat()}
+
+
+def apply_prefilter(jobs: list, allowed: list[str] | None = None) -> list:
+    """Kısıtlı ilanları `skipped` yapıp ai_eval'e gerekçeyi yazar (yapay zekaya gitmez).
+    Zaten karar verilmiş ya da kullanıcı işlemi görmüş (new dışı) ilanlara dokunmaz."""
+    from app.jobs.models import JobStatus
+
+    allowed = allowed if allowed is not None else allowed_regions()
+    out = []
+    for j in jobs:
+        status = getattr(j.status, "value", j.status)
+        reason = check(j, allowed) if status == "new" and not (j.ai_eval or {}).get("decision") else None
+        out.append(j.model_copy(update={"status": JobStatus.SKIPPED, "ai_eval": eval_for(reason)}) if reason else j)
+    return out

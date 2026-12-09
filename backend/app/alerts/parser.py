@@ -32,6 +32,24 @@ class AlertLink:
     external_id: str
     url: str
     title: str = ""
+    company: str = ""
+    location: str = ""
+
+
+_CTA_RX = re.compile(
+    r"^\W*(?:(?:ilan[ıi]|iş[ıi]|ilan detay[ıi]?|detay(?:lar[ıi])?|pozisyon[u]?|job|this job|jobs?|details?)"
+    r"\s*(?:g[öo]r(?:[üu]nt[üu]le)?|incele|a[çc])?"
+    r"|view(?:\s+(?:this\s+)?(?:job|details?|all(?:\s+jobs?)?|more))?"
+    r"|see\s+(?:this\s+)?(?:job|details?|all(?:\s+jobs?)?|more)|apply(?:\s+now)?|easy apply"
+    r"|ba[şs]vur(?:\s*(?:\w+))?|hemen ba[şs]vur|kolay ba[şs]vuru?|detaylar[ıi]\s*g[öo]r|detay\s*g[öo]r"
+    r"|detaylar?|incele|g[öo]r[üu]nt[üu]le|tümünü gör|daha fazla(?: g[öo]r)?|devam|click here|buraya t[ıi]kla"
+    r"|ilanlar[ıi]\s*g[öo]r|t[üu]m ilanlar[ıi]?\s*g[öo]r|see more jobs|view more jobs)\W*$", re.I)
+
+
+def is_cta(text: str) -> bool:
+    """Bağlantı metni ilan başlığı değil, eylem çağrısı mı ("İlanı görüntüle", "View job"...)?"""
+    t = re.sub(r"\s+", " ", text or "").strip()
+    return not t or len(t) <= 2 or bool(_CTA_RX.match(t))
 
 
 def sender_site(msg: Message) -> str | None:
@@ -185,7 +203,51 @@ def _hrefs(msg: Message):
         for a in parse_html(body).find_all("a"):
             href = a.get("href")
             if href:
-                yield href, re.sub(r"\s+", " ", a.text()).strip()
+                yield href, re.sub(r"\s+", " ", a.text()).strip(), a
+
+
+_NOISE_RX = re.compile(
+    r"^(yeni|new|sponsorlu|sponsored|öne çıkan|promoted|kolay başvuru|easily apply|aktif olarak işe alım|"
+    r"\d+\s*(saat|gün|dakika|hour|day|minute|hafta|week)\w*\s*(önce|ago)?|bugün|dün|today|yesterday)\b", re.I)
+
+
+def _card_fields(site: str, a, link_text: str) -> tuple[str, str, str]:
+    """Bağlantının bulunduğu ilan kartından (aynı ilana ait en geniş kap) başlık/şirket/konum.
+    Bağlantı metni CTA ise başlık kart içindeki ilk anlamlı metindir; yoksa boş döner."""
+    card = a
+    while card.parent is not None and card.parent.tag not in ("body", "html", "#root", "#document"):
+        ids = set()
+        for x in card.parent.find_all("a"):
+            got = canonical(site, x.get("href") or "")
+            if got:
+                ids.add(got[0])
+        if len(ids) != 1:
+            break
+        card = card.parent
+    frags: list[str] = []
+    for n in card.iter():
+        if n.tag == "#text":
+            t = re.sub(r"\s+", " ", html_lib.unescape(n.data or "")).strip()
+            if t and t not in frags:
+                frags.append(t)
+    frags = [t for t in frags if not is_cta(t) and not _NOISE_RX.match(t) and len(t) <= 120]
+    title = "" if is_cta(link_text) else link_text
+    rest = [t for t in frags if t != title]
+    if not title:
+        if not rest:
+            return "", "", ""
+        title, rest = rest[0], rest[1:]
+    elif link_text in frags:
+        rest = frags[frags.index(link_text) + 1:]
+    if len(frags) > 12:  # kart değil tüm mektup: şirket/konum tahmini güvenilmez
+        return title[:200], "", ""
+    company = rest[0] if rest else ""
+    location = rest[1] if len(rest) > 1 else ""
+    if len(company) > 80 or "@" in company:
+        company = ""
+    if len(location) > 80 or "@" in location:
+        location = ""
+    return title[:200], company, location
 
 
 def analyze(msg: Message) -> MailAnalysis:
@@ -200,16 +262,20 @@ def analyze(msg: Message) -> MailAnalysis:
         return MailAnalysis(site, "apply_confirmation", [], subject)
     seen: dict[str, AlertLink] = {}
     jobish = False
-    for href, text in _hrefs(msg):
+    for href, text, node in _hrefs(msg):
         got = canonical(site, href)
         if not got:
             if _JOBISH_PATH_RX.search(urlparse(_unwrap(href)).path or ""):
                 jobish = True
             continue
         ext, url = got
+        title, company, location = _card_fields(site, node, text)
         old = seen.get(ext)
-        if old is None or (not old.title and len(text) > 2):
-            seen[ext] = AlertLink(site, ext, url, text if len(text) > 2 else (old.title if old else ""))
+        if old is None:
+            seen[ext] = AlertLink(site, ext, url, title, company, location)
+        else:
+            seen[ext] = AlertLink(site, ext, old.url, old.title or title, old.company or company,
+                                  old.location or location)
     if seen:
         return MailAnalysis(site, "alert", list(seen.values()), subject)
     if jobish or (_ALERT_SUBJECT_RX.search(subject) and not _NOT_ALERT_SUBJECT_RX.search(subject)):

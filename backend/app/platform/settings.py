@@ -16,6 +16,7 @@ DEFAULTS: dict[str, Any] = {
     "collect_times": ["08:30", "13:30", "19:30"],
     "phone_cv_cache": 10,
     "live_idle_minutes": 15,
+    "auto_packet_daily_limit": 5,
     "easy_apply_enabled": False,
     "easy_apply_daily_limit": 10,
     "easy_apply_min_interval_sec": 180,

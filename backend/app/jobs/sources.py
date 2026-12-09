@@ -22,6 +22,7 @@ from pathlib import Path
 import yaml
 
 from app.ats.engine import fold
+from app.jobs.textfix import fix_mojibake
 from app.jobs.collectors import BROWSER_COLLECTORS, NeedsLogin, SourceBlocked
 from app.jobs.models import ApplyType, JobPosting
 from app.utils.logger import get_logger
@@ -198,7 +199,7 @@ async def collect_remoteok(src: dict, cfg: dict) -> list[JobPosting]:
         tags = item.get("tags") or []
         if isinstance(tags, str):
             tags = re.findall(r"[\w#.+-]+", tags)
-        title = item.get("position") or ""
+        title = fix_mojibake(item.get("position") or "")
         if wanted and not wanted & {t.lower() for t in tags} and not title_allowed(title, cfg):
             continue
         if not title_allowed(title, cfg):
@@ -206,9 +207,9 @@ async def collect_remoteok(src: dict, cfg: dict) -> list[JobPosting]:
         smin, smax = int(item.get("salary_min") or 0), int(item.get("salary_max") or 0)
         out.append(JobPosting(
             source=src["id"], external_id=str(item.get("id")), url=item.get("url", ""),
-            title=title, company=item.get("company", ""),
-            location=item.get("location") or "Remote", remote=True,
-            description=html_to_text(item.get("description", "")),
+            title=title, company=fix_mojibake(item.get("company", "")),
+            location=fix_mojibake(item.get("location") or "Remote"), remote=True,
+            description=fix_mojibake(html_to_text(item.get("description", ""))),
             apply_url=item.get("apply_url") or item.get("url", ""),
             apply_type=ApplyType.EXTERNAL, posted_at=item.get("date"), tags=tags,
             salary=f"${smin:,}–${smax:,}" if smax else "",
@@ -221,7 +222,7 @@ async def collect_rss(src: dict, cfg: dict) -> list[JobPosting]:
     out = []
     for item in root.iter("item"):
         get = lambda tag: (item.findtext(tag) or "").strip()  # noqa: E731
-        raw_title = get("title")
+        raw_title = fix_mojibake(get("title"))
         company, _, title = raw_title.partition(": ") if ": " in raw_title else ("", "", raw_title)
         if not title_allowed(title, cfg):
             continue
@@ -232,7 +233,7 @@ async def collect_rss(src: dict, cfg: dict) -> list[JobPosting]:
         out.append(JobPosting(
             source=src["id"], external_id=get("guid") or link, url=link, title=title,
             company=company, location=location, remote=True,
-            description=html_to_text(get("description")), apply_url=link,
+            description=fix_mojibake(html_to_text(get("description"))), apply_url=link,
             apply_type=ApplyType.EXTERNAL, posted_at=get("pubDate"),
             tags=[t for t in (get("category"), get("type")) if t],
         ))

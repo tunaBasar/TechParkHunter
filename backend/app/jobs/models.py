@@ -40,6 +40,7 @@ class JobPosting(BaseModel):
     remote: Optional[bool] = None
     description: str = ""
     apply_url: str = ""
+    apply_url_source: str = ""  # "", page, board_match, text_link
     apply_type: ApplyType = ApplyType.UNKNOWN
     posted_at: Optional[str] = None
     collected_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
@@ -69,6 +70,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     remote INTEGER,
     description TEXT,
     apply_url TEXT,
+    apply_url_source TEXT DEFAULT '',
     apply_type TEXT,
     posted_at TEXT,
     collected_at TEXT,
@@ -91,17 +93,21 @@ CREATE_JOBS_INDEXES = [
 # Yeniden toplamada kullanıcı/Claude alanları (status, notes, ai_eval) korunur.
 UPSERT_JOB_SQL = """
 INSERT INTO jobs (id, source, external_id, url, title, company, location, remote,
-    description, apply_url, apply_type, posted_at, collected_at, tags, salary,
+    description, apply_url, apply_url_source, apply_type, posted_at, collected_at, tags, salary,
     status, ats_score, ats, ai_eval, notes, updated_at)
 VALUES (:id, :source, :external_id, :url, :title, :company, :location, :remote,
-    :description, :apply_url, :apply_type, :posted_at, :collected_at, :tags, :salary,
+    :description, :apply_url, :apply_url_source, :apply_type, :posted_at, :collected_at, :tags, :salary,
     :status, :ats_score, :ats, :ai_eval, :notes, :updated_at)
 ON CONFLICT(id) DO UPDATE SET
     url = excluded.url, title = excluded.title, company = excluded.company,
     location = excluded.location, remote = excluded.remote,
     description = CASE WHEN length(excluded.description) > length(COALESCE(jobs.description, ''))
                        THEN excluded.description ELSE jobs.description END,
-    apply_url = COALESCE(NULLIF(excluded.apply_url, ''), jobs.apply_url),
+    apply_url = CASE WHEN COALESCE(jobs.apply_url_source, '') != '' AND COALESCE(excluded.apply_url_source, '') = ''
+                     THEN jobs.apply_url ELSE COALESCE(NULLIF(excluded.apply_url, ''), jobs.apply_url) END,
+    apply_url_source = CASE WHEN COALESCE(excluded.apply_url_source, '') != '' THEN excluded.apply_url_source
+                            WHEN COALESCE(jobs.apply_url_source, '') != '' THEN jobs.apply_url_source
+                            ELSE '' END,
     apply_type = CASE WHEN excluded.apply_type = 'unknown' THEN jobs.apply_type ELSE excluded.apply_type END,
     posted_at = COALESCE(excluded.posted_at, jobs.posted_at),
     tags = excluded.tags, salary = COALESCE(NULLIF(excluded.salary, ''), jobs.salary),
@@ -127,6 +133,9 @@ class JobStore:
     async def init(self) -> None:
         async with aiosqlite.connect(self.db_path) as db:
             await db.execute(CREATE_JOBS_SQL)
+            cols = {r[1] for r in await (await db.execute("PRAGMA table_info(jobs)")).fetchall()}
+            if "apply_url_source" not in cols:
+                await db.execute("ALTER TABLE jobs ADD COLUMN apply_url_source TEXT DEFAULT ''")
             for sql in CREATE_JOBS_INDEXES:
                 await db.execute(sql)
             await db.commit()
@@ -198,8 +207,8 @@ class JobStore:
             return [_row_to_job(r) for r in await cur.fetchall()], total
 
     async def update(self, job_id: str, fields: dict) -> bool:
-        allowed = {"status", "notes", "ai_eval", "ats", "ats_score", "apply_type", "apply_url",
-                   "description"}
+        allowed = {"status", "notes", "ai_eval", "ats", "ats_score", "apply_type", "apply_url", "apply_url_source",
+                   "description", "title", "company", "location"}
         unknown = set(fields) - allowed
         if unknown:
             raise ValueError(f"Güncellenemez alan(lar): {sorted(unknown)}")

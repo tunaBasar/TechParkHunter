@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from app.alerts.parser import AlertLink
+from app.alerts.parser import AlertLink, is_cta
 from app.alerts.reader import gmail_credentials, read_alert_links
 from app.jobs.models import ApplyType, JobPosting
 from app.utils.logger import get_logger
@@ -12,10 +12,19 @@ from app.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
+MISSING_TITLE = "(başlık alınamadı)"
+
+
+def has_real_title(title: str) -> bool:
+    """Başlık boş, yer tutucu ya da CTA metni ("İlanı görüntüle") değilse True."""
+    return bool(title) and title != MISSING_TITLE and not is_cta(title)
+
+
 def skeleton(link: AlertLink) -> JobPosting:
+    title = link.title if has_real_title(link.title) else MISSING_TITLE
     return JobPosting(source=link.site, external_id=link.external_id, url=link.url,
-                      title=link.title or "(başlık alınamadı)", apply_type=ApplyType.UNKNOWN,
-                      tags=["gmail-alarm"])
+                      title=title, company=link.company, location=link.location,
+                      apply_type=ApplyType.UNKNOWN, tags=["gmail-alarm"])
 
 
 def _specs() -> dict:
@@ -35,6 +44,7 @@ async def fetch_alert_jobs(links: list[AlertLink], max_details: int = 20,
     jobs = [skeleton(l) for l in links]
     if not jobs:
         return jobs
+    from app.alerts.enrich import enrich_kariyernet
 
     async def fill(getter):
         for i, job in enumerate(jobs[:max_details]):
@@ -42,6 +52,8 @@ async def fetch_alert_jobs(links: list[AlertLink], max_details: int = 20,
                 jobs[i] = specs[job.source].parse_detail(await getter(job.url), job)
             except Exception as exc:
                 logger.warning(f"alarm ilanı alınamadı ({job.url}): {exc}")
+            if page_getter is None and jobs[i].source == "kariyernet" and not jobs[i].description:
+                jobs[i] = await asyncio.to_thread(enrich_kariyernet, jobs[i])
             await human_pause(3.0, 7.0) if page_getter is None else None
 
     if page_getter is not None:
@@ -50,7 +62,10 @@ async def fetch_alert_jobs(links: list[AlertLink], max_details: int = 20,
         async with browser_session() as context:
             page = await context.new_page()
             await fill(lambda url: _goto(page, url))
-    return jobs
+    kept = [j for j in jobs if has_real_title(j.title)]
+    if len(kept) < len(jobs):  # başlığı bulunamayan ilan kaydedilmez (sonraki alarmda yeniden gelir)
+        logger.info(f"alarm: başlığı bulunamayan {len(jobs) - len(kept)} ilan atlandı")
+    return kept
 
 
 async def collect_gmail_alerts(src: dict, cfg: dict) -> list[JobPosting]:

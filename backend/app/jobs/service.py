@@ -8,13 +8,17 @@ Her ilan iki kez puanlanır:
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
 from app.ats.engine import detect_language, score_job
 from app.cv.inventory import InventoryError, inventory_skills, load_inventory, tailor
 from app.jobs.models import JobPosting, JobStore
+from app.jobs.prefilter import apply_prefilter
 from app.jobs.sources import collect_all
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -76,5 +80,35 @@ async def collect_and_score(data_dir: str, inventory_path: str, store: JobStore,
             raise
         ctx = None  # yeni kullanıcı: CV envanteri yok, ilanlar puansız kaydedilir
     scored = [score_posting(ctx, j) for j in jobs] if ctx else jobs
+    scored = apply_prefilter(scored)  # açık bölge kısıtı: yapay zekaya gitmeden elenir
+    scored = await _keep_or_resolve_apply_urls(store, scored)
     new = await store.upsert(scored)
     return {"collected": len(scored), "new": new, "sources": report.per_source}
+
+
+async def _keep_or_resolve_apply_urls(store: JobStore, jobs: list[JobPosting]) -> list[JobPosting]:
+    """Toplayıcı sitelerin ilanlarında gerçek başvuru adresini korur ya da çözer:
+    kayıtlı ilanın çözülmüş adresi yeniden toplamada ezilmez; çözülmemiş ilanlar için
+    (sınırlı sayıda, nazik hızda) çözüm denenir. Hata toplamayı durdurmaz."""
+    import aiosqlite
+
+    from app.jobs import apply_resolve as ar
+
+    todo = [j for j in jobs if ar.site_of(j.url)]
+    if not todo:
+        return jobs
+    try:
+        async with aiosqlite.connect(store.db_path) as db:
+            cur = await db.execute("SELECT id, apply_url FROM jobs")
+            known = {r[0]: r[1] or "" for r in await cur.fetchall()}
+        urls = {}
+        for j in todo:
+            if ar.is_resolved(known.get(j.id, "")):
+                urls[j.id] = (known[j.id], None)  # kaynak işareti kayıtlı satırda kalır
+        pending = [j for j in todo if j.id not in urls]
+        urls.update({k: (v["url"], v["source"]) for k, v in (await ar.resolve_many(pending)).items()})
+    except Exception:  # noqa: BLE001
+        logger.exception("Başvuru adresi çözümü atlandı")
+        return jobs
+    return [j.model_copy(update={"apply_url": urls[j.id][0], "apply_url_source": urls[j.id][1] or ""})
+            if j.id in urls else j for j in jobs]

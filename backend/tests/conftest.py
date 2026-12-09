@@ -13,6 +13,14 @@ from app.platform import auth, tenancy
 
 
 @pytest.fixture(autouse=True)
+def _no_real_apply_resolve(monkeypatch):
+    """Testlerde başvuru adresi çözümü gerçek siteye gitmez (testler kendi fetch'ini koyar)."""
+    from app.jobs import apply_resolve
+
+    monkeypatch.setattr(apply_resolve, "fetch", lambda *a, **k: None)
+
+
+@pytest.fixture(autouse=True)
 def _legacy_tenant(request, tmp_path_factory, monkeypatch):
     from app.config import settings
 
