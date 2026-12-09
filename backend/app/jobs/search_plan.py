@@ -231,18 +231,42 @@ def linkedin_url(keyword: str, place: dict, plan: dict, start: int = 0) -> str:
     return LINKEDIN_LIST + "?" + urlencode(params, quote_via=quote)
 
 
-def indeed_url(keyword: str, place: dict) -> str:
+_TR_NAMES = {"türkiye", "turkiye", "turkey", "türkei", "tr"}
+_NON_TR = {"european union", "eu", "europe", "avrupa", "avrupa birliği", "emea", "worldwide", "global",
+           "dünya", "anywhere", "usa", "us", "united states", "abd", "uk", "united kingdom",
+           "germany", "almanya", "netherlands", "hollanda", "france", "fransa", "canada", "kanada",
+           "remote", "uzaktan"}
+
+
+def _indeed_place(place: dict) -> tuple[bool, str]:
+    """(kullanılabilir mi, l değeri). tr.indeed.com yalnız Türkiye'deki yerler için anlamlı;
+    Türkiye geneli ya da Türkiye uzaktan: l verilmez (ülke geneli)."""
+    name = (place.get("name") or "").strip()
+    low = name.casefold()
+    if not name:
+        return True, ""
+    if low in _TR_NAMES:
+        return True, ""
+    if low in _NON_TR:
+        return False, ""
+    return True, name
+
+
+def indeed_url(keyword: str, place: dict) -> str | None:
     # explvl/fromage/remotejob gerçek sayfada doğrulanamadı (sunucu IP'si engelli): kullanılmaz.
+    ok, loc = _indeed_place(place)
+    if not ok:
+        return None
     params = [("q", keyword), ("sort", "date")]
-    if place.get("name"):
-        params.append(("l", place["name"]))
+    if loc and place.get("mode") != "remote":
+        params.append(("l", loc))
     return INDEED_BASE + "?" + urlencode(params, quote_via=quote)
 
 
 def phone_urls(plan: dict) -> list[dict]:
     pairs = _pairs(plan["keywords"], plan.get("places") or [])
     li = list(dict.fromkeys(linkedin_url(k, p, plan) for k, p in pairs))[:LINKEDIN_MAX_URLS]
-    ind = list(dict.fromkeys(indeed_url(k, p) for k, p in pairs))[:INDEED_MAX_URLS]
+    ind = list(dict.fromkeys(u for u in (indeed_url(k, p) for k, p in pairs) if u))[:INDEED_MAX_URLS]
     out = []
     if li:
         out.append({"site": "linkedin", "urls": li, "max_per_url": LINKEDIN_PAGE_SIZE * LINKEDIN_PAGES,

@@ -12,7 +12,7 @@ import asyncio
 import logging
 from datetime import datetime, timezone
 
-from app.ai.providers.base import ProviderError, ProviderNotConfigured
+from app.ai.providers.base import ProviderError, ProviderLimited, ProviderNotConfigured
 from app.ai.router import run_task
 
 logger = logging.getLogger(__name__)
@@ -117,7 +117,7 @@ async def _evaluate_pending(store, force, limit, threshold, notify) -> dict:
             stats["evaluated"] += 1
             if result["decision"] == "apply":
                 applied.append(job)
-        except ProviderNotConfigured:
+        except (ProviderNotConfigured, ProviderLimited):
             raise
         except ProviderError as exc:
             stats["errors"].append({"job_id": job.id, "error": str(exc)[:300]})
@@ -145,6 +145,9 @@ async def evaluate_new_job() -> dict | None:
         stats = await evaluate_pending(get_job_store(), notify=True)
     except ProviderNotConfigured:
         logger.info("Değerlendirme atlandı: 'evaluate' görevine sağlayıcı atanmamış")
+        return None
+    except ProviderLimited as exc:
+        logger.info("Değerlendirme atlandı: %s", exc)
         return None
     if stats.get("evaluated"):
         logger.info("Yeni ilan değerlendirmesi: %s", stats)

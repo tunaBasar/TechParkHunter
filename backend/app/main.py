@@ -1,8 +1,10 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.ai.providers.base import ProviderLimited
 from app.config import settings
 from app.api.deps import get_db, get_job_store
 from app.alerts import routes as alerts_routes
@@ -52,6 +54,13 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="TechPark Hunter API", version="1.0.0", lifespan=lifespan)
+
+
+@app.exception_handler(ProviderLimited)
+async def _provider_limited(_request, exc: ProviderLimited):
+    # Kullanım sınırı bağlantı hatası değildir: anlaşılır 409.
+    return JSONResponse({"detail": str(exc)}, status_code=409)
+
 
 platform_setup.install(app)  # auth middleware CORS'tan önce eklenmeli (CORS dışta kalır)
 

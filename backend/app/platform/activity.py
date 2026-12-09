@@ -130,7 +130,19 @@ def provider_info() -> dict | None:
         return None
     if not rec:
         return None
-    return {"label": rec["label"], "ok": rec.get("status") != "error"}
+    until = rec.get("limited_until")
+    if until:
+        from app.ai.providers.base import vendor_genitive
+
+        return {"label": rec["label"], "ok": False, "resets_at": until,
+                "note": f"{vendor_genitive(rec['type'])} kullanım sınırı doldu, "
+                        f"{_to_local_hhmm(until)}'da devam edecek."}
+    if rec.get("status") == "error":
+        from app.ai.providers.base import vendor_name
+
+        return {"label": rec["label"], "ok": False,
+                "note": f"{vendor_name(rec['type'])} bağlantısında sorun var."}
+    return {"label": rec["label"], "ok": True}
 
 
 def _to_local_hhmm(iso: str) -> str:

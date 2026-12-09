@@ -7,7 +7,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from app.ai.providers.base import ProviderError, ProviderNotConfigured
+from app.ai.providers.base import ProviderError, ProviderLimited, ProviderNotConfigured
 from app.jobs import search_plan as sp
 
 router = APIRouter()
@@ -44,5 +44,7 @@ async def suggest_plan():
         raise HTTPException(409, str(exc)) from None
     except sp.PlanError as exc:
         raise HTTPException(502, f"Yapay zeka geçerli bir plan önermedi: {exc}") from None
+    except ProviderLimited as exc:
+        raise HTTPException(409, str(exc)) from None
     except ProviderError as exc:
         raise HTTPException(502, f"Yapay zeka sağlayıcısı hata verdi: {exc}") from None

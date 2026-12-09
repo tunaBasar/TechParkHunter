@@ -11,8 +11,8 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from app.ai.providers.api import AnthropicAPIProvider, GeminiAPIProvider, OpenAIAPIProvider
-from app.ai.providers.base import (TASKS, Provider, ProviderError, ProviderNotConfigured,
-                                   redact)
+from app.ai.providers.base import (TASKS, Provider, ProviderError, ProviderLimited,
+                                   ProviderNotConfigured, redact)
 from app.ai.providers.presets import preset_model, preset_thinking
 from app.ai.providers.thinking import LEVELS
 from app.ai.providers.cli import ClaudeCLIProvider, CodexCLIProvider, GeminiCLIProvider
@@ -45,6 +45,9 @@ def init(db_path: str | None = None) -> None:
         for sql in CREATE_SQL:
             c.execute(sql)
         # Eski şemalı DB'ler için idempotent göç: görev bazlı model sütunu.
+        pcols = {r[1] for r in c.execute("PRAGMA table_info(ai_providers)").fetchall()}
+        if "limited_until" not in pcols:
+            c.execute("ALTER TABLE ai_providers ADD COLUMN limited_until TEXT")
         cols = {r[1] for r in c.execute("PRAGMA table_info(ai_routing)").fetchall()}
         if "model" not in cols:
             c.execute("ALTER TABLE ai_routing ADD COLUMN model TEXT")
@@ -80,8 +83,36 @@ class ProviderRegistry:
     def _row(self, r) -> dict:
         return {"id": r["id"], "type": r["type"], "mode": r["mode"], "label": r["label"],
                 "model": r["model"], "status": r["status"], "last_error": r["last_error"],
+                "limited_until": self._active_limit(r["limited_until"]),
                 "has_secret": self.secrets.get(secret_name(r["id"])) is not None,
                 "created_at": r["created_at"]}
+
+    @staticmethod
+    def _active_limit(value: str | None) -> str | None:
+        if not value:
+            return None
+        try:
+            dt = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+        return value if dt > datetime.now(timezone.utc) else None
+
+    def set_limited(self, provider_id: str, until: datetime | None) -> None:
+        """Kullanım sınırı bilgisi; durum ('error') değişmez."""
+        with connect(self.db_path) as c:
+            c.execute("UPDATE ai_providers SET limited_until=? WHERE id=?",
+                      (until.astimezone(timezone.utc).isoformat() if until else None, provider_id))
+
+    def limit_for_task(self, task: str) -> ProviderLimited | None:
+        """Görevin sağlayıcısı sınırdaysa ProviderLimited (çağrı yapmadan), değilse None."""
+        try:
+            pid = self.routing().get(task)
+            rec = self.get(pid) if pid else None
+        except Exception:  # noqa: BLE001 - sınır bilgisi okunamıyorsa işi engelleme
+            return None
+        if not rec or not rec.get("limited_until"):
+            return None
+        return ProviderLimited(datetime.fromisoformat(rec["limited_until"]), rec["type"])
 
     def list(self) -> list[dict]:
         with connect(self.db_path) as c:
@@ -276,11 +307,15 @@ class ProviderRegistry:
         try:
             out = await provider.generate("Kısa ve net cevap ver.", "Yalnızca OK yaz.",
                                           max_tokens=16)
+        except ProviderLimited as exc:
+            self.set_limited(provider_id, exc.resets_at)
+            return {"ok": False, "limited": True, "error": str(exc)}
         except ProviderError as exc:
             msg = redact(str(exc), [self.secrets.get(secret_name(provider_id))])
             self.set_status(provider_id, "error", msg)
             return {"ok": False, "error": msg}
         self.set_status(provider_id, "ok")
+        self.set_limited(provider_id, None)
         return {"ok": True, "sample": str(out)[:40]}
 
 

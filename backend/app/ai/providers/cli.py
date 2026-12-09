@@ -30,7 +30,8 @@ import tempfile
 from pathlib import Path
 
 from app.ai.providers import thinking as th
-from app.ai.providers.base import Provider, ProviderError, schema_instruction
+from app.ai.providers.base import (Provider, ProviderError, is_limit_text, limited_from,
+                                   schema_instruction)
 
 _BASE_ENV_KEYS = ("PATH", "HOME", "LANG", "LC_ALL", "USER", "TMPDIR", "XDG_CONFIG_HOME")
 
@@ -54,6 +55,10 @@ async def run_cli(args: list[str], stdin: str, env: dict[str, str], cwd: str,
         proc.kill()
         raise ProviderError(f"'{args[0]}' zaman aşımına uğradı") from None
     if proc.returncode != 0:
+        full = ((err or b"") + b"\n" + (out or b"")).decode(errors="replace")
+        ptype = {"claude": "anthropic", "codex": "openai", "gemini": "gemini"}.get(args[0])
+        if is_limit_text(full):
+            raise limited_from(full, ptype)
         tail = (err or out).decode(errors="replace").strip()[-400:]
         raise ProviderError(f"'{args[0]}' hata kodu {proc.returncode}: {tail}")
     return out.decode(errors="replace")
@@ -87,6 +92,9 @@ class ClaudeCLIProvider(Provider):
         except json.JSONDecodeError:
             raise ProviderError("claude JSON çıktı vermedi") from None
         if data.get("is_error"):
+            blob = json.dumps(data, ensure_ascii=False)
+            if is_limit_text(blob, data.get("api_error_status")):
+                raise limited_from(str(data.get("result") or blob), "anthropic")
             raise ProviderError(f"claude hata döndürdü: {str(data.get('result'))[:300]}")
         if schema and isinstance(data.get("structured_output"), dict):
             return data["structured_output"]
@@ -152,5 +160,7 @@ class GeminiCLIProvider(Provider):
         except json.JSONDecodeError:
             return raw
         if data.get("error"):
+            if is_limit_text(json.dumps(data["error"], ensure_ascii=False)):
+                raise limited_from(json.dumps(data["error"], ensure_ascii=False), "gemini")
             raise ProviderError(f"gemini hata döndürdü: {str(data['error'])[:300]}")
         return data.get("response") or ""

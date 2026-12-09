@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import re
 from abc import ABC, abstractmethod
+from datetime import datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 TASKS = ("evaluate", "cv", "cover_letter", "answers", "outreach", "alerts", "enrich", "validate")
 
@@ -16,6 +18,81 @@ class ProviderError(Exception):
 
 class ProviderNotConfigured(ProviderError):
     """Görev için sağlayıcı atanmamış ya da sağlayıcı eksik."""
+
+
+VENDOR = {"anthropic": ("Claude", "un"), "openai": ("ChatGPT", "nin"), "gemini": ("Gemini", "nin")}
+LOCAL_TZ = ZoneInfo("Europe/Istanbul")
+
+
+def vendor_name(ptype: str | None) -> str:
+    return VENDOR.get(ptype or "", ("Yapay zeka", "nın"))[0]
+
+
+def vendor_genitive(ptype: str | None) -> str:
+    name, suf = VENDOR.get(ptype or "", ("Yapay zeka", "nın"))
+    return f"{name}'{suf}"
+
+
+def local_hhmm(dt: datetime) -> str:
+    return dt.astimezone(LOCAL_TZ).strftime("%H:%M")
+
+
+class ProviderLimited(ProviderError):
+    """Kullanım/hız sınırı doldu (bağlantı hatası değil). `resets_at` UTC, tz-aware."""
+
+    def __init__(self, resets_at: datetime, provider_type: str | None = None):
+        self.resets_at = resets_at
+        self.provider_type = provider_type
+        super().__init__(self.message("yeniden açılır"))
+
+    def message(self, tail: str) -> str:
+        return f"{vendor_genitive(self.provider_type)} kullanım sınırı doldu, {local_hhmm(self.resets_at)}'da {tail}."
+
+
+_RESET_RE = re.compile(
+    r"resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:\(([^)]+)\))?", re.I)
+_LIMIT_RE = re.compile(
+    r"usage_limit_reached|rate_limit_error|rate_limit_exceeded|insufficient_quota|resource_exhausted|"
+    r"hit your .{0,20}limit|usage limit|rate limit|quota exceeded|exceeded your current quota", re.I)
+
+
+def parse_reset(text: str, now: datetime | None = None) -> datetime:
+    """"resets 10:30am (UTC)" gibi metinden sıfırlanma zamanı; bulunamazsa now + 1 saat."""
+    now = now or datetime.now(timezone.utc)
+    m = _RESET_RE.search(text or "")
+    if m:
+        hour, minute, ap, tzname = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower(), m.group(4)
+        try:
+            if ap == "pm" and hour < 12:
+                hour += 12
+            elif ap == "am" and hour == 12:
+                hour = 0
+            tz = timezone.utc
+            if tzname:
+                try:
+                    tz = ZoneInfo(tzname.strip()) if tzname.strip().upper() != "UTC" else timezone.utc
+                except Exception:  # noqa: BLE001
+                    tz = timezone.utc
+            local = now.astimezone(tz)
+            cand = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            if cand <= local:
+                cand += timedelta(days=1)
+            return cand.astimezone(timezone.utc)
+        except ValueError:
+            pass
+    return now + timedelta(hours=1)
+
+
+def is_limit_text(text: str, status: int | None = None) -> bool:
+    return status == 429 or bool(_LIMIT_RE.search(text or ""))
+
+
+def limited_from(text: str, ptype: str | None, retry_after: float | None = None,
+                 now: datetime | None = None) -> ProviderLimited:
+    now = now or datetime.now(timezone.utc)
+    if retry_after and retry_after > 0:
+        return ProviderLimited(now + timedelta(seconds=retry_after), ptype)
+    return ProviderLimited(parse_reset(text, now), ptype)
 
 
 def redact(text: str, secrets: list[str | None]) -> str:
@@ -57,9 +134,23 @@ class Provider(ABC):
                        max_tokens: int = 2048) -> str | dict:
         try:
             out = await self._generate_text(system, prompt, schema, max_tokens)
+        except ProviderLimited as exc:
+            exc.provider_type = exc.provider_type or self.type
+            raise
         except ProviderError as exc:
             raise ProviderError(redact(str(exc), [self._secret])) from None
         except Exception as exc:  # SDK hataları: sırrı mesajdan temizle
+            status = getattr(exc, "status_code", None)
+            if status is None:
+                status = getattr(exc, "code", None)
+            text = f"{type(exc).__name__}: {exc}"
+            if is_limit_text(text, status if isinstance(status, int) else None):
+                retry = None
+                try:
+                    retry = float(exc.response.headers.get("retry-after"))  # type: ignore[attr-defined]
+                except Exception:  # noqa: BLE001
+                    pass
+                raise limited_from(text, self.type, retry) from None
             raise ProviderError(redact(f"{type(exc).__name__}: {exc}", [self._secret])) from None
         if schema is None:
             return out if isinstance(out, str) else json.dumps(out, ensure_ascii=False)

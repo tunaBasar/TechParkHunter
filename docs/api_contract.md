@@ -403,9 +403,16 @@ Geçersiz `stage` 400, kayıt yok ya da başka kullanıcının 404. Değişiklik
 ## Bugün özeti, otomatik paket, başvuru adresi (`backend-d`)
 
 ### `GET /api/activity/today`
-`{date, provider: {label, ok}|null, evaluated, recommended, packets_ready, packets_generating, applied,
+`{date, provider: {label, ok, note?, resets_at?}|null, evaluated, recommended, packets_ready, packets_generating, applied,
 pending_approvals, last_collect_at, items: [{kind, job_id?, text, at}]}`. Gün Europe/Istanbul. `provider` değerlendirmeyi
-yapan sağlayıcı (`ok` false: son sınama hatalı), atanmamışsa null. `evaluated`/`recommended` bugünkü değerlendirmeler
+yapan sağlayıcı, atanmamışsa null. `ok` false iken `note` nedeni söyler: kullanım sınırında (`resets_at` ISO UTC dolu)
+"Claude'un kullanım sınırı doldu, 13:30'da devam edecek." (saat Europe/Istanbul), bağlantı hatasında "Claude bağlantısında
+sorun var.". Sağlayıcı sınırdayken `status` "error" olmaz; `GET /api/ai/providers` kayıtlarında `limited_until` (ISO UTC|null).
+Sınır dolana dek zamanlanmış işler (değerlendirme, otomatik paket, outreach taslağı) sağlayıcıyı çağırmaz; elle başlatılan
+yapay zeka işleri (değerlendir, paket, outreach, plan önerisi) 409 `{"detail": "Claude'un kullanım sınırı doldu, 13:30'da
+yeniden açılır."}` döner. Tanınan hatalar: Claude CLI JSON (`api_error_status` 429 / `usage_limit_reached` /
+`rate_limit_error`, "resets 10:30am (UTC)" metninden zaman, yoksa +1 saat), API 429 (Retry-After varsa o), OpenAI
+`insufficient_quota`/`rate_limit_exceeded`, Gemini `RESOURCE_EXHAUSTED`. `evaluated`/`recommended` bugünkü değerlendirmeler
 (recommended = karar `apply`). `pending_approvals` onay kuyruğunda `draft` öğeler. `last_collect_at` son başarılı toplama
 (ISO UTC) ya da null. `items` en yeni başta, en çok 20; `kind`: evaluated, recommended, packet_ready, packet_generating,
 applied, approvals, collected. `text` Türkçe ve sağlayıcının etiketini kullanır ("Claude 9 ilanı değerlendirdi",
@@ -415,7 +422,7 @@ applied, approvals, collected. `text` Türkçe ve sağlayıcının etiketini kul
 Ayar `auto_packet_daily_limit` (`GET/PUT /api/settings`, varsayılan 5, PUT'ta 0-20'ye sıkıştırılır, 0 kapalı). Zamanlayıcının
 değerlendirme işi (15 dk) bitince: karar `apply` olan, ya da karar `skip` değilken ATS puanı `outreach_threshold` üstündeki
 ve paketi olmayan ilanlar için `start_packet` çağrılır. Atlananlar: başvurulmuş/kapatılmış ilan, aynı firmaya önceki
-başvuru, `cv` görevine sağlayıcı atanmamışsa hiçbiri. Günlük sayım `activity_log` tablosundan.
+başvuru, `cv` görevine sağlayıcı atanmamışsa ya da sağlayıcı kullanım sınırındaysa hiçbiri. Günlük sayım `activity_log` tablosundan.
 
 ### Başvuru adresi çözümü
 WWR, RemoteOK, Jobgether ilanlarında `apply_url` toplama sırasında gerçek adrese çözülür (ilan başına en çok bir sayfa

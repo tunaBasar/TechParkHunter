@@ -295,7 +295,7 @@ def test_phone_urls_params():
     assert remote and all(q["f_WT"] == "2" for q in remote) and all("f_WT" not in q for q in office)
     iq = [_qs(u) for u in ind["urls"]]
     assert all(u.startswith("https://tr.indeed.com/jobs?") for u in ind["urls"])
-    assert {q["l"] for q in iq} == {"Örnekşehir", "Türkiye"} and all(q["sort"] == "date" for q in iq)
+    assert {q.get("l") for q in iq} == {"Örnekşehir", None} and all(q["sort"] == "date" for q in iq)
     # sınır: 8 x 6 = 48 çift -> en çok 12, her kelime ve yer temsil edilir
     big = sp.normalize({"keywords": [f"k{i}" for i in range(8)],
                         "places": [{"name": f"Y{i}", "mode": "any"} for i in range(6)]}, "user")
@@ -362,3 +362,16 @@ def test_ablative_and_text():
     assert ablative("Youthall") == "Youthall'dan"
     assert collected_text({"Indeed": 8, "LinkedIn": 12, "X": 0}) == "LinkedIn'den 12, Indeed'den 8 ilan geldi"
     assert collected_text({"X": 0}) == ""
+
+
+def test_indeed_only_turkey_places():
+    assert "l=European" not in (sp.indeed_url("python", {"name": "Türkiye", "mode": "remote"}) or "")
+    assert sp.indeed_url("python", {"name": "European Union", "mode": "remote"}) is None
+    u = sp.indeed_url("python", {"name": "Türkiye", "mode": "remote"})
+    assert _qs(u) == {"q": "python", "sort": "date"}
+    assert _qs(sp.indeed_url("python", {"name": "İzmir", "mode": "office"}))["l"] == "İzmir"
+    plan = sp.normalize({"keywords": ["a"], "places": [
+        {"name": "İzmir", "mode": "office"}, {"name": "Isparta", "mode": "office"},
+        {"name": "Türkiye", "mode": "remote"}, {"name": "European Union", "mode": "remote"}]}, "user")
+    ind = {x["site"]: x for x in sp.phone_urls(plan)}["indeed"]["urls"]
+    assert len(ind) == 3 and all("European" not in u for u in ind)

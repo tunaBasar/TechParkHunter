@@ -251,6 +251,11 @@ async def _generate(packet_id: str, job) -> None:
 async def start_packet(job_id: str, *, force: bool = False) -> dict:
     """Paket üretimini arka planda başlatır; hemen `generating` durumundaki paketi döner."""
     init()
+    from app.ai.providers.registry import get_registry
+
+    limited = get_registry().limit_for_task("cv")
+    if limited:
+        raise limited
     job = await job_store().get(job_id)
     if job is None:
         raise LookupError("İlan bulunamadı.")

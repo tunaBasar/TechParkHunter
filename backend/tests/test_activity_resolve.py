@@ -390,3 +390,31 @@ def test_company_related_rules():
     assert r("https://acme.recruitee.com/o/x", "Acme Inc") and r("https://boards.greenhouse.io/acme-corp/jobs/1", "Acme Corp")
     assert not r("https://jobs.lever.co/toptal/1", "Discord") and not r("https://www.other.com/apply", "Acme")
     assert r("https://careers.acme.co.uk/x", "Acme Ltd")
+
+
+# --- kullanım sınırı ----------------------------------------------------------------------
+
+def test_auto_packet_skipped_while_limited(auto):
+    from datetime import timedelta
+    from app.apply import auto_packet as ap
+    rec = auto.provide()
+    mkjob(auto.store, 1)
+    auto.reg.set_limited(rec["id"], datetime.now(timezone.utc) + timedelta(hours=2))
+    r = run(ap.run_auto_packets(auto.store))
+    assert r["started"] == 0 and auto.packets.list_packets() == []
+
+
+def test_activity_provider_note_limited_and_error(auto):
+    from datetime import timedelta
+    from app.platform import activity
+    rec = auto.provide()
+    until = datetime.now(timezone.utc) + timedelta(hours=2)
+    auto.reg.set_limited(rec["id"], until)
+    p = activity.today()["provider"]
+    hhmm = until.astimezone(__import__("zoneinfo").ZoneInfo("Europe/Istanbul")).strftime("%H:%M")
+    assert p["label"] == "Claude" and p["ok"] is False and p["resets_at"]
+    assert p["note"] == f"Claude'un kullanım sınırı doldu, {hhmm}'da devam edecek."
+    auto.reg.set_limited(rec["id"], None)
+    auto.reg.set_status(rec["id"], "error", "x")
+    p = activity.today()["provider"]
+    assert p == {"label": "Claude", "ok": False, "note": "Claude bağlantısında sorun var."}

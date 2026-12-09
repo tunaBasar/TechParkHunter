@@ -27,6 +27,16 @@ const FILTERS = [
 type Filter = (typeof FILTERS)[number][0];
 
 /** Akış satırı: solda puan, sağda başlık, şirket ve neden uygun olduğu tek satırda. */
+/** Sağlayıcı sorunu satırı: sunucu notu varsa o, yoksa eski metin. Kullanım sınırı bağlantı hatası değildir (muted). */
+export function ProviderNote({ provider, ai }: { provider: { note?: string | null; resets_at?: string | null }; ai: string }) {
+  const limited = !!provider.resets_at;
+  return (
+    <Txt variant="small" color={limited ? 'muted' : 'danger'}>
+      {provider.note || `${ai} bağlantısında sorun var. Sağlayıcılar ekranından kontrol et.`}
+    </Txt>
+  );
+}
+
 export const JobCard = memo(function JobCard({ job, onPress, selected }: { job: Job; onPress: (id: string) => void; selected?: boolean }) {
   const m = cardModel(job);
   const { c } = useTheme();
@@ -233,9 +243,7 @@ export default function Feed() {
               <Txt variant="small" color="primary" weight="600">Claude'u bağla, ilanları senin yerine okusun</Txt>
             </Pressable>
           ) : null}
-          {activity.data?.provider && !activity.data.provider.ok ? (
-            <Txt variant="small" color="danger">{`${ai} bağlantısında sorun var. Sağlayıcılar ekranından kontrol et.`}</Txt>
-          ) : null}
+          {activity.data?.provider && !activity.data.provider.ok ? <ProviderNote provider={activity.data.provider} ai={ai} /> : null}
         </View>
       ) : (
         <View style={{ gap: space.sm, paddingHorizontal: space.xs }}>

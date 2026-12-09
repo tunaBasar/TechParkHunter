@@ -153,7 +153,7 @@ class OutreachBody(BaseModel):
 @router.post("/jobs/{job_id}/outreach")
 async def draft_outreach(job_id: str, body: OutreachBody | None = None):
     """İlan için İK bulur ve taslak üretir (onay kuyruğuna düşer, gönderilmez)."""
-    from app.ai.providers.base import ProviderError, ProviderNotConfigured
+    from app.ai.providers.base import ProviderError, ProviderLimited, ProviderNotConfigured
     from app.api.deps import get_job_store
     body = body or OutreachBody()
     job = await get_job_store().get(job_id)
@@ -163,6 +163,8 @@ async def draft_outreach(job_id: str, body: OutreachBody | None = None):
         res = await drafts.draft_for_job(job, ensure_packet=body.ensure_packet, force=body.force)
     except ProviderNotConfigured:
         raise HTTPException(409, "outreach görevi için yapay zeka sağlayıcısı atanmamış.")
+    except ProviderLimited as exc:
+        raise HTTPException(409, str(exc))
     except ProviderError as exc:
         raise HTTPException(502, f"Yapay zeka hatası: {exc}")
     store.set_state(f"drafted:{job_id}", store.now_iso())
@@ -189,11 +191,18 @@ async def inbox_check():
 
 async def _scheduled_drafts():
     from app.api.deps import get_job_store
-    from app.ai.providers.base import ProviderNotConfigured
+    from app.ai.providers.base import ProviderLimited, ProviderNotConfigured
     try:
+        from app.ai.providers.registry import get_registry
+        limited = get_registry().limit_for_task("outreach")
+        if limited:
+            raise limited
         await drafts.draft_pending_jobs(get_job_store())
     except ProviderNotConfigured:
         pass
+    except ProviderLimited as exc:
+        import logging
+        logging.getLogger(__name__).info("Outreach taslağı atlandı: %s", exc)
 
 
 async def _scheduled_send():

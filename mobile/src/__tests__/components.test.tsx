@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider } from '@/theme';
 import { Button, DecisionPill, ErrorBox, Notice, Score, StageMark } from '@/ui';
-import { JobCard } from '@/screens/Feed';
+import { JobCard, ProviderNote } from '@/screens/Feed';
 import { ApiError } from '@/api/client';
 import { Job } from '@/api/schemas';
 
@@ -69,4 +69,12 @@ test('JobCard ilan özetini çizer ve id ile açar', async () => {
   expect(screen.getByText('Uygun')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button'));
   expect(open).toHaveBeenCalledWith('j1');
+});
+
+test('Bugün: provider.note varsa gösterilir, yoksa eski metin', async () => {
+  const { unmount } = await wrap(<ProviderNote ai="Claude" provider={{ note: "Claude'un kullanım sınırı doldu, 13:30'da devam edecek.", resets_at: '2026-12-09T10:30:00+00:00' }} />);
+  expect(screen.getByText("Claude'un kullanım sınırı doldu, 13:30'da devam edecek.")).toBeTruthy();
+  unmount();
+  await wrap(<ProviderNote ai="Claude" provider={{}} />);
+  expect(screen.getByText(/Claude bağlantısında sorun var/)).toBeTruthy();
 });

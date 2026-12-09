@@ -9,7 +9,7 @@ from typing import Any, Literal, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from app.ai.providers.base import ProviderError, ProviderNotConfigured
+from app.ai.providers.base import ProviderError, ProviderLimited, ProviderNotConfigured
 from app.ai.providers.registry import get_registry
 from app.api.deps import get_job_store
 from app.jobs.models import JobStore
@@ -51,7 +51,7 @@ def init() -> None:
 
 
 def _ai_error(exc: Exception) -> HTTPException:
-    if isinstance(exc, ProviderNotConfigured):
+    if isinstance(exc, (ProviderNotConfigured, ProviderLimited)):
         return HTTPException(409, str(exc))
     return HTTPException(502, f"Yapay zeka sağlayıcısı hata verdi: {exc}")
 

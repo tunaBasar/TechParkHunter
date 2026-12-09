@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 
-from app.ai.providers.base import TASKS, ProviderNotConfigured, redact
+from app.ai.providers.base import TASKS, ProviderLimited, ProviderNotConfigured, redact
 from app.ai.providers.registry import get_registry
 
 logger = logging.getLogger(__name__)
@@ -86,11 +86,20 @@ async def run_task(task: str, system: str, prompt: str, schema: dict | None = No
     """Görevi atanmış sağlayıcıyla çalıştırır. Atama yoksa ProviderNotConfigured."""
     if task not in TASKS:
         raise ValueError(f"Bilinmeyen görev: {task}")
-    rec, provider = get_registry().for_task(task)
+    reg = get_registry()
+    limited = getattr(reg, "limit_for_task", lambda _t: None)(task)
+    if limited:  # sağlayıcıyı hiç çağırma
+        raise limited
+    rec, provider = reg.for_task(task)
     if provider is None:
         raise ProviderNotConfigured(f"'{task}' görevi için sağlayıcı yok")
     full_system = build_system(task, system, prompt, lang, knowledge_query)
     secrets = _all_secret_values()
     full_system, prompt = redact(full_system, secrets), redact(prompt, secrets)
     logger.info("Yapay zeka görevi: %s -> %s (%s/%s)", task, rec["label"], rec["type"], rec["mode"])
-    return await provider.generate(full_system, prompt, schema, max_tokens)
+    try:
+        return await provider.generate(full_system, prompt, schema, max_tokens)
+    except ProviderLimited as exc:
+        reg.set_limited(rec["id"], exc.resets_at)
+        logger.warning("Sağlayıcı kullanım sınırında: %s, %s", rec["label"], exc.resets_at.isoformat())
+        raise

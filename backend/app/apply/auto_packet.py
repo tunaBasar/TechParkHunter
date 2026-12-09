@@ -3,19 +3,21 @@
 Aday: yapay zeka kararı `apply`; ya da karar `skip` değilken ATS puanı `outreach_threshold`
 üstünde. Paketi olan, başvurulmuş, aynı firmaya başvurulmuş ya da kapatılmış ilanlar atlanır.
 Günlük sınır `auto_packet_daily_limit` (varsayılan 5, 0 kapalı, kod üst sınırı 20).
-Sağlayıcı (cv görevi) atanmamışsa hiçbir şey yapmaz.
+Sağlayıcı (cv görevi) atanmamışsa ya da kullanım sınırındaysa hiçbir şey yapmaz.
 """
 
 from __future__ import annotations
 
 import logging
 
+from app.ai.providers.base import ProviderLimited
 from app.platform import activity
 from app.platform.settings import get_setting
 
 log = logging.getLogger(__name__)
 
 MAX_DAILY = 20
+DEFAULT_DAILY = 5
 CLOSED = {"applied", "skipped", "interview", "rejected"}
 
 
@@ -23,12 +25,12 @@ def clamp_limit(v) -> int:
     try:
         n = int(v)
     except (TypeError, ValueError):
-        return 5
+        return DEFAULT_DAILY
     return max(0, min(MAX_DAILY, n))
 
 
 def daily_limit() -> int:
-    return clamp_limit(get_setting("auto_packet_daily_limit", 5))
+    return clamp_limit(get_setting("auto_packet_daily_limit", DEFAULT_DAILY))
 
 
 def _provider_ready() -> bool:
@@ -48,6 +50,12 @@ async def run_auto_packets(store) -> dict:
         return {"started": 0, "skipped": "kapalı"}
     if not _provider_ready():
         return {"started": 0, "skipped": "sağlayıcı yok"}
+    from app.ai.providers.registry import get_registry
+
+    limited = get_registry().limit_for_task("cv")
+    if limited:
+        log.info("Otomatik paket atlandı: %s", limited)
+        return {"started": 0, "skipped": "sağlayıcı kullanım sınırında"}
     remaining = limit - activity.count_today("auto_packet")
     if remaining <= 0:
         return {"started": 0, "skipped": "günlük sınır doldu"}
@@ -78,6 +86,9 @@ async def run_auto_packets(store) -> dict:
             continue
         try:
             await packets.start_packet(j.id)
+        except ProviderLimited as exc:
+            log.info("Otomatik paket durdu: %s", exc)
+            break
         except Exception:  # noqa: BLE001 - tek ilanın hatası diğerlerini durdurmaz
             log.exception("Otomatik paket başlatılamadı: %s", j.id)
             continue

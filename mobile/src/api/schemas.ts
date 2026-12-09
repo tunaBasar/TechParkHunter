@@ -432,7 +432,7 @@ const ActivityItem = z.object({ kind: z.string(), job_id: z.union([z.string(), z
 export const Activity = z
   .object({
     date: str(),
-    provider: z.object({ label: str(), ok: bool() }).loose().nullish(),
+    provider: z.object({ label: str(), ok: bool(), note: z.string().nullish(), resets_at: z.string().nullish() }).loose().nullish(),
     evaluated: num(),
     recommended: num(),
     packets_ready: num(),
