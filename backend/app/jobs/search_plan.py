@@ -10,6 +10,7 @@ Adres üretimi (`phone_urls`): yalnız gerçek sayfada denenmiş parametreler ku
 
 from __future__ import annotations
 
+import unicodedata
 from datetime import datetime, timezone
 from urllib.parse import quote, urlencode
 
@@ -216,10 +217,23 @@ def _pairs(keywords: list[str], places: list[dict]) -> list[tuple[str, dict]]:
     return [(keywords[i], places[j]) for i, j in order]
 
 
+def ascii_fold(text: str) -> str:
+    """Aksanlı harfleri ASCII'ye indirir (İ->I, ı->i, ş->s, ğ->g, ü->u, ö->o, ç->c)."""
+    text = text.replace("İ", "I").replace("ı", "i")
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+
+
+def linkedin_location(name: str) -> str:
+    """LinkedIn jobs-guest Türkçe harfli yeri çözemiyor (İzmir -> ABD ilanları): ASCII'ye indirilir,
+    "Türkiye" -> "Turkey"."""
+    folded = ascii_fold(name).strip()
+    return "Turkey" if folded.casefold() in ("turkiye", "turkey") else folded
+
+
 def linkedin_url(keyword: str, place: dict, plan: dict, start: int = 0) -> str:
     params: list[tuple[str, str]] = [("keywords", keyword)]
     if place.get("name"):
-        params.append(("location", place["name"]))
+        params.append(("location", linkedin_location(place["name"])))
     f_e = sorted({LINKEDIN_F_E[lv] for lv in plan.get("levels") or []})
     if f_e:
         params.append(("f_E", ",".join(f_e)))

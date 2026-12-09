@@ -485,17 +485,22 @@ Plan nesnesi (kullanıcının DB'sinde, ayar `search_plan`):
 ```json
 [{"site": "linkedin", "max_per_url": 20,
   "detail_url_template": "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{id}",
-  "urls": ["https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=backend%20developer&location=%C4%B0zmir&f_E=2%2C3&f_TPR=r604800&start=0",
-           "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=Go&location=T%C3%BCrkiye&f_E=2%2C3&f_WT=2&f_TPR=r604800&start=0"]},
+  "urls": ["https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=backend%20developer&location=Izmir&f_E=2%2C3&f_TPR=r604800&start=0",
+           "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=Go&location=Turkey&f_E=2%2C3&f_WT=2&f_TPR=r604800&start=0"]},
  {"site": "indeed", "max_per_url": 30,
   "urls": ["https://tr.indeed.com/jobs?q=backend%20developer&sort=date&l=%C4%B0zmir"]}]
 ```
 - Anahtar kelime x yer çiftleri, her kelime ve yer erken temsil edilecek sırada; site başına en çok 12 adres.
-- LinkedIn: `keywords`, `location` (yer adı), `f_E` (intern=1, entry=2, junior=3; virgüllü), `f_WT=2` yalnız `remote`
+- LinkedIn: `keywords`, `location` (yer adı; Türkçe/aksanlı harfler ASCII'ye indirilir: İzmir -> Izmir, Türkiye -> Turkey, çünkü LinkedIn "İzmir"i çözemeyip ABD ilanları döndürür), `f_E` (intern=1, entry=2, junior=3; virgüllü), `f_WT=2` yalnız `remote`
   yerlerde, `f_TPR=r<gün*86400>`, `start=0`. Liste yanıtı sayfa başına 10 kart; telefon `start`'ı 10 artırarak en çok
   2 sayfa açar (`max_per_url` 20). İlan ayrıntısı `detail_url_template`'teki `{id}` ilan kimliğiyle.
 - Indeed: `q`, `sort=date`, `l`. `explvl`/`fromage`/`remotejob` kullanılmaz (doğrulanamadı: Indeed otomatik tarayıcıyı
   403 ile engelliyor). Uzaktan yer için `l` yer adıdır.
+- LinkedIn guest ucu `f_E` ve `f_WT` süzgeçlerini yok sayar (ölçüldü); adreste kalırlar ama seviye süzgeci sunucudadır:
+  plan `levels` yalnız {intern, entry, junior} içeriyorsa başlığında senior/sr/lead/staff/principal/head of/manager/
+  director/architect/vp/kıdemli/lider/müdür/yönetici/direktör geçen ilanlar (telefon toplaması ve sunucu toplayıcıları,
+  bölge süzgeciyle aynı yerde) ön süzgeçle elenir: `ai_eval.by="prefilter"`, reason `Seviye: <kelime>`, etkinlikte
+  `prefiltered`e sayılır. Plan yoksa/levels boşsa/mid-senior içeriyorsa hiçbir şey elenmez. "Uzman"/"Specialist" elenmez.
 - Plan yoksa eski davranış (yalnız Indeed, kaynak ayarındaki sorgular).
 - 2026-12-09'dan beri yalnız telefonu bekleyen bir arama çalışması varken dolu döner (bkz. "Arama çalışmaları").
 

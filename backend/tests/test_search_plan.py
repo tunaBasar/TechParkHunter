@@ -290,8 +290,8 @@ def test_phone_urls_params():
     qs = [_qs(u) for u in li["urls"]]
     assert {q["keywords"] for q in qs} == set(PLAN["keywords"])
     assert all(q["f_E"] == "2,3" and q["f_TPR"] == "r604800" and q["start"] == "0" for q in qs)
-    remote = [q for q in qs if q["location"] == "Türkiye"]
-    office = [q for q in qs if q["location"] == "Örnekşehir"]
+    remote = [q for q in qs if q["location"] == "Turkey"]
+    office = [q for q in qs if q["location"] == "Ornekşehir".replace("ş", "s")]
     assert remote and all(q["f_WT"] == "2" for q in remote) and all("f_WT" not in q for q in office)
     iq = [_qs(u) for u in ind["urls"]]
     assert all(u.startswith("https://tr.indeed.com/jobs?") for u in ind["urls"])
@@ -377,3 +377,58 @@ def test_indeed_only_turkey_places():
         {"name": "Türkiye", "mode": "remote"}, {"name": "European Union", "mode": "remote"}]}, "user")
     ind = {x["site"]: x for x in sp.phone_urls(plan)}["indeed"]["urls"]
     assert len(ind) == 3 and all("European" not in u for u in ind)
+
+
+# --- LinkedIn yer adı ASCII + seviye ön süzgeci ------------------------------------------------------
+
+def test_linkedin_location_ascii_and_indeed_unchanged():
+    assert sp.linkedin_location("İzmir") == "Izmir"
+    assert sp.linkedin_location("Türkiye") == "Turkey"
+    assert sp.linkedin_location("İstanbul") == "Istanbul"
+    assert sp.linkedin_location("Isparta") == "Isparta"
+    assert sp.linkedin_location("Şanlıurfa") == "Sanliurfa"
+    plan = {"keywords": ["go"], "levels": [], "posted_within_days": None,
+            "places": [{"name": "İzmir", "mode": "office"}, {"name": "Türkiye", "mode": "remote"}]}
+    out = {u["site"]: u["urls"] for u in sp.phone_urls(plan)}
+    assert {_qs(u)["location"] for u in out["linkedin"]} == {"Izmir", "Turkey"}
+    assert any(_qs(u).get("l") == "İzmir" for u in out["indeed"])
+
+
+def _jobs(*titles):
+    from app.jobs.models import JobPosting
+    return [JobPosting(id=f"x{i}", external_id=f"x{i}", source="t", title=t, company="C", url=f"https://e.com/{i}")
+            for i, t in enumerate(titles)]
+
+
+SENIORS = ["Senior Backend Engineer", "Sr. Developer", "Team Lead", "Kıdemli Yazılım Geliştirici"]
+KEEP = ["Backend Developer", "Junior Engineer", "Yazılım Uzmanı"]
+
+
+def test_level_prefilter():
+    from app.jobs.prefilter import apply_prefilter, is_prefilter_eval
+    out = apply_prefilter(_jobs(*SENIORS, *KEEP), plan={"levels": ["entry", "junior"]})
+    for j in out[:4]:
+        assert j.status.value == "skipped" and is_prefilter_eval(j.ai_eval)
+        assert j.ai_eval["reason"].startswith("Seviye: ")
+    assert all(j.status.value == "new" for j in out[4:])
+    for plan in (None, {"levels": []}, {"levels": ["junior", "mid"]}):
+        res = apply_prefilter(_jobs(*SENIORS), plan=plan if plan is not None else {})
+        assert all(j.status.value == "new" for j in res)
+
+
+def test_level_prefilter_two_users_isolated_via_ingest(app_client):
+    c = app_client
+    a, b = _two_users(c)
+    ha, hb = _h(a["token"]), _h(b["token"])
+    assert c.put("/api/search-plan", json={**PLAN, "levels": ["junior"]}, headers=ha).status_code == 200
+    jobs = [{"external_id": str(4000000100 + i), "title": t,
+             "url": f"https://www.linkedin.com/jobs/view/{4000000100 + i}"}
+            for i, t in enumerate(["Senior Backend Engineer", "Backend Developer"])]
+    for h in (ha, hb):
+        assert c.post("/api/jobs/ingest", json={"site": "linkedin", "jobs": jobs}, headers=h).status_code == 200
+    def st(h):
+        return {j["title"]: j["status"] for j in c.get("/api/jobs/?source=linkedin_phone", headers=h).json()["jobs"]}
+    assert st(ha) == {"Senior Backend Engineer": "skipped", "Backend Developer": "new"}
+    assert st(hb) == {"Senior Backend Engineer": "new", "Backend Developer": "new"}
+    assert c.get("/api/activity/today", headers=ha).json()["prefiltered"] == 1
+    assert c.get("/api/activity/today", headers=hb).json()["prefiltered"] == 0

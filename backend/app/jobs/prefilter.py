@@ -91,15 +91,41 @@ def eval_for(reason: str) -> dict:
             "prefilter": True, "by": "prefilter", "evaluated_at": datetime.now(timezone.utc).isoformat()}
 
 
-def apply_prefilter(jobs: list, allowed: list[str] | None = None) -> list:
+_JUNIOR_LEVELS = {"intern", "entry", "junior"}
+# ASCII'ye indirilmiş (kıdemli->kidemli, müdür->mudur ...) başlıkla karşılaştırılır.
+_SENIOR_RX = re.compile(
+    r"(?<![a-z0-9])(senior|sr\.?|lead|staff|principal|head of|manager|director|architect|vp|"
+    r"kidemli|lider|mudur|yonetici|direktor)(?![a-z0-9])")
+
+
+def level_check(job, plan: dict | None) -> str | None:
+    """Plan yalnız intern/entry/junior içeriyorsa ve başlık açıkça kıdemli seviye bildiriyorsa gerekçe."""
+    levels = (plan or {}).get("levels") or []
+    if not levels or not set(levels) <= _JUNIOR_LEVELS:
+        return None
+    from app.jobs.search_plan import ascii_fold
+
+    title = ascii_fold(getattr(job, "title", "") or "").lower()
+    m = _SENIOR_RX.search(title)
+    return f"Seviye: {m.group(1)}" if m else None
+
+
+def apply_prefilter(jobs: list, allowed: list[str] | None = None, plan: dict | None = None) -> list:
     """Kısıtlı ilanları `skipped` yapıp ai_eval'e gerekçeyi yazar (yapay zekaya gitmez).
     Zaten karar verilmiş ya da kullanıcı işlemi görmüş (new dışı) ilanlara dokunmaz."""
     from app.jobs.models import JobStatus
 
     allowed = allowed if allowed is not None else allowed_regions()
+    if plan is None:
+        try:
+            from app.jobs.search_plan import load_plan
+            plan = load_plan()
+        except Exception:  # noqa: BLE001
+            plan = None
     out = []
     for j in jobs:
         status = getattr(j.status, "value", j.status)
-        reason = check(j, allowed) if status == "new" and not (j.ai_eval or {}).get("decision") else None
+        open_ = status == "new" and not (j.ai_eval or {}).get("decision")
+        reason = (check(j, allowed) or level_check(j, plan)) if open_ else None
         out.append(j.model_copy(update={"status": JobStatus.SKIPPED, "ai_eval": eval_for(reason)}) if reason else j)
     return out
