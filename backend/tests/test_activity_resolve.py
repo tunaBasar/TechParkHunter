@@ -355,3 +355,38 @@ def test_source_marker_stored_and_backfill_check_line(jobs_db, monkeypatch):
     run(jobs_db.upsert([j]))  # yeniden toplama (WWR adresiyle) çözümü ve işareti ezmez
     again = run(jobs_db.get(j.id))
     assert again.apply_url == got.apply_url and again.apply_url_source == "board_match"
+
+
+# --- şirket ilişkisi koruması ---------------------------------------------------------------
+
+def test_foreign_ats_link_on_page_rejected(monkeypatch):
+    monkeypatch.setattr(ar, "fetch", fake_fetch({"weworkremotely.com": "wwr_discord_toptal.html"}))
+    rej = []
+    j = job(company="Discord", title="Staff Software Engineer, Safety Processing")
+    assert run(ar.resolve_detailed(j, delay=0, rejected=rej)) is None
+    assert rej == ["jobs.lever.co"]
+
+
+def test_company_domain_link_accepted(monkeypatch):
+    monkeypatch.setattr(ar, "fetch", fake_fetch({"weworkremotely.com": "wwr_proxify.html"}))
+    url = run(ar.resolve_apply_url(job(company="Proxify AB", title="Senior Fullstack Developer"), delay=0))
+    assert url == "https://career.proxify.io/apply?utm_source=weworkremotely&utm_campaign=senior_fullstack"
+
+
+def test_empty_company_resolves_nothing(monkeypatch):
+    monkeypatch.setattr(ar, "fetch", fake_fetch({"weworkremotely.com": "wwr_proxify.html"}))
+    assert run(ar.resolve_apply_url(job(company="", description="https://jobs.lever.co/acme/abc123"), delay=0)) is None
+
+
+def test_text_link_requires_company_match(monkeypatch):
+    monkeypatch.setattr(ar, "fetch", lambda *a, **k: None)
+    d = "Apply: https://jobs.lever.co/toptal/abc-123 or https://jobs.lever.co/acme/def-456"
+    assert run(ar.resolve_apply_url(job(company="Acme", description=d), delay=0)) == "https://jobs.lever.co/acme/def-456"
+    assert run(ar.resolve_apply_url(job(company="Discord", description=d), delay=0)) is None
+
+
+def test_company_related_rules():
+    r = ar.company_related
+    assert r("https://acme.recruitee.com/o/x", "Acme Inc") and r("https://boards.greenhouse.io/acme-corp/jobs/1", "Acme Corp")
+    assert not r("https://jobs.lever.co/toptal/1", "Discord") and not r("https://www.other.com/apply", "Acme")
+    assert r("https://careers.acme.co.uk/x", "Acme Ltd")

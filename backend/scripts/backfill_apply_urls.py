@@ -38,11 +38,11 @@ async def run_user(limit: int, delay: float, apply: bool) -> dict:
             if apply:
                 await store.update(j.id, diff)
     cache: dict = {}
-    changes, unresolved = [], 0
+    changes, unresolved, rejected = [], 0, []
     for j in batch:
-        url, res = None, None
+        url, res, rej = None, None, []
         try:
-            res = await ar.resolve_detailed(j, delay=delay, cache=cache)
+            res = await ar.resolve_detailed(j, delay=delay, cache=cache, rejected=rej)
             url = res["url"] if res else None
         except Exception:  # noqa: BLE001
             pass
@@ -53,8 +53,10 @@ async def run_user(limit: int, delay: float, apply: bool) -> dict:
                 await store.update(j.id, {"apply_url": url, "apply_url_source": res["source"]})
         else:
             unresolved += 1
+        for h in rej:
+            rejected.append({"job_id": j.id, "line": f"{j.company} | {j.title}: reddedildi: şirketle eşleşmiyor {h}"})
     return {"candidates": len(todo), "tried": len(batch), "resolved": len(changes),
-            "unresolved": unresolved, "applied": apply, "changes": changes,
+            "unresolved": unresolved, "rejected": rejected, "applied": apply, "changes": changes,
             "mojibake_fixed": len(garbled), "mojibake": garbled}
 
 
@@ -77,7 +79,9 @@ async def main() -> None:
     for who, r in report.items():
         for ch in r["changes"]:
             print(f"[{who}] {ch['check']}\n      {ch['from']} -> {ch['to']}")
-    print(json.dumps({k: {x: y for x, y in v.items() if x != "changes"} for k, v in report.items()},
+        for rj in r["rejected"]:
+            print(f"[{who}] {rj['line']}")
+    print(json.dumps({k: {x: y for x, y in v.items() if x not in ("changes", "rejected")} for k, v in report.items()},
                      ensure_ascii=False, indent=2))
 
 

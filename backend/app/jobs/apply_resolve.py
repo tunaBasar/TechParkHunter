@@ -107,13 +107,15 @@ def _external(href: str, base_url: str) -> str | None:
     return href
 
 
-def apply_link_from_page(page: str, site: str, page_url: str = "") -> str | None:
+def apply_links_from_page(page: str, site: str, page_url: str = "") -> list[str]:
+    """Sayfadaki tüm aday başvuru bağlantıları (sırayla, tekrarsız)."""
+    out: list[str] = []
     if site == "jobgether":
         m = re.search(r"&#34;applyUrl&#34;:&#34;(.*?)&#34;|\"applyUrl\":\"(.*?)\"", page)
         if m:
             url = _external(m.group(1) or m.group(2), page_url)
             if url:
-                return url
+                out.append(url)
     parser = _Anchors()
     parser.feed(page)
     for a in parser.items:
@@ -125,17 +127,30 @@ def apply_link_from_page(page: str, site: str, page_url: str = "") -> str | None
         text = " ".join(a["text"].split())
         if role.startswith("apply") or APPLY_WORDS.search(text) or "apply" in classes:
             url = _external(attrs.get("href"), page_url)
-            if url:
-                return url
-    return None
+            if url and url not in out:
+                out.append(url)
+    return out
+
+
+def apply_link_from_page(page: str, site: str, page_url: str = "") -> str | None:
+    links = apply_links_from_page(page, site, page_url)
+    return links[0] if links else None
+
+
+def ats_links_from_text(text: str) -> list[str]:
+    out: list[str] = []
+    for href in re.findall(r"https?://[^\s\"'<>)]+", htmllib.unescape(text or "")):
+        host = _host(href)
+        href = href.rstrip(".,;")
+        if ATS_HOSTS.search(host) and len([x for x in urlparse(href).path.split("/") if x]) >= 2 \
+                and href not in out:
+            out.append(href)
+    return out
 
 
 def ats_link_from_text(text: str) -> str | None:
-    for href in re.findall(r"https?://[^\s\"'<>)]+", htmllib.unescape(text or "")):
-        host = _host(href)
-        if ATS_HOSTS.search(host) and len([x for x in urlparse(href).path.split("/") if x]) >= 2:
-            return href.rstrip(".,;")
-    return None
+    links = ats_links_from_text(text)
+    return links[0] if links else None
 
 
 # --- ATS panoları -----------------------------------------------------------------------
@@ -160,6 +175,50 @@ def _slugs(company: str) -> list[str]:
         if s_ and s_ not in out:
             out.append(s_)
     return out
+
+
+_HOST_PREFIX = {"www", "careers", "career", "jobs", "job", "apply", "hire", "work"}
+
+
+def _alnum(x: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", fold(x or ""))
+
+
+def company_related(url: str, company: str) -> bool:
+    """Bağlantı şirketle ilişkili mi. ATS'te yol/alt alan adı kısaltması, diğerinde ana alan adı."""
+    norm = _norm_company(company)
+    if not norm:
+        return False
+    p = urlparse(url or "")
+    host = (p.hostname or "").lower()
+    if ATS_HOSTS.search(host):
+        slugs = {_alnum(x) for x in _slugs(company)} | {norm}
+        labels = host.split(".")[:-2]  # alt alan adları (acme.recruitee.com, acme.bamboohr.com)
+        segs = [x for x in p.path.split("/") if x]
+        cands = [_alnum(x) for x in labels + segs[:2]] + [_norm_company(x.replace("_", " ").replace("-", " "))
+                                                       for x in labels + segs[:2]]
+        return any(c and c in slugs for c in cands)
+    labels = [x for x in host.split(".") if x]
+    while len(labels) > 2 and labels[0] in _HOST_PREFIX:
+        labels = labels[1:]
+    if len(labels) < 2:
+        return False
+    main = labels[-3] if len(labels) >= 3 and labels[-2] in ("co", "com", "org", "net", "gov") else labels[-2]
+    main = _alnum(main)
+    words = [w for w in _company_words(company) if len(w) >= 3]
+    return bool(main) and (any(w in main for w in words) or (len(main) >= 3 and main in norm))
+
+
+def _pick_related(links: list[str], company: str, rejected: list[str] | None) -> str | None:
+    """Şirketle ilişkili tek (farklı) bağlantı; 0 ya da >1 farklı eşleşmede None."""
+    ok = []
+    for u in links:
+        if company_related(u, company):
+            if u.split("?")[0].rstrip("/") not in {x.split("?")[0].rstrip("/") for x in ok}:
+                ok.append(u)
+        elif rejected is not None and _host(u) not in rejected:
+            rejected.append(_host(u))
+    return ok[0] if len(ok) == 1 else None
 
 
 def _norm_title(t: str) -> str:
@@ -229,7 +288,8 @@ async def board_lookup(company: str, title: str, cache: dict, delay: float = 0) 
 
 # --- Birleşik çözüm ---------------------------------------------------------------------
 
-async def resolve_detailed(job, *, delay: float = DEFAULT_DELAY, cache: dict | None = None) -> dict | None:
+async def resolve_detailed(job, *, delay: float = DEFAULT_DELAY, cache: dict | None = None,
+                           rejected: list[str] | None = None) -> dict | None:
     """{"url", "source": page|board_match|text_link, "board_title"?, "board"?} ya da None."""
     cache = {} if cache is None else cache
     site = site_of(job.url)
@@ -243,14 +303,15 @@ async def resolve_detailed(job, *, delay: float = DEFAULT_DELAY, cache: dict | N
         body = await asyncio.to_thread(fetch, job.url)
         cache[page_key] = body.decode("utf-8", "replace") if body else ""
     page = cache[page_key]
-    found = apply_link_from_page(page, site, job.url) if page else None
+    links = apply_links_from_page(page, site, job.url) if page else []
+    found = _pick_related(links, job.company, rejected)
     if found:
         return {"url": found, "source": "page"}
     if site in ("wwr", "remoteok"):
         m = await board_lookup(job.company, job.title, cache, delay)
         if m:
             return {**m, "source": "board_match"}
-    link = ats_link_from_text(job.description)
+    link = _pick_related(ats_links_from_text(job.description), job.company, rejected)
     return {"url": link, "source": "text_link"} if link else None
 
 
