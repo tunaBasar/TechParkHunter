@@ -340,6 +340,55 @@ Host -> motor:
   bildirim "{label} oturumu kapandı" -> `/platformlar`. Telefonda bağlı ama sunucuda `needs_reconnect` olan
   `server_reachable` sitede çerezler sunucuya sessizce yeniden gönderilir (Indeed asla).
 
+## Faz C ve ekran yenileme (2026-12-09)
+
+Kullanıcı ikisini birlikte istedi. Kapsam kararı (koordinatör):
+- **Kalkanlar:** sunucu tarayıcısıyla form doldurma (`POST /api/packets/{id}/fill`, `app/apply/filler.py`), canlı ekran
+  (`/api/live/{id}` WS, `app/live/sessions.py` oturum yöneticisi) ve uzaktan giriş (`POST /api/live/login`). Mobilde
+  `/canli/[id]`, `features/live/`, "Sunucu tarayıcısında doldur" ve Kaynaklar'daki uzaktan giriş düğmesi.
+- **Kalanlar (Faz D'ye kadar):** sunucu tarayıcısının kendisi (`browser_session`), oturum açarak çalışan toplayıcılar,
+  çerez aktarımı, oturum kontrolü ve tazeleme, LinkedIn davet gönderici, `app/apply/safety.py` (motorun kural kaynağı).
+
+### Sahiplik
+| Hat | Yerler |
+|---|---|
+| `redesign` | `mobile/` tamamı, `docs/design/` |
+| `extension` | `extension/` (yeni), `engine/src/transports/` ve motor testlerine küçük eklemeler |
+| `backend-c` | `backend/`, `docs/api_contract.md` |
+
+### Backend (`backend-c`)
+- Yukarıdaki kalkan parçaları ve testlerini kaldır. `refresh.py` ve `auth.py` içindeki `live.sessions` bağımlılığını
+  çöz (tarayıcı kilidi `browser_session` ile kalır). Kaldırılan uçlar 410 döner ve Türkçe kısa mesaj verir:
+  "Bu özellik kalktı. Uygulamayı güncelle." (eski APK'lar çökmesin).
+- `GET /api/jobs/lookup?url=` -> `{job_id|null}`: normalize URL ile kullanıcının ilanlarında arar (eklenti açık sekmeyi
+  ilanla eşleştirir).
+- Başvuru aşamaları: `applications` satırlarına türetilmiş `stage`: `applied | replied | interview | offer | rejected |
+  withdrawn` (mevcut serbest metin durumlardan eşleme tablosuyla, bilinmeyen `applied`). `PATCH /api/applications/{id}
+  {stage, note?}` aşamayı elle değiştirir, değişiklik `stage_changed_at` ile saklanır. Gruplu yanıtta grup aşaması
+  en ileri aşama.
+
+### Ekran yenileme (`redesign`)
+- Önce `docs/design/2026-12-arayuz.md`: kısa tasarım yönü (ilkeler, yazı tipi, renk, aralık, bileşenler, ekran
+  haritası). Token'lar `mobile/src/theme/tokens.ts` dosyasında tek yerde; eklenti aynı değerleri kullanır.
+- Şablon görünümü yok: kart yığını, gradyan, emoji ikon, her şeyi saran gölgeli kutular, boş dolgu yazılar yok. Sakin,
+  yoğun bilgi, net hiyerarşi, tek birincil eylem. Metinler kısa düz Türkçe, parantez içi açıklama yok.
+- Bilgi mimarisi: Akış (bugünün uygun ilanları, neden uygun olduğu tek satırda), İlan (birincil eylem "Başvur", paket
+  durumu, uygunluk gerekçesi), Başvurular (aşamalara göre: başvuruldu, yanıt, mülakat, teklif, ret; aşama elle
+  değiştirilebilir), Onay, Ben. Canlı ekran ve uzaktan giriş kalkar, girişler yalnız Platformlar'dan.
+- Sürüm 1.4.0 / versionCode 6.
+
+### Eklenti (`extension`)
+- WXT, MV3; Chrome ve Edge, mümkünse Firefox. TypeScript. Motor `engine/` paketinden, taşıyıcı `chrome.runtime`
+  bağlantıları (çerçeve kimliği `sender.frameId`). Mesajlar Faz B protokolüyle aynı.
+- Motor yalnız kullanıcı eylemiyle (yan panelde "Doldur") ya da bilinen başvuru alan adlarında (Greenhouse, Lever, Ashby,
+  Workable, SmartRecruiters, Workday, linkedin.com/jobs, kariyer.net, youthall.com) çalışır. Sayfa içeriği dışarı
+  gönderilmez, yalnız form etiketleri ve sorular (motor kuralı).
+- Yan panel: giriş (sunucu adresi, e-posta, şifre, `/api/auth/login`), akış, ilan detayı ve "Aç ve doldur", açık
+  sekmenin doldurma durumu (dolan, eksik, kopyalanabilir cevaplar), sekme bir ilanla eşleşmiyorsa "İlan olarak kaydet"
+  (`save-url`), kayıtlı cevaplar. Easy Apply onayı yan panel kartı ve tarayıcı bildirimiyle. Gönder'e kullanıcı basar,
+  `submit_observed` -> `/api/applications/observed`.
+- Dağıtım: zip, sunucuda `/indir/` altında, "Geliştirici modu > Paketlenmemiş yükle" yönergesi. Mağaza kaydı sonra.
+
 ## Kod ilkeleri
 
 - Kullanıcı tercihleri (şehir, maaş, başlangıç, hariç şirketler, yazım tarzı)
