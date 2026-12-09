@@ -17,7 +17,7 @@ export function SourceRow({ s, onToggle }: { s: Source; onToggle: (v: boolean) =
           <Txt weight="600">{s.name || s.id}</Txt>
           <Txt variant="tiny" muted>
             {s.needs_browser ? (s.session === 'logged_in' ? 'Oturum açık' : "Giriş gerekli, Platformlar'dan bağlan") : 'Girişsiz kaynak'}
-            {lastRun?.at ? ` · son: ${fmtDateTime(lastRun.at)}` : ''}
+            {lastRun?.at ? `, son: ${fmtDateTime(lastRun.at)}` : ''}
           </Txt>
         </View>
         <Toggle value={s.enabled} onChange={onToggle} label={`${s.name} kaynağı`} />
@@ -82,7 +82,7 @@ export default function Sources() {
         suggested.map((a) => (
           <Card key={String(a.id)}>
             <Txt variant="title">{a.query}</Txt>
-            <Txt variant="small" muted>{[a.site, a.location].filter(Boolean).join(' · ')}</Txt>
+            <Txt variant="small" muted>{[a.site, a.location].filter(Boolean).join(', ')}</Txt>
             {a.reason ? <Txt variant="small">{a.reason}</Txt> : null}
             <Row>
               <Button style={{ flex: 1 }} kind="primary" icon="checkmark" title="Onayla" onPress={() => decide.mutate({ a, ok: true })} />
@@ -99,7 +99,7 @@ export default function Sources() {
               <Row key={String(a.id)} style={{ paddingVertical: space.sm }}>
                 <View style={{ flex: 1 }}>
                   <Txt weight="600">{a.query}</Txt>
-                  <Txt variant="tiny" muted>{[a.site, a.location].filter(Boolean).join(' · ')}</Txt>
+                  <Txt variant="tiny" muted>{[a.site, a.location].filter(Boolean).join(', ')}</Txt>
                   {a.last_error ? <Txt variant="tiny" color="danger">{a.last_error}</Txt> : null}
                 </View>
                 <Pill label={a.status === 'active' ? 'Aktif' : 'Kurulacak'} tone="apply" />

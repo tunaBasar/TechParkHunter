@@ -47,7 +47,7 @@ NAME = "Smoke Test"
 
 ROUTES = ["/", "/basvurular", "/onay", "/ben", "/basvuran", "/hayat-belgesi", "/profil", "/saglayicilar",
           "/kaynaklar", "/kayitli-cevaplar", "/tarayici", "/platformlar", "/firmalar", "/claude", "/ayarlar", "/ilan/smokejob1", "/ilan/smokejob2",
-          "/canli/yok", "/bildirimler", "/hesap", "/arkadaslar"]
+          "/bildirimler", "/hesap", "/arkadaslar"]
 EMAIL2 = "arkadas@ornek.test"
 PASSWORD2 = "arkadas-parola-456"
 
@@ -200,6 +200,7 @@ def serve(dist: Path, port: int):
 def new_page(br, errors, current, storage: dict):
     ctx = br.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True,
                          has_touch=True, locale="tr-TR", service_workers="block")
+    storage = {"tph_intro_seen": "1", **storage}
     js = "".join(f"localStorage.setItem({json.dumps(k)}, {json.dumps(v)});" for k, v in storage.items())
     ctx.add_init_script(js)
     page = ctx.new_page()
@@ -237,7 +238,7 @@ def login_flow(br, web, api, errors):
     page.get_by_label("E-posta", exact=True).fill(EMAIL)
     page.get_by_label("Şifre", exact=True).fill(PASSWORD)
     page.get_by_role("button", name="Giriş yap").click()
-    page.get_by_text("Yeni ilanlar").first.wait_for(timeout=20000)
+    page.get_by_text("Önerilen", exact=True).first.wait_for(timeout=20000)
     token = page.evaluate("localStorage.getItem('tph_token')")
     if not token:
         errors.append("/giris: girişten sonra token saklanmadı")
@@ -258,7 +259,7 @@ def friends_flow(br, web, api, token, errors) -> str | None:
     current["route"] = "/arkadaslar"
     page.goto(web + "/arkadaslar", wait_until="networkidle")
     check(page, "/arkadaslar", errors)
-    page.get_by_label("Not (isteğe bağlı)").fill("Smoke arkadaş")
+    page.get_by_label("Not", exact=True).fill("Smoke arkadaş")
     page.get_by_role("button", name="Davet oluştur").click()
     page.get_by_text("Davet kodu, 7 gün geçerli").wait_for(timeout=10000)
     page.wait_for_timeout(800)
@@ -286,7 +287,7 @@ def second_user_flow(br, web, api, code, errors) -> None:
     page.get_by_label("Ad", exact=True).fill("Arkadaş Smoke")
     page.get_by_label("E-posta", exact=True).fill(EMAIL2)
     page.get_by_label("Şifre", exact=True).fill(PASSWORD2)
-    page.get_by_label("Şifre (tekrar)", exact=True).fill(PASSWORD2)
+    page.get_by_label("Şifre tekrar", exact=True).fill(PASSWORD2)
     check(page, current["route"], errors, "kayit")
     page.get_by_role("button", name="Kayıt ol").click()
     page.wait_for_function("!!localStorage.getItem('tph_token')", timeout=20000)
@@ -336,7 +337,7 @@ def crawl(br, web, api, token, errors):
     # Etkileşimler (gönderim, form doldurma, giriş YOK).
     current["route"] = "/ etkileşim"
     page.goto(web + "/", wait_until="networkidle")
-    for f in ("Başvur", "Belki", "Yeni", "Tümü"):
+    for f in ("Puanlanmamış", "Tümü", "Önerilen"):
         page.get_by_role("button", name=f, exact=True).first.click()
         page.wait_for_timeout(250)
     if not page.get_by_text("Örnek Yazılım A.Ş.").count():
@@ -347,7 +348,7 @@ def crawl(br, web, api, token, errors):
 
     current["route"] = "/ilan/smokejob1 etkileşim"
     page.goto(web + "/ilan/smokejob1", wait_until="networkidle")
-    page.get_by_text("Başvuru paketi").wait_for(timeout=15000)
+    page.get_by_text("CV ve ön yazı", exact=True).wait_for(timeout=15000)
     for t in ("Doğrulayıcının çıkardığı 1 cümle", "Doğrulayıcının yeniden yazdığı 1 cümle"):
         b = page.get_by_role("button", name=t)
         if b.count():
@@ -357,10 +358,31 @@ def crawl(br, web, api, token, errors):
     for t in ("Uydurma cümle", "Python", "5+ yıl deneyim", "Neden biz?"):
         if not page.get_by_text(t).count():
             errors.append(f"/ilan/smokejob1: '{t}' görünmedi")
-    page.get_by_label("Cover letter").fill("Sayın Yetkili,\nDüzenlenmiş metin.")
+    page.get_by_label("Ön yazı").fill("Sayın Yetkili,\nDüzenlenmiş metin.")
     page.get_by_role("button", name="Düzenlemeleri kaydet").click()
     page.wait_for_timeout(1500)
     check(page, "/ilan/smokejob1 kaydet", errors, "ilan_paket")
+
+    for t in ("Hazır", "Başvur", "Uygun"):
+        if not page.get_by_text(t, exact=True).count():
+            errors.append(f"/ilan/smokejob1: '{t}' görünmedi")
+    if page.get_by_text("Sunucu tarayıcısında doldur").count():
+        errors.append("/ilan/smokejob1: kaldırılan 'Sunucu tarayıcısında doldur' hâlâ var")
+    current["route"] = "/ilan/smokejob2 paket yok"
+    page.goto(web + "/ilan/smokejob2", wait_until="networkidle")
+    page.get_by_role("button", name="Şimdi hazırla").wait_for(timeout=15000)
+
+    current["route"] = "/basvurular aşama"
+    page.goto(web + "/basvurular", wait_until="networkidle")
+    for t in ("Başvuruldu", "Mülakat"):
+        if not page.get_by_text(t, exact=True).count():
+            errors.append(f"/basvurular: '{t}' grubu yok")
+    page.get_by_role("button", name="Örnek Yazılım A.Ş., Junior Backend Geliştirici").click()
+    page.get_by_role("radio", name="Yanıt geldi").click()
+    page.wait_for_timeout(1500)
+    check(page, "/basvurular aşama değişti", errors, "basvurular_asama")
+    if not page.get_by_text("Yanıt geldi", exact=True).count():
+        errors.append("/basvurular: aşama değişikliği listeye yansımadı")
 
     current["route"] = "/saglayicilar etkileşim"
     page.goto(web + "/saglayicilar", wait_until="networkidle")
@@ -370,7 +392,7 @@ def crawl(br, web, api, token, errors):
     page.wait_for_timeout(500)
     page.screenshot(path=str(SHOTS / "saglayicilar_sheet.png"))
     page.get_by_text("yüksek", exact=True).last.click()
-    page.get_by_label("Model (isteğe bağlı)").first.fill("gpt-x")
+    page.get_by_label("Model", exact=True).first.fill("gpt-x")
     page.get_by_role("button", name="Kaydet").last.click()
     page.wait_for_timeout(1500)
     check(page, "/saglayicilar görev ataması", errors, "saglayicilar_atama")
@@ -403,6 +425,50 @@ def crawl(br, web, api, token, errors):
     page.context.close()
 
 
+REDESIGN_SHOTS = Path(os.environ.get("REDESIGN_SHOTS", Path.home() / ".jcode/scratch/redesign/shots"))
+
+
+def theme_shots(br, web, api, token, errors):
+    """Akış, İlan, Başvurular: 390x844 açık ve koyu."""
+    REDESIGN_SHOTS.mkdir(parents=True, exist_ok=True)
+    for scheme in ("light", "dark"):
+        current = {"route": f"tema {scheme}"}
+        ctx = br.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True,
+                             has_touch=True, locale="tr-TR", service_workers="block", color_scheme=scheme)
+        ctx.add_init_script(f"localStorage.setItem('tph_server', {json.dumps(api)});"
+                            f"localStorage.setItem('tph_token', {json.dumps(token)});"
+                            + ("" if scheme == "dark" else "localStorage.setItem('tph_intro_seen', '1');"))
+        page = ctx.new_page()
+        if scheme == "dark":
+            page.goto(web + "/", wait_until="networkidle")
+            page.get_by_text("Gönder’e sen basarsın.").wait_for(timeout=15000)
+            page.screenshot(path=str(REDESIGN_SHOTS / "tanitim_dark.png"))
+            page.get_by_role("button", name="Başla").click()
+        page.on("pageerror", lambda e: errors.append(f"{current['route']}: pageerror: {e}"))
+        for r, name in (("/", "akis"), ("/ilan/smokejob1", "ilan"), ("/ilan/smokejob2", "ilan_paketsiz"),
+                        ("/basvurular", "basvurular"), ("/onay", "onay"), ("/ben", "ben"),
+                        *[(r, shot_name(r)) for r in ROUTES if r not in ("/", "/basvurular", "/onay", "/ben")]):
+            current["route"] = f"{r} ({scheme})"
+            page.goto(web + r, wait_until="networkidle")
+            page.wait_for_timeout(900)
+            page.screenshot(path=str(REDESIGN_SHOTS / f"{name}_{scheme}.png"))
+        page.goto(web + "/ilan/smokejob1", wait_until="networkidle")
+        page.wait_for_timeout(700)
+        page.screenshot(path=str(REDESIGN_SHOTS / f"ilan_tam_{scheme}.png"), full_page=True)
+        ctx.close()
+        wctx = br.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR", service_workers="block",
+                              color_scheme=scheme)
+        wctx.add_init_script(f"localStorage.setItem('tph_server', {json.dumps(api)});"
+                             f"localStorage.setItem('tph_token', {json.dumps(token)});localStorage.setItem('tph_intro_seen', '1');")
+        wp = wctx.new_page()
+        wp.on("pageerror", lambda e: errors.append(f"masaüstü ({scheme}): pageerror: {e}"))
+        for r, name in (("/", "masaustu_akis"), ("/basvurular", "masaustu_basvurular")):
+            wp.goto(web + r, wait_until="networkidle")
+            wp.wait_for_timeout(1200)
+            wp.screenshot(path=str(REDESIGN_SHOTS / f"{name}_{scheme}.png"))
+        wctx.close()
+
+
 def wizard(br, web, api, token, errors):
     current = {"route": "/kurulum adım 1"}
     page = new_page(br, errors, current, {"tph_server": api, "tph_token": token})
@@ -427,7 +493,7 @@ def wizard(br, web, api, token, errors):
             current["route"] = "/kurulum adım 4 (aç/kapa)"
             check(page, current["route"], errors)
         page.get_by_role("button", name="Kurulumu bitir").click()
-        page.get_by_text("Yeni ilanlar").first.wait_for(timeout=15000)
+        page.get_by_text("Önerilen", exact=True).first.wait_for(timeout=15000)
     else:
         errors.append("/kurulum: 4. adıma ulaşılamadı")
     page.context.close()
@@ -470,6 +536,10 @@ def main() -> int:
         with sync_playwright() as pw:
             br = pw.chromium.launch()
             token2 = login_flow(br, web, api, errors) or token
+            theme_shots(br, web, api, token2, errors)
+            if os.environ.get("SHOTS_ONLY") == "1":
+                br.close()
+                return 0
             crawl(br, web, api, token2, errors)
             wizard(br, web, api, token2, errors)
             code = friends_flow(br, web, api, token2, errors)

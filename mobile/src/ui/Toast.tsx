@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Animated, Platform, Pressable, StyleSheet, Text } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { font, radius, space, useTheme } from '@/theme';
+import { family, font, radius, space, useTheme } from '@/theme';
 
 type Kind = 'ok' | 'err';
 type ToastFn = (msg: string, kind?: Kind) => void;
@@ -53,7 +53,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             onPress={() => setMsg(null)}
             style={[styles.toast, { backgroundColor: msg.kind === 'err' ? c.danger : c.text }]}
           >
-            <Text style={{ color: msg.kind === 'err' ? c.dangerBg : c.bg, fontSize: font.small, fontWeight: '600' }}>{msg.text}</Text>
+            <Text style={{ color: msg.kind === 'err' ? c.dangerBg : c.bg, fontSize: font.small, fontFamily: family['500'] }}>{msg.text}</Text>
           </Pressable>
         </Animated.View>
       ) : null}

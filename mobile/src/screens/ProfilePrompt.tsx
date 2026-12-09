@@ -28,7 +28,7 @@ export default function ProfilePrompt() {
         onChangeText={setText}
         style={{ minHeight: 360 }}
         placeholder="Örn: Ankara ve uzaktan. Junior pozisyonlar. Savunma sanayi hariç."
-        hint={`${text.length} karakter${q.data.updated_at ? ` · son kayıt ${fmtDateTime(q.data.updated_at)}` : ''}`}
+        hint={`${text.length} karakter${q.data.updated_at ? `, son kayıt ${fmtDateTime(q.data.updated_at)}` : ''}`}
       />
     </Screen>
   );

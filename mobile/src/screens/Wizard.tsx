@@ -25,7 +25,7 @@ function Steps({ step }: { step: number }) {
           <View key={s} style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: i <= step ? c.primary : c.border }} />
         ))}
       </View>
-      <Txt variant="tiny" muted>{`Adım ${step + 1} / ${STEPS.length} · ${STEPS[step]}`}</Txt>
+      <Txt variant="tiny" muted>{`Adım ${step + 1} / ${STEPS.length}, ${STEPS[step]}`}</Txt>
     </View>
   );
 }
@@ -99,7 +99,7 @@ export default function Wizard() {
       {step === 1 ? (
         <>
           <Txt variant="h1">Hayat Belgeni yükle</Txt>
-          <Txt muted>Yaptığın her şeyin anlatıldığı belge: .md, .txt ya da .pdf. CV ve cover letter yalnızca bu belgedeki bilgilerle yazılır.</Txt>
+          <Txt muted>Yaptığın her şeyin anlatıldığı belge: .md, .txt ya da .pdf. CV ve ön yazı yalnızca bu belgedeki bilgilerle yazılır.</Txt>
           <Button title="Dosya seç" icon="cloud-upload-outline" busy={uploading} onPress={upload} />
           <Card style={hasDoc ? { paddingVertical: 0 } : undefined}>
             {!hasDoc ? <Txt variant="small" muted>Henüz dosya yok.</Txt> : null}

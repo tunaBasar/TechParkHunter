@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider } from '@/theme';
-import { Button, DecisionPill, ErrorBox, Notice, ScoreBadge } from '@/ui';
+import { Button, DecisionPill, ErrorBox, Notice, Score, StageMark } from '@/ui';
 import { JobCard } from '@/screens/Feed';
 import { ApiError } from '@/api/client';
 import { Job } from '@/api/schemas';
@@ -32,17 +32,22 @@ test('Button basılınca çağırır, meşgulken çağırmaz', async () => {
   expect(fn).toHaveBeenCalledTimes(1);
 });
 
-test('DecisionPill ve ScoreBadge Türkçe etiketler', async () => {
+test('DecisionPill, Score ve StageMark Türkçe etiketler', async () => {
   await wrap(
     <>
       <DecisionPill decision="apply" />
       <DecisionPill decision={null} />
-      <ScoreBadge score={72} />
+      <Score score={72} />
+      <Score score={45} label="Puan" />
+      <Score score={null} />
+      <StageMark stage="interview" />
     </>,
   );
-  expect(screen.getByText('Başvur')).toBeTruthy();
-  expect(screen.getByText('Değerlendirilmedi')).toBeTruthy();
-  expect(screen.getByLabelText('Puan 72')).toBeTruthy();
+  expect(screen.getByText('Uygun')).toBeTruthy();
+  expect(screen.getAllByText('Değerlendirilmedi').length).toBeGreaterThan(0);
+  expect(screen.getByLabelText('Uygunluk puanı 72, uygun')).toBeTruthy();
+  expect(screen.getByLabelText('Puan 45, belki')).toBeTruthy();
+  expect(screen.getByText('Mülakat')).toBeTruthy();
 });
 
 test('ErrorBox mesajı gösterir ve tekrar dener', async () => {
@@ -60,7 +65,7 @@ test('JobCard ilan özetini çizer ve id ile açar', async () => {
   const open = jest.fn();
   await wrap(<JobCard job={job} onPress={open} />);
   expect(screen.getByText('Backend')).toBeTruthy();
-  expect(screen.getByText('ACME · Ankara')).toBeTruthy();
+  expect(screen.getByText('ACME, Ankara')).toBeTruthy();
   expect(screen.getByText('Uygun')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button'));
   expect(open).toHaveBeenCalledWith('j1');

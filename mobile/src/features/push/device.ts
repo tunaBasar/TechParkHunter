@@ -23,7 +23,7 @@ export async function ensureChannel() {
     name: 'Bildirimler',
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 200, 120, 200],
-    lightColor: '#0f766e',
+    lightColor: '#22406B',
   });
 }
 

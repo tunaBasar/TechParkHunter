@@ -4,7 +4,7 @@
  * (tek istisna: kullanıcının onayladığı LinkedIn Easy Apply). Bütün mesajlar Zod ile doğrulanır.
  */
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { BackHandler, Keyboard, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Keyboard, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Stack as RouterStack, router } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,9 +21,12 @@ import { Button, Empty, IconButton, Notice, Row, Txt } from '@/ui';
 import { useToast } from '@/ui/Toast';
 import { radius, space, useTheme } from '@/theme';
 import { loadErrorText } from '@/features/weblogin/nav';
+import { api } from '@/api';
+import { ApiError } from '@/api/client';
+import { useAiName } from '@/lib/ai';
 import { ENGINE_SOURCE } from './engine.generated';
 import { encodeCmd, parseEngineMsg, type FieldInfo, type FileBlob, type FillCmd, type FillContext } from './protocol';
-import { markFillSent, pendingFills, route, totals, type Frames, type RouteAction } from './bridge';
+import { markFillSent, pendingFills, resetFills, route, totals, type Frames, type RouteAction } from './bridge';
 import { eaReduce, type EaState } from './easyApply';
 import { browserApi, cvFileName, downloadCv } from './api';
 
@@ -31,6 +34,9 @@ export type BrowserParams = { jobId?: string; url?: string };
 
 type Payload = Omit<FillCmd, 'v' | 'type'>;
 type Done = { duplicate: boolean; via: 'in_app' | 'easy_apply'; error?: string };
+
+/** Form yok kararı için bekleme: geç yüklenen iframe formları bu sürede gelir. */
+export const NO_FORM_DELAY_MS = 3000;
 
 export const TOP_ONLY_TEXT = 'Bu cihazın WebView sürümü eski: yalnız ana sayfadaki form doldurulur, iframe içindeki formlar doldurulamaz.';
 
@@ -68,6 +74,8 @@ function Browser({ jobId, url }: BrowserParams) {
   const [done, setDone] = useState<Done | null>(null);
   const [engineErr, setEngineErr] = useState<string | null>(null);
   const [ea, eaDispatch] = useReducer(eaReduce, { k: 'idle' } as EaState);
+  const [packetWait, setPacketWait] = useState<'idle' | 'waiting' | 'ready' | 'failed'>('idle');
+  const ai = useAiName();
 
   const framesRef = useRef<Frames>({});
   const payloadRef = useRef<Payload | null>(null);
@@ -131,6 +139,7 @@ function Browser({ jobId, url }: BrowserParams) {
         options: { easy_apply: !!context?.easy_apply.enabled },
       };
       setPrepNote(notes.length ? notes.join(' ') : null);
+      if (jobId && !context?.packet?.cv_url) setPacketWait('waiting');
       // Yük hazır olmadan form bulan çerçeveler.
       const ids = pendingFills(framesRef.current);
       if (ids.length) {
@@ -142,6 +151,54 @@ function Browser({ jobId, url }: BrowserParams) {
       alive = false;
     };
   }, [jobId, url, sendFill]);
+
+  // --- CV hazırlanıyorsa bekle, hazır olunca forma ekle ----------------------------------------
+  useEffect(() => {
+    if (packetWait !== 'waiting' || !jobId) return;
+    let alive = true;
+    let started = false;
+    const t0 = Date.now();
+    const tick = async () => {
+      if (!alive) return;
+      try {
+        const pk = await api.packets.forJob(jobId);
+        if (pk.status === 'failed') return setPacketWait('failed');
+        if (pk.status !== 'ready' && pk.status !== 'applied') return;
+        const cr = await browserApi.fillContext(jobId);
+        if (!alive || !cr.ok) return;
+        const context = cr.data;
+        ctxRef.current = context;
+        setCtx(context);
+        const prev = payloadRef.current;
+        const files: FileBlob[] = (prev?.files ?? []).filter((f) => f.kind !== 'cv');
+        const cv = context.packet?.cv_url;
+        if (cv) {
+          const b64 = await downloadCv(cv);
+          if (!alive) return;
+          if (b64) files.push({ kind: 'cv', name: cvFileName(prev?.profile ?? {}), mime: 'application/pdf', base64: b64 });
+        }
+        payloadRef.current = { profile: prev?.profile ?? {}, packet: context.packet ?? null, files, saved_answers: prev?.saved_answers ?? [], options: prev?.options ?? { easy_apply: false } };
+        const next = resetFills(framesRef.current);
+        const ids = pendingFills(next);
+        setFramesBoth(markFillSent(next, ids));
+        ids.forEach(sendFill);
+        setPacketWait('ready');
+        toast(ids.length ? 'CV ve ön yazı forma eklendi.' : 'CV ve ön yazı hazır.');
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404 && !started) {
+          started = true;
+          api.packets.create(jobId).catch(() => setPacketWait('failed'));
+        }
+      }
+      if (Date.now() - t0 > 8 * 60_000) setPacketWait('failed');
+    };
+    void tick();
+    const id = setInterval(tick, 3000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [packetWait, jobId, sendFill, toast]);
 
   // --- geri tuşu WebView geçmişinde ---------------------------------------------------------
   const canBackRef = useRef(false);
@@ -295,7 +352,7 @@ function Browser({ jobId, url }: BrowserParams) {
       <View style={{ flex: 1, justifyContent: 'center', padding: space.xl, backgroundColor: c.bg }}>
         <RouterStack.Screen options={{ title: 'Tarayıcı', gestureEnabled: false }} />
         {waiting ? (
-          <Txt muted>Başvuru sayfası hazırlanıyor…</Txt>
+          <Txt muted>Başvuru sayfası hazırlanıyor</Txt>
         ) : (
           <Empty icon="link-outline" title="Açılacak başvuru adresi yok" action={<Button title="Geri dön" onPress={backToJob} />}>
             Bu ilanın başvuru bağlantısı bulunamadı.
@@ -355,6 +412,10 @@ function Browser({ jobId, url }: BrowserParams) {
         done={done}
         onBack={backToJob}
         bottom={insets.bottom}
+        packetWait={packetWait}
+        ai={ai}
+        loading={!!nav?.loading}
+        onOpenLink={(href) => ref.current?.loadUrl(href).catch(() => {})}
         copy={async (label, text) => {
           await Clipboard.setStringAsync(text);
           toast(`${label} kopyalandı.`);
@@ -376,19 +437,19 @@ function Banner({ kind, text, action, onClose }: { kind: 'info' | 'warn' | 'err'
 
 function EaCard({ ea, onApprove, onCancel }: { ea: EaState; onApprove: () => void; onCancel: () => void }) {
   const { c } = useTheme();
-  const box = { position: 'absolute' as const, left: space.md, right: space.md, bottom: space.md, padding: space.lg, gap: space.sm, borderRadius: radius.md, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface, elevation: 6 };
+  const box = { position: 'absolute' as const, left: space.md, right: space.md, bottom: space.md, padding: space.lg, gap: space.sm, borderRadius: radius.md, borderWidth: 1, borderColor: c.text, backgroundColor: c.bg };
   if (ea.k === 'ready' || ea.k === 'approving' || ea.k === 'submitting') {
     const s = ea.summary;
     return (
       <View style={box} testID="ea-card">
         <Txt variant="title">Bu haliyle başvuruyorum</Txt>
-        <Txt>{[s.company, s.title].filter(Boolean).join(' · ') || 'LinkedIn Easy Apply'}</Txt>
+        <Txt>{[s.company, s.title].filter(Boolean).join(', ') || 'LinkedIn Easy Apply'}</Txt>
         <Txt muted variant="small">
-          {s.steps} adım, {s.fields_filled} alan dolu{s.cv_file ? `, CV: ${s.cv_file}` : ''}. Sayfada bir şey değiştirirsen bu kart geçersiz olur.
+          {s.steps} adım, {s.fields_filled} alan dolu{s.cv_file ? `, CV ${s.cv_file}` : ''}. Sayfada bir şey değiştirirsen bu kart geçersiz olur.
         </Txt>
         <Row>
-          <Button kind="primary" title={ea.k === 'submitting' ? 'Gönderiliyor…' : 'Onayla'} busy={ea.k !== 'ready'} onPress={onApprove} style={{ flex: 1 }} />
-          <Button title="Vazgeç" disabled={ea.k === 'submitting'} onPress={onCancel} style={{ flex: 1 }} />
+          <Button kind="primary" title={ea.k === 'submitting' ? 'Gönderiliyor' : 'Onayla ve gönder'} busy={ea.k !== 'ready'} onPress={onApprove} style={{ flex: 1 }} />
+          <Button kind="ghost" title="Vazgeç" disabled={ea.k === 'submitting'} onPress={onCancel} />
         </Row>
       </View>
     );
@@ -415,7 +476,15 @@ function Panel({
   onBack,
   bottom,
   copy,
+  packetWait,
+  ai,
+  loading,
+  onOpenLink,
 }: {
+  packetWait: 'idle' | 'waiting' | 'ready' | 'failed';
+  ai: string;
+  loading: boolean;
+  onOpenLink: (href: string) => void;
   open: boolean;
   setOpen: (f: (o: boolean) => boolean) => void;
   totals: ReturnType<typeof totals>;
@@ -430,9 +499,18 @@ function Panel({
   const { c } = useTheme();
   const packet = ctx?.packet;
   const answers = (packet?.answers ?? []).filter((a) => a.answer);
+  const candidate = t.frames === 0 && t.seen > 0 && !loading;
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    setSettled(false);
+    if (!candidate) return;
+    const id = setTimeout(() => setSettled(true), NO_FORM_DELAY_MS);
+    return () => clearTimeout(id);
+  }, [candidate]);
+  const noForm = candidate && settled;
   if (done) {
     return (
-      <View style={{ padding: space.md, paddingBottom: space.md + bottom, gap: space.sm, backgroundColor: c.surface, borderTopWidth: 1, borderColor: c.border }}>
+      <View style={{ padding: space.md, paddingBottom: space.md + bottom, gap: space.sm, backgroundColor: c.bg, borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
         <Notice kind={done.error ? 'warn' : 'ok'}>
           {done.error ?? (done.duplicate ? 'Bu ilan zaten başvuruldu olarak kayıtlı.' : done.via === 'easy_apply' ? 'Easy Apply başvurusu kaydedildi.' : 'Başvurun kaydedildi. İlan "Başvuruldu" oldu.')}
         </Notice>
@@ -440,15 +518,34 @@ function Panel({
       </View>
     );
   }
-  const summary = t.frames === 0 ? 'Form aranıyor…' : `${t.filled} alan dolu · ${t.missing} eksik${t.filesOk ? ` · ${t.filesOk} dosya eklendi` : ''}`;
+  const summary = t.frames === 0 ? (noForm ? 'Bu sayfa ilan sayfası, başvuru formu değil.' : 'Form aranıyor') : `${t.filled} alan dolu, ${t.missing} eksik${t.filesOk ? `, ${t.filesOk} dosya eklendi` : ''}`;
   return (
-    <View style={{ backgroundColor: c.surface, borderTopWidth: 1, borderColor: c.border, paddingBottom: bottom, maxHeight: open ? '55%' : undefined }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm, backgroundColor: c.maybeBg }} testID="submit-strip">
-        <Ionicons name="hand-left-outline" size={18} color={c.maybe} />
-        <Txt variant="small" color="maybe" weight="600" style={{ flex: 1 }}>
+    <View style={{ backgroundColor: c.bg, borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border, paddingBottom: bottom, maxHeight: open ? '55%' : undefined }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingTop: space.sm }} testID="submit-strip">
+        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.maybe }} />
+        <Txt variant="small" weight="500" style={{ flex: 1 }}>
           Kontrol et, Gönder'e sen bas. Uygulama göndermez.
         </Txt>
       </View>
+      {packetWait === 'waiting' ? (
+        <Row style={{ paddingHorizontal: space.md, paddingTop: space.sm }}>
+          <ActivityIndicator size="small" color={c.primary} />
+          <Txt variant="small" style={{ flex: 1 }}>{`${ai} CV ve ön yazını hazırlıyor. Hazır olunca forma ekleyeceğim.`}</Txt>
+        </Row>
+      ) : packetWait === 'failed' ? (
+        <Txt variant="small" color="danger" style={{ paddingHorizontal: space.md, paddingTop: space.sm }}>
+          CV hazırlanamadı. Formu CV olmadan dolduruyorum, dosya alanını kendin seç.
+        </Txt>
+      ) : null}
+      {noForm ? (
+        <View style={{ paddingHorizontal: space.md, paddingTop: space.sm, gap: space.sm }} testID="no-form">
+          {t.openLinks[0] ? (
+            <Button small kind="primary" title="Başvuru sayfasını aç" onPress={() => onOpenLink(t.openLinks[0].href)} />
+          ) : (
+            <Txt variant="small" muted>Sayfadaki başvuru düğmesine bas, form açılınca dolduracağım.</Txt>
+          )}
+        </View>
+      ) : null}
       <Pressable accessibilityRole="button" accessibilityLabel="Doldurma paneli" onPress={() => setOpen((o) => !o)} style={{ flexDirection: 'row', alignItems: 'center', padding: space.md, gap: space.sm }}>
         <Txt weight="600" style={{ flex: 1 }}>
           {summary}
@@ -462,13 +559,13 @@ function Panel({
           {t.filesFailed ? <Notice kind="warn">{`${t.filesFailed} dosya alanına dosya eklenemedi; alanı kendin seç.`}</Notice> : null}
           {t.missingItems.length ? (
             <View style={{ gap: space.xs }}>
-              <Txt weight="700">Eksik alanlar</Txt>
+              <Txt weight="600">Eksik alanlar</Txt>
               <Txt variant="small" muted>
                 Sayfada sarı çerçeveyle işaretli.
               </Txt>
               {t.missingItems.map((m) => (
                 <Txt key={`${m.frameId}:${m.key}`} variant="small">
-                  • {m.label || m.key}
+                  {m.label || m.key}
                   {m.required ? ', zorunlu' : ''}
                 </Txt>
               ))}
@@ -480,7 +577,7 @@ function Panel({
           {answers.map((a, i) => (
             <CopyRow key={i} label={a.question} text={a.answer ?? ''} copy={copy} />
           ))}
-          {!packet ? <Txt muted variant="small">Bu ilan için başvuru paketi yok; yalnız başvuran bilgileri ve kayıtlı cevaplar kullanıldı.</Txt> : null}
+          {!packet ? <Txt muted variant="small">Bu ilan için paket yok. Başvuran bilgileri ve kayıtlı cevaplar kullanıldı.</Txt> : null}
         </ScrollView>
       ) : null}
     </View>
@@ -490,7 +587,7 @@ function Panel({
 function CopyRow({ label, text, copy }: { label: string; text: string; copy: (label: string, text: string) => void }) {
   const { c } = useTheme();
   return (
-    <View style={{ borderWidth: 1, borderColor: c.border, borderRadius: radius.sm, padding: space.sm, gap: space.xs }}>
+    <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.border, paddingTop: space.sm, gap: space.xs }}>
       <Row>
         <Txt weight="600" variant="small" style={{ flex: 1 }} numberOfLines={2}>
           {label}

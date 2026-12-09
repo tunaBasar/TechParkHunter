@@ -49,7 +49,7 @@ export default function ProviderForm({ onAdded }: { onAdded: (p: Provider) => vo
             <Chip label="CLI / abonelik" selected={mode === 'cli'} onPress={() => setMode('cli')} />
           </Row>
           <Field
-            label={mode === 'api_key' ? t.key : 'Abonelik token’ı (gerekliyse)'}
+            label={mode === 'api_key' ? t.key : 'Abonelik token’ı'}
             hint={mode === 'cli' ? t.cli : 'Anahtar şifreli saklanır, bir daha gösterilmez.'}
             value={secret}
             onChangeText={setSecret}
@@ -59,13 +59,13 @@ export default function ProviderForm({ onAdded }: { onAdded: (p: Provider) => vo
             autoComplete="off"
             textContentType="none"
           />
-          <Field label="Model (isteğe bağlı)" hint="Boş bırakırsan sağlayıcının varsayılanı kullanılır." value={model} onChangeText={setModel} autoCapitalize="none" autoCorrect={false} placeholder={t.models[0]} />
+          <Field label="Model" hint="Boş bırakırsan sağlayıcının varsayılanı kullanılır." value={model} onChangeText={setModel} autoCapitalize="none" autoCorrect={false} placeholder={t.models[0]} />
           <Row style={{ flexWrap: 'wrap' }}>
             {t.models.map((m) => (
               <Chip key={m} label={m} selected={model === m} onPress={() => setModel(m)} />
             ))}
           </Row>
-          <Field label="Etiket (isteğe bağlı)" value={label} onChangeText={setLabel} placeholder={t.label} />
+          <Field label="Etiket" value={label} onChangeText={setLabel} placeholder={t.label} />
         </>
       ) : null}
       {err ? <Notice kind="err">{err}</Notice> : null}

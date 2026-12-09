@@ -50,14 +50,14 @@ export default function LifeDoc() {
   const pending = (sug.data ?? []).filter((s) => s.status === 'pending');
   const s = st.data;
   const last = s?.last;
-  const stText = s?.running ? 'Taranıyor…' : last?.error ? `Hata: ${last.error}` : last ? `${last.read ?? 0} link okundu, ${last.suggestions ?? 0} öneri` : 'Henüz taranmadı';
+  const stText = s?.running ? 'Taranıyor' : last?.error ? `Hata: ${last.error}` : last ? `${last.read ?? 0} link okundu, ${last.suggestions ?? 0} öneri` : 'Henüz taranmadı';
 
   return (
     <Screen refresh={refresh}>
       <Txt variant="small" muted>
-        Yaptığın her şeyin anlatıldığı belgeler. CV, cover letter ve cevaplar yalnızca buradaki bilgilerle yazılır.
+        Yaptığın her şeyin anlatıldığı belgeler. Markdown, metin ya da PDF. CV, ön yazı ve cevaplar yalnızca buradaki bilgilerle yazılır.
       </Txt>
-      <Button title="Dosya yükle (.md, .txt, .pdf)" icon="cloud-upload-outline" kind="primary" busy={uploading} onPress={upload} />
+      <Button title="Dosya yükle" icon="cloud-upload-outline" kind="primary" busy={uploading} onPress={upload} />
       {docs.isLoading ? (
         <Loading rows={2} />
       ) : docs.isError ? (
@@ -73,7 +73,7 @@ export default function LifeDoc() {
               key={String(d.id)}
               icon="document-outline"
               title={d.filename}
-              subtitle={`${fmtSize(d.size)} · ${fmtDate(d.created_at)}`}
+              subtitle={`${fmtSize(d.size)}, ${fmtDate(d.created_at)}`}
               right={<IconButton icon="trash-outline" color="danger" label={`${d.filename} dosyasını sil`} onPress={() => setDel(d)} />}
             />
           ))}
@@ -84,7 +84,7 @@ export default function LifeDoc() {
         Zenginleştirme önerileri
       </SectionTitle>
       <Txt variant="small" muted>
-        Belgendeki linkler (GitHub, portfolyo, Medium) okunup öneri çıkarılır. Her ekleme senin onayınla girer.
+        Belgendeki GitHub, portfolyo ve Medium linkleri okunup öneri çıkarılır. Her ekleme senin onayınla girer.
       </Txt>
       {s ? (
         <Stack gap={4}>

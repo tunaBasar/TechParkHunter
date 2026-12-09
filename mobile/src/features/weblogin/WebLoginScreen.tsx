@@ -41,7 +41,7 @@ type Phase =
 function errorText(e: unknown): Phase {
   if (e instanceof ApiError) {
     if (e.status === 409) return { k: 'busy' };
-    if (e.status === 404) return { k: 'error', text: 'Sunucu uygulama içi girişi henüz desteklemiyor. Sunucu güncellenince tekrar dene ya da uzak tarayıcıda giriş yap.' };
+    if (e.status === 404) return { k: 'error', text: 'Sunucu uygulama içi girişi henüz desteklemiyor. Sunucu güncellenince tekrar dene.' };
     if (e.status === 400) return { k: 'error', text: `Sunucu çerezleri kabul etmedi: ${e.message}` };
     return { k: 'error', text: e.message };
   }
@@ -53,8 +53,8 @@ export default function WebLoginScreen({ site }: { site: string }) {
   if (!cookiesSupported || Platform.OS === 'web') {
     return (
       <Centered>
-        <Empty icon="phone-portrait-outline" title="Uygulama içi giriş yalnızca telefonda" action={<RemoteButton site={site} />}>
-          Masaüstünde uzak tarayıcıda fare ve klavyeyle giriş yapabilirsin.
+        <Empty icon="phone-portrait-outline" title="Uygulama içi giriş yalnızca telefonda">
+          Platform girişlerini telefondaki uygulamadan yap. Oturum sunucuya buradan aktarılır.
         </Empty>
       </Centered>
     );
@@ -70,11 +70,10 @@ export default function WebLoginScreen({ site }: { site: string }) {
           action={
             <View style={{ gap: space.sm, alignSelf: 'stretch' }}>
               {!missing ? <Button title="Tekrar dene" icon="refresh" onPress={() => sites.refetch()} /> : null}
-              <RemoteButton site={site} />
             </View>
           }
         >
-          {missing ? 'Sunucu güncellenince uygulama içinden giriş yapabilirsin. Şimdilik uzak tarayıcıda giriş yap.' : (sites.error as Error).message}
+          {missing ? 'Sunucu güncellenince uygulama içinden giriş yapabilirsin.' : (sites.error as Error).message}
         </Empty>
       </Centered>
     );
@@ -83,7 +82,7 @@ export default function WebLoginScreen({ site }: { site: string }) {
   if (!s) {
     return (
       <Centered>
-        <Empty icon="help-circle-outline" title="Bu site için uygulama içi giriş yok" action={<RemoteButton site={site} />} />
+        <Empty icon="help-circle-outline" title="Bu site için uygulama içi giriş yok" />
       </Centered>
     );
   }
@@ -93,33 +92,6 @@ export default function WebLoginScreen({ site }: { site: string }) {
 function Centered({ children }: { children: React.ReactNode }) {
   const { c } = useTheme();
   return <View style={{ flex: 1, justifyContent: 'center', padding: space.xl, backgroundColor: c.bg }}>{children}</View>;
-}
-
-function RemoteButton({ site }: { site: string }) {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  return (
-    <View style={{ gap: space.sm, alignSelf: 'stretch' }}>
-      <Button
-        title="Uzak tarayıcıda giriş"
-        icon="desktop-outline"
-        busy={busy}
-        onPress={async () => {
-          setBusy(true);
-          setErr('');
-          try {
-            const r = await api.live.login(site);
-            router.replace({ pathname: '/canli/[id]', params: { id: r.session_id } });
-          } catch (e) {
-            setErr((e as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      />
-      {err ? <Txt variant="small" color="danger">{err}</Txt> : null}
-    </View>
-  );
 }
 
 function WebLogin({ s }: { s: LiveSite }) {
@@ -238,7 +210,7 @@ function WebLogin({ s }: { s: LiveSite }) {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <RouterStack.Screen options={{ title: `Giriş · ${title}` }} />
+      <RouterStack.Screen options={{ title: `Giriş, ${title}` }} />
       {noteOpen ? (
         <View style={{ padding: space.sm }}>
           <Notice kind="warn" action={<Button small title="Tamam" onPress={() => setNoteOpen(false)} />}>

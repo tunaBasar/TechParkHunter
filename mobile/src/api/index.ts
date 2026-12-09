@@ -53,6 +53,9 @@ export const api = {
   exportZip: () => requestBlob('/export'),
   importZip: (f: UploadFile) => request('POST', '/import', S.ImportResult, { form: fileForm(f) }),
   applications: () => get('/applications', S.Applications),
+  activityToday: () => get('/activity/today', S.Activity),
+  setApplicationStage: (id: string | number, stage: string, note?: string) =>
+    send('PATCH', `/applications/${encodeURIComponent(String(id))}`, S.Application.loose(), note == null ? { stage } : { stage, note }),
   profile: {
     get: () => get('/profile/prompt', S.Profile),
     put: (text: string) => send('PUT', '/profile/prompt', S.Profile, { text }),
@@ -106,13 +109,10 @@ export const api = {
     create: (jobId: string, force = false) => send('POST', `/jobs/${encodeURIComponent(jobId)}/packet`, S.Packet, { force }),
     get: (id: string) => get(`/packets/${id}`, S.Packet),
     patch: (id: string, data: { cover_letter?: string; answers?: S.Answer[] }) => send('PATCH', `/packets/${id}`, S.Packet, data),
-    fill: (id: string, confirm = false) => send('POST', `/packets/${id}/fill`, S.FillResult, { confirm_company_duplicate: confirm }),
     applied: (id: string) => send('POST', `/packets/${id}/applied`, S.Packet),
     cvPath: (id: string) => `/packets/${id}/cv.pdf`,
   },
   live: {
-    sessions: () => get('/live/sessions', S.LiveSessions),
-    login: (site: string) => send('POST', '/live/login', S.LiveLogin, { site }),
     sites: () => get('/live/sites', S.LiveSites),
     /** Gövde çerez değerleri içerir: loglanmaz, önbelleğe alınmaz (useMutation ile çağırma). */
     cookies: (body: { site: string; cookies: { name: string; value: string; url: string }[]; user_agent?: string }) =>

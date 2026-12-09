@@ -4,30 +4,32 @@ import { useNavigation, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api';
 import { ApiError } from '@/api/client';
-import { atsOf, evalOf, fmtDate } from '@/lib/format';
+import { ago, atsOf, evalOf, meta, sourceName } from '@/lib/format';
 import { useAction, useRefresh } from '@/lib/hooks';
-import { space, useTheme } from '@/theme';
-import { Button, Card, ConfirmSheet, DecisionPill, ErrorBox, Loading, Notice, Pill, Row, ScoreBadge, Screen, Stack, Txt } from '@/ui';
-import PacketPanel from './PacketPanel';
+import { space, scoreBand, useTheme } from '@/theme';
+import { Button, ConfirmSheet, ErrorBox, Loading, Notice, Row, Score, Screen, Section, Stack, Txt } from '@/ui';
+import PacketPanel, { PacketLine, useCreatePacket, usePacket } from './PacketPanel';
+import { useAiName } from '@/lib/ai';
 
-function ScoreBar({ score }: { score: number }) {
+const VERDICT = { apply: 'Uygun', maybe: 'Belki uygun', skip: 'Zayıf eşleşme' } as const;
+
+function Lines({ items, mark, color }: { items: string[]; mark: string; color: 'apply' | 'maybe' | 'muted' }) {
   const { c } = useTheme();
   return (
-    <View accessible accessibilityLabel={`Puan ${score} / 100`} style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: c.surface2, overflow: 'hidden' }}>
-      <View style={{ width: `${Math.max(0, Math.min(100, score))}%`, height: '100%', backgroundColor: c.primary }} />
-    </View>
+    <Stack gap={6}>
+      {items.map((r, i) => (
+        <Row key={i} style={{ alignItems: 'flex-start' }}>
+          <Txt variant="small" style={{ width: 14, color: c[color] }} weight="600">
+            {mark}
+          </Txt>
+          <Txt variant="small" style={{ flex: 1 }}>
+            {r}
+          </Txt>
+        </Row>
+      ))}
+    </Stack>
   );
 }
-
-const Bullets = ({ items }: { items: string[] }) => (
-  <Stack gap={4}>
-    {items.map((r, i) => (
-      <Txt key={i} variant="small">
-        • {r}
-      </Txt>
-    ))}
-  </Stack>
-);
 
 /** `embedded`: masaüstünde Akış'ın sağ panelinde; başlığı değiştirmez, geçince `onSkipped` çağrılır. */
 export default function JobDetail({ id, embedded, onSkipped }: { id: string; embedded?: boolean; onSkipped?: () => void }) {
@@ -36,12 +38,16 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
   const [noProv, setNoProv] = useState(false);
   const [askSkip, setAskSkip] = useState(false);
   const [askHr, setAskHr] = useState(false);
+  const [more, setMore] = useState(false);
   const q = useQuery({ queryKey: ['job', id], queryFn: () => api.jobs.get(id) });
+  const ai = useAiName();
+  const packet = usePacket(id);
+  const createPacket = useCreatePacket(id);
   const refresh = useRefresh(q.refetch);
   const j = q.data;
 
   useLayoutEffect(() => {
-    if (j && !embedded) navigation.setOptions({ title: j.company || 'İlan' });
+    if (j && !embedded) navigation.setOptions({ title: '' });
   }, [navigation, j, embedded]);
 
   const noProvider = (e: unknown) => {
@@ -50,7 +56,7 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
       return true;
     }
   };
-  const evaluate = useAction(() => api.jobs.evaluate(id), { ok: 'Değerlendirme tamamlandı.', invalidate: [['job', id], ['jobs']], onError: noProvider });
+  const evaluate = useAction(() => api.jobs.evaluate(id), { ok: 'Puanlandı.', invalidate: [['job', id], ['jobs']], onError: noProvider });
   const skip = useAction(() => api.jobs.patch(id, { status: 'skipped' }), {
     ok: 'İlan geçildi.',
     invalidate: [['jobs']],
@@ -59,7 +65,7 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
   const hr = useAction(() => api.jobs.outreach(id, { force: true, ensure_packet: true }), {
     ok: (r) => {
       const n = r.created?.length ?? 0;
-      return n ? `${n} taslak onay kuyruğuna eklendi.` : r.skipped[0] ? `Taslak oluşmadı: ${r.skipped[0]}` : 'İK kişisi bulunamadı.';
+      return n ? `${n} taslak Onay kuyruğuna eklendi.` : r.skipped[0] ? `Taslak oluşmadı: ${r.skipped[0]}` : 'İK kişisi bulunamadı.';
     },
     invalidate: [['queue']],
     onSuccess: () => setAskHr(false),
@@ -77,136 +83,123 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
   const link = j.apply_url || j.url;
   const emailChannel = j.apply_type === 'email' || /^mailto:/i.test(j.apply_url);
   const apply = () => {
+    // Paket yoksa üretim başlar; tarayıcı hazır olunca CV'yi forma ekler.
+    const pk = packet.data;
+    if (packet.isSuccess && (!pk || pk.status === 'failed')) createPacket.mutate(!!pk);
     if (Platform.OS === 'android') router.push({ pathname: '/tarayici', params: { job_id: j.id } } as never);
     else if (link) void Linking.openURL(link);
   };
+  const desc = j.description || '';
+  const longDesc = desc.length > 900;
 
   return (
     <Screen
       refresh={refresh}
       footer={
-        <>
-          {emailChannel ? null : (
-            <Button
-              small
-              kind="primary"
-              style={{ flex: 1 }}
-              title="Başvur"
-              icon={Platform.OS === 'android' ? 'create-outline' : 'open-outline'}
-              disabled={!link}
-              onPress={apply}
-              accessibilityLabel={Platform.OS === 'android' ? 'Başvur, ilanı uygulama içi tarayıcıda aç ve formu doldur' : 'Başvur, ilanı yeni sekmede aç'}
-            />
-          )}
-          <Button small kind={emailChannel ? 'primary' : 'secondary'} style={{ flex: 1 }} title="İK taslağı" icon="mail-outline" onPress={() => setAskHr(true)} />
-          <Button small title="Geç" kind="danger" icon="close-circle-outline" onPress={() => setAskSkip(true)} accessibilityLabel="İlanı geç" />
-        </>
+        <View style={{ flex: 1, gap: space.sm }}>
+          <PacketLine jobId={j.id} />
+          <Row>
+            {emailChannel ? (
+              <Button small kind="primary" style={{ flex: 1 }} title="İK'ya yaz" icon="mail-outline" onPress={() => setAskHr(true)} />
+            ) : (
+              <Button
+                small
+                kind="primary"
+                style={{ flex: 1 }}
+                title="Başvur"
+                disabled={!link}
+                onPress={apply}
+                accessibilityLabel={Platform.OS === 'android' ? 'Başvur, ilanı uygulama içinde aç ve formu doldur' : 'Başvur, ilanı yeni sekmede aç'}
+              />
+            )}
+            {emailChannel ? null : <Button small kind="ghost" title="İK'ya yaz" onPress={() => setAskHr(true)} />}
+            <Button small kind="ghost" title="Geç" onPress={() => setAskSkip(true)} accessibilityLabel="İlanı geç" />
+          </Row>
+        </View>
       }
     >
-      <Stack gap={4}>
-        <Txt variant="h2">{j.title}</Txt>
-        <Txt muted>{[j.company, j.location, j.source, j.salary].filter(Boolean).join(' · ')}</Txt>
-        {j.posted_at || j.collected_at ? (
-          <Txt variant="tiny" muted>
-            {j.posted_at ? `Yayın: ${fmtDate(j.posted_at)}` : `Toplandı: ${fmtDate(j.collected_at)}`}
-          </Txt>
-        ) : null}
+      <Stack gap={6}>
+        <Txt variant="small" weight="500" muted>
+          {j.company || 'Şirket belirtilmemiş'}
+        </Txt>
+        <Txt variant="h2" accessibilityRole="header" selectable>
+          {j.title}
+        </Txt>
+        <Txt variant="small" muted>
+          {meta(j.location, j.remote ? 'uzaktan' : '', j.salary, sourceName(j.source), ago(j.posted_at || j.collected_at))}
+        </Txt>
       </Stack>
 
-      <Card>
-        <Row>
-          <Txt variant="title" style={{ flex: 1 }} accessibilityRole="header">
-            Yapay zeka değerlendirmesi
-          </Txt>
-          <DecisionPill decision={e.decision} />
-        </Row>
+      <Section title={`${ai} ne diyor`}>
         {e.decision ? (
-          <Stack>
-            {e.score != null ? (
-              <Row gap={space.md}>
-                <ScoreBadge score={e.score} />
-                <ScoreBar score={e.score} />
-              </Row>
-            ) : null}
-            {e.reason ? <Txt>{e.reason}</Txt> : null}
-            {e.reasons.length ? (
-              <>
-                <Txt variant="small" weight="700">Nedenler</Txt>
-                <Bullets items={e.reasons} />
-              </>
-            ) : null}
-            {e.risks.length ? (
-              <>
-                <Txt variant="small" weight="700">Riskler</Txt>
-                <Bullets items={e.risks} />
-              </>
-            ) : null}
-            <Button small kind="ghost" icon="sparkles-outline" title="Yeniden değerlendir" busy={evaluate.isPending} onPress={() => evaluate.mutate(undefined)} style={{ alignSelf: 'flex-start' }} />
-          </Stack>
+          <Row style={{ alignItems: 'flex-start' }} gap={space.md}>
+            <Score score={e.score} size="lg" />
+            <View style={{ flex: 1, gap: 4 }}>
+              <Txt variant="title" color={e.score != null ? scoreBand(e.score) : 'text'}>
+                {VERDICT[e.decision]}
+              </Txt>
+              {e.reason ? <Txt>{e.reason}</Txt> : null}
+            </View>
+          </Row>
         ) : (
-          <Stack>
-            <Txt variant="small" muted>
-              Bu ilan henüz değerlendirilmedi.
-            </Txt>
-            <Button title="Şimdi değerlendir" icon="sparkles-outline" kind="primary" busy={evaluate.isPending} onPress={() => evaluate.mutate(undefined)} />
-          </Stack>
+          <Row gap={space.md}>
+            <Score score={null} size="lg" />
+            <View style={{ flex: 1, gap: space.sm }}>
+              <Txt>{`${ai} bu ilanı henüz okumadı.`}</Txt>
+              <Button small title="Şimdi okut" icon="refresh" busy={evaluate.isPending} onPress={() => evaluate.mutate(undefined)} style={{ alignSelf: 'flex-start' }} />
+            </View>
+          </Row>
         )}
+        {e.reasons.length ? <Lines items={e.reasons} mark="+" color="apply" /> : null}
+        {e.risks.length ? <Lines items={e.risks} mark="!" color="maybe" /> : null}
+        {ats.matched.length || ats.missing.length ? (
+          <Stack gap={4} style={{ marginTop: space.xs }}>
+            {ats.matched.length ? (
+              <Txt variant="small">
+                <Txt variant="small" muted>Sende de olanlar: </Txt>
+                {ats.matched.join(', ')}
+              </Txt>
+            ) : null}
+            {ats.missing.length ? (
+              <Txt variant="small">
+                <Txt variant="small" muted>Sende görünmeyenler: </Txt>
+                {ats.missing.join(', ')}
+              </Txt>
+            ) : null}
+          </Stack>
+        ) : null}
+        {ats.signals.length || ats.flags.length ? (
+          <Notice kind="warn" icon="shield-outline">{`İlanda dikkat çeken şartlar: ${[...ats.signals, ...ats.flags].join(', ')}`}</Notice>
+        ) : null}
         {noProv ? (
           <Notice kind="warn" action={<Button small title="Sağlayıcılar" onPress={() => router.push('/saglayicilar')} />}>
             Bu iş için yapay zeka sağlayıcısı atanmamış.
           </Notice>
         ) : null}
-      </Card>
-
-      <Card>
-        <Row>
-          <Txt variant="title" style={{ flex: 1 }} accessibilityRole="header">
-            ATS sinyali
-          </Txt>
-          {ats.score != null ? <ScoreBadge score={ats.score} label="ATS puanı" /> : null}
-        </Row>
-        <Txt variant="tiny" muted>
-          Kural tabanlı eşleşme, yalnızca bir sinyaldir. Karar yapay zeka ve senin elinde.
-        </Txt>
-        {ats.signals.length ? <Notice kind="warn" icon="shield-outline">{`Dikkat (bilgi amaçlı): ${ats.signals.join(', ')}`}</Notice> : null}
-        {ats.flags.length ? <Notice kind="warn">{ats.flags.join(', ')}</Notice> : null}
-        {ats.matched.length ? (
-          <Row style={{ flexWrap: 'wrap' }}>
-            <Txt variant="small">Eşleşen:</Txt>
-            {ats.matched.map((m) => (
-              <Pill key={m} label={m} tone="apply" />
-            ))}
-          </Row>
+        {e.decision ? (
+          <Button small kind="ghost" icon="refresh" title="Yeniden puanla" busy={evaluate.isPending} onPress={() => evaluate.mutate(undefined)} style={{ alignSelf: 'flex-start' }} />
         ) : null}
-        {ats.missing.length ? (
-          <Row style={{ flexWrap: 'wrap' }}>
-            <Txt variant="small">Eksik:</Txt>
-            {ats.missing.map((m) => (
-              <Pill key={m} label={m} tone="skip" />
-            ))}
-          </Row>
-        ) : null}
-      </Card>
+      </Section>
 
       <PacketPanel jobId={j.id} company={j.company} title={j.title} />
 
-      <Card>
-        <Txt variant="title" accessibilityRole="header">
-          İlan açıklaması
+      <Section title="İlan metni">
+        <Txt variant="small" selectable numberOfLines={longDesc && !more ? 14 : undefined}>
+          {desc || 'Açıklama yok.'}
         </Txt>
-        <Txt variant="small" selectable>
-          {j.description || 'Açıklama yok.'}
-        </Txt>
-        {link && !/^mailto:/i.test(link) && Platform.OS === 'android' ? (
-          <Button small kind="ghost" icon="open-outline" title="İlanı tarayıcıda aç" style={{ alignSelf: 'flex-start' }} onPress={() => void Linking.openURL(link)} />
-        ) : null}
-      </Card>
+        <Row>
+          {longDesc ? <Button small kind="ghost" title={more ? 'Kısalt' : 'Tamamını göster'} onPress={() => setMore(!more)} /> : null}
+          {link && !/^mailto:/i.test(link) && Platform.OS === 'android' ? (
+            <Button small kind="ghost" icon="open-outline" title="Tarayıcıda aç" onPress={() => void Linking.openURL(link)} />
+          ) : null}
+        </Row>
+      </Section>
 
-      <ConfirmSheet visible={askSkip} title="İlan geçilsin mi?" text="Bu ilan akıştan kalkar (Geç filtresinde görünmeye devam eder)." confirmLabel="Geç" danger busy={skip.isPending} onClose={() => setAskSkip(false)} onConfirm={() => skip.mutate(undefined)} />
+      <ConfirmSheet visible={askSkip} title="İlan geçilsin mi?" text="Akıştan kalkar. Tümü filtresinde görünmeye devam eder." confirmLabel="Geç" danger busy={skip.isPending} onClose={() => setAskSkip(false)} onConfirm={() => skip.mutate(undefined)} />
       <ConfirmSheet
         visible={askHr}
-        title="İK taslağı hazırlansın mı?"
-        text="Şirketin İK kişileri aranır, mail ve LinkedIn daveti taslakları Onay kuyruğuna düşer. Sen onaylamadan hiçbir şey gönderilmez."
+        title="İK'ya yazılsın mı?"
+        text="Şirketin İK kişileri aranır, e-posta ve LinkedIn daveti taslakları Onay kuyruğuna düşer. Sen onaylamadan hiçbir şey gönderilmez."
         confirmLabel="Taslak hazırla"
         busy={hr.isPending}
         onClose={() => setAskHr(false)}

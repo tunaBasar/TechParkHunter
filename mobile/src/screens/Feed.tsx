@@ -1,59 +1,74 @@
 import { memo, useCallback, useLayoutEffect, useMemo, useState } from 'react';
-import { FlatList, ScrollView, StyleSheet, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { usePhoneCollect } from '@/features/phonecollect/PhoneCollect';
 import { api } from '@/api';
 import type { Job } from '@/api/schemas';
 import { useAction, useRefresh } from '@/lib/hooks';
-import { evalOf, errMsg } from '@/lib/format';
+import { cardModel, evalOf, errMsg, meta, isToday } from '@/lib/format';
 import { space } from '@/theme';
-import { Button, Card, Chip, DecisionPill, Empty, ErrorBox, Field, IconButton, Loading, Notice, Row, ScoreBadge, Sheet, Txt } from '@/ui';
+import { Button, Chip, Empty, ErrorBox, Field, IconButton, Loading, Notice, Row, Score, Sheet, Txt } from '@/ui';
 import { ApiError } from '@/api/client';
 import { NotificationsBell } from '@/features/push';
+import { Ionicons } from '@expo/vector-icons';
+import { summaryLines, useActivity, useAiName } from '@/lib/ai';
+import Intro from './Intro';
 import { useWide } from '@/lib/layout';
 import { useTheme } from '@/theme';
 import JobDetail from './JobDetail';
 
 const FILTERS = [
+  ['top', 'Önerilen'],
+  ['new', 'Puanlanmamış'],
   ['all', 'Tümü'],
-  ['apply', 'Başvur'],
-  ['maybe', 'Belki'],
-  ['skip', 'Geç'],
-  ['new', 'Yeni'],
 ] as const;
 type Filter = (typeof FILTERS)[number][0];
 
+/** Akış satırı: solda puan, sağda başlık, şirket ve neden uygun olduğu tek satırda. */
 export const JobCard = memo(function JobCard({ job, onPress, selected }: { job: Job; onPress: (id: string) => void; selected?: boolean }) {
-  const e = evalOf(job);
+  const m = cardModel(job);
   const { c } = useTheme();
   return (
-    <Card onPress={() => onPress(job.id)} style={selected ? { borderColor: c.primary, borderWidth: 2 } : undefined} accessibilityLabel={`${job.title}, ${job.company}${e.score != null ? `, puan ${e.score}` : ''}`}>
-      <Row style={{ alignItems: 'flex-start' }} gap={space.md}>
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Txt variant="title" numberOfLines={2}>
-            {job.title}
-          </Txt>
-          <Txt variant="small" muted numberOfLines={1}>
-            {[job.company, job.location].filter(Boolean).join(' · ')}
-          </Txt>
-        </View>
-        {e.score != null ? <ScoreBadge score={e.score} /> : null}
-      </Row>
-      <Row>
-        <DecisionPill decision={e.decision} />
-        <Txt variant="tiny" muted>
-          {job.source}
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${m.title || 'Başlıksız ilan'}, ${m.company || 'şirket adı yok'}, ${m.site}${m.score != null ? `, puan ${m.score}` : ''}`}
+      onPress={() => onPress(job.id)}
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+        styles.row,
+        { backgroundColor: selected ? c.surface2 : pressed || hovered ? c.surface2 : 'transparent' },
+      ]}
+    >
+      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <Txt variant="small" weight="500" color="muted" numberOfLines={1}>
+          {meta(m.site, m.when)}
         </Txt>
-      </Row>
-      {e.reason ? (
-        <Txt variant="small" numberOfLines={2}>
-          {e.reason}
+        <Txt variant="title" numberOfLines={2} color={m.title ? 'text' : 'faint'}>
+          {m.title || 'Başlık yok'}
         </Txt>
-      ) : null}
-    </Card>
+        <Txt variant="small" numberOfLines={1} color={m.company ? 'muted' : 'faint'}>
+          {meta(m.company || 'Şirket adı yok', m.location)}
+        </Txt>
+        {m.evaluated ? (
+          m.why ? (
+            <Txt variant="small" numberOfLines={1} style={{ marginTop: 2 }}>
+              {m.why}
+            </Txt>
+          ) : null
+        ) : (
+          <Txt variant="small" color="faint" style={{ marginTop: 2 }}>
+            Değerlendiriliyor
+          </Txt>
+        )}
+      </View>
+      {m.evaluated ? <Score score={m.score} /> : null}
+    </Pressable>
   );
 });
+
+const KIND_COLOR: Record<string, 'apply' | 'maybe' | 'primary' | 'stageApplied'> = { recommended: 'apply', packet_ready: 'apply', packet_generating: 'maybe', applied: 'stageApplied', approvals: 'maybe', evaluated: 'primary', collected: 'primary' };
+
+type Item = { k: 'h'; label: string; n: number } | { k: 'j'; job: Job };
 
 function AddJobSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const router = useRouter();
@@ -79,11 +94,12 @@ function AddJobSheet({ visible, onClose }: { visible: boolean; onClose: () => vo
   };
   return (
     <Sheet visible={visible} title="İlan ekle" onClose={onClose}>
-      <Field label="İlan linki" hint="LinkedIn, Kariyer.net vb." value={m.url} onChangeText={(url) => setM({ ...m, url })} keyboardType="url" autoCapitalize="none" placeholder="https://" />
-      <Field label="ya da ilan metni" multiline value={m.text} onChangeText={(text) => setM({ ...m, text })} />
-      <Field label="Başlık (isteğe bağlı)" value={m.title} onChangeText={(title) => setM({ ...m, title })} />
-      <Field label="Şirket (isteğe bağlı)" value={m.company} onChangeText={(company) => setM({ ...m, company })} />
-      <Field label="Konum (isteğe bağlı)" value={m.location} onChangeText={(location) => setM({ ...m, location })} />
+      <Field label="İlan linki" hint="LinkedIn, Kariyer.net ya da şirketin kariyer sayfası" value={m.url} onChangeText={(url) => setM({ ...m, url })} keyboardType="url" autoCapitalize="none" placeholder="https://" />
+      <Field label="Ya da ilan metni" multiline value={m.text} onChangeText={(text) => setM({ ...m, text })} />
+      <Txt variant="small" muted>Başlık, şirket ve konum boş kalırsa metinden çıkarılır.</Txt>
+      <Field label="Başlık" value={m.title} onChangeText={(title) => setM({ ...m, title })} />
+      <Field label="Şirket" value={m.company} onChangeText={(company) => setM({ ...m, company })} />
+      <Field label="Konum" value={m.location} onChangeText={(location) => setM({ ...m, location })} />
       {err ? <Notice kind="err">{err}</Notice> : null}
       <Button title="Ekle ve incele" kind="primary" icon="add" busy={add.isPending} onPress={submit} />
     </Sheet>
@@ -93,13 +109,16 @@ function AddJobSheet({ visible, onClose }: { visible: boolean; onClose: () => vo
 export default function Feed() {
   const router = useRouter();
   const navigation = useNavigation();
-  const [f, setF] = useState<Filter>('all');
+  const [f, setF] = useState<Filter>('top');
   const [adding, setAdding] = useState(false);
   const [noProv, setNoProv] = useState(false);
   const { c } = useTheme();
   const jobs = useQuery({ queryKey: ['jobs'], queryFn: () => api.jobs.list({ limit: 100 }) });
   const providers = useQuery({ queryKey: ['providers'], queryFn: api.ai.providers });
-  const refresh = useRefresh(jobs.refetch);
+  const activity = useActivity();
+  const ai = useAiName();
+  const queue = useQuery({ queryKey: ['queue', 'email'], queryFn: () => api.queue.list('email'), enabled: activity.data === null, retry: false });
+  const refresh = useRefresh(() => Promise.all([jobs.refetch(), activity.refetch()]));
 
   const phone = usePhoneCollect();
   const collect = useAction(() => {
@@ -126,8 +145,8 @@ export default function Feed() {
     navigation.setOptions({
       headerRight: () => (
         <Row gap={0} style={{ marginRight: space.sm }}>
-          <IconButton icon="add-circle-outline" label="İlan ekle" onPress={() => setAdding(true)} />
-          <IconButton icon="cloud-download-outline" label="İlanları şimdi topla" busy={collecting || phone.running} onPress={() => runCollect(undefined)} />
+          <IconButton icon="add" label="İlan ekle" onPress={() => setAdding(true)} />
+          <IconButton icon="refresh" label="İlanları şimdi topla" busy={collecting || phone.running} onPress={() => runCollect(undefined)} />
           <NotificationsBell />
         </Row>
       ),
@@ -136,13 +155,17 @@ export default function Feed() {
 
   const rows = useMemo(() => {
     const all = jobs.data?.jobs ?? [];
-    return all.filter((j) => {
+    const score = (j: Job) => evalOf(j).score ?? -1;
+    const list = all.filter((j) => {
       const d = evalOf(j).decision;
-      if (f === 'all') return j.status !== 'skipped' || d === 'skip';
-      if (f === 'new') return j.status === 'new' && !d;
-      return d === f;
+      if (f === 'all') return true;
+      if (f === 'top') return (d === 'apply' || d === 'maybe') && j.status !== 'skipped' && j.status !== 'applied';
+      if (f === 'new') return !d && j.status !== 'skipped';
+      return d === f && j.status !== 'skipped';
     });
+    return f === 'all' || f === 'new' ? list : list.slice().sort((a, b) => score(b) - score(a));
   }, [jobs.data, f]);
+  const items = useMemo<Item[]>(() => rows.map((job): Item => ({ k: 'j', job })), [rows]);
 
   const wide = useWide();
   const [selected, setSelected] = useState<string | null>(null);
@@ -151,44 +174,121 @@ export default function Feed() {
     (id: string) => (wide ? setSelected(id) : router.push({ pathname: '/ilan/[id]', params: { id } })),
     [router, wide],
   );
-  const renderItem = useCallback(({ item }: { item: Job }) => <JobCard job={item} onPress={open} selected={item.id === sel} />, [open, sel]);
+  const renderItem = useCallback(
+    ({ item }: { item: Item }) =>
+      item.k === 'h' ? (
+        <Row style={[styles.group, { borderColor: c.border }]}>
+          <Txt variant="small" weight="600" style={{ flex: 1 }} accessibilityRole="header">
+            {item.label}
+          </Txt>
+          <Txt variant="small" color="faint" tabular>
+            {item.n}
+          </Txt>
+        </Row>
+      ) : (
+        <JobCard job={item.job} onPress={open} selected={item.job.id === sel} />
+      ),
+    [open, sel, c.border],
+  );
+  const headline = useMemo(() => {
+    const open = (jobs.data?.jobs ?? []).filter((j) => j.status !== 'skipped' && j.status !== 'applied');
+    const fit = (j: Job) => evalOf(j).decision === 'apply';
+    const today = open.filter((j) => isToday(j.posted_at || j.collected_at));
+    const todayFit = today.filter(fit).length;
+    const olderFit = open.filter((j) => fit(j) && !isToday(j.posted_at || j.collected_at)).length;
+    const title = todayFit ? `Bugün ${todayFit} uygun ilan` : today.length ? `Bugün ${today.length} yeni ilan, uygun olan yok` : 'Bugün yeni ilan yok';
+    const sub = olderFit ? `Son günlerden ${olderFit} uygun ilan bekliyor.` : jobs.data ? 'Puan, ilanın Arama Profiline ve Hayat Belgene uyumu.' : ' ';
+    return { title, sub };
+  }, [jobs.data]);
 
+  const summary = activity.data ? summaryLines(activity.data, ai) : null;
+  const pending = activity.data?.pending_approvals ?? queue.data?.filter((q) => q.status === 'draft').length ?? 0;
   const header = (
-    <View style={{ gap: space.md, marginBottom: space.md }}>
+    <View style={{ gap: space.xl, marginBottom: space.md }}>
+      {summary ? (
+        <View style={{ gap: space.sm, paddingHorizontal: space.xs }} accessibilityRole="summary">
+          <Txt variant="h1">{summary.title}</Txt>
+          <Txt muted>{summary.detail}</Txt>
+          {activity.data?.items.some((x) => x.kind !== 'approvals') ? (
+            <View style={{ gap: space.xs, marginTop: space.sm }}>
+              {activity.data.items.filter((x) => x.kind !== 'approvals').slice(0, 4).map((it, i) => (
+                <Pressable
+                  key={`${it.kind}-${i}`}
+                  disabled={!it.job_id}
+                  accessibilityRole={it.job_id ? 'link' : 'text'}
+                  onPress={() => it.job_id && open(it.job_id)}
+                  style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center', minHeight: 28 }}
+                >
+                  <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: KIND_COLOR[it.kind] ? c[KIND_COLOR[it.kind]] : c.faint }} />
+                  <Txt variant="small" style={{ flex: 1 }} numberOfLines={1}>{it.text}</Txt>
+                  {it.job_id ? <Ionicons name="chevron-forward" size={14} color={c.faint} /> : null}
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+          {activity.data && !activity.data.provider && providers.data?.length === 0 ? (
+            <Pressable accessibilityRole="link" onPress={() => router.push('/saglayicilar')} style={{ marginTop: space.sm }}>
+              <Txt variant="small" color="primary" weight="600">Claude'u bağla, ilanları senin yerine okusun</Txt>
+            </Pressable>
+          ) : null}
+          {activity.data?.provider && !activity.data.provider.ok ? (
+            <Txt variant="small" color="danger">{`${ai} bağlantısında sorun var. Sağlayıcılar ekranından kontrol et.`}</Txt>
+          ) : null}
+        </View>
+      ) : (
+        <View style={{ gap: space.sm, paddingHorizontal: space.xs }}>
+          <Txt variant="h1">{headline.title}</Txt>
+          <Txt muted>{headline.sub}</Txt>
+        </View>
+      )}
       {providers.data && providers.data.length === 0 ? (
-        <Notice kind="warn" action={<Button small title="Sağlayıcı ekle" onPress={() => router.push('/saglayicilar')} />}>
-          Henüz yapay zeka sağlayıcısı yok, ilanlar değerlendirilemez.
+        <Notice kind="warn" action={<Button small title="Yapay zeka ekle" onPress={() => router.push('/saglayicilar')} />}>
+          Henüz bir yapay zeka bağlamadın. Bağlayınca ilanları senin yerine okur, CV ve ön yazını hazırlar.
         </Notice>
       ) : null}
       {noProv ? (
         <Notice kind="warn" action={<Button small title="Sağlayıcılar" onPress={() => router.push('/saglayicilar')} />}>
-          Değerlendirme için sağlayıcı atanmamış.
+          Puanlama için yapay zeka atanmamış.
         </Notice>
       ) : null}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} accessibilityRole="tablist">
-        {FILTERS.map(([k, l]) => (
-          <Chip key={k} label={l} selected={f === k} onPress={() => setF(k)} />
-        ))}
-        <Chip label={reeval.isPending ? 'Değerlendiriliyor…' : 'Yeniden değerlendir'} icon="sparkles-outline" onPress={() => !reeval.isPending && reeval.mutate(undefined)} />
-      </ScrollView>
-      {jobs.data ? (
-        <Txt variant="tiny" muted>
-          {rows.length} / {jobs.data.total} ilan
-        </Txt>
+      {pending ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/onay' as never)}
+          style={({ pressed }) => [styles.pending, { backgroundColor: pressed ? c.surface2 : c.surface, borderColor: c.border }]}
+        >
+          <View style={{ flex: 1, gap: 2 }}>
+            <Txt weight="600">{`${pending} taslak onayını bekliyor`}</Txt>
+            <Txt variant="small" muted>{`${ai} İK'ya mail ve LinkedIn daveti yazdı. Sen onaylamadan gitmez.`}</Txt>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={c.faint} />
+        </Pressable>
       ) : null}
+      <View style={{ gap: space.md }}>
+        <Txt variant="title" style={{ paddingHorizontal: space.xs }}>Önerilen ilanlar</Txt>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} accessibilityRole="tablist">
+          {FILTERS.map(([k, l]) => (
+            <Chip key={k} label={l} selected={f === k} onPress={() => setF(k)} />
+          ))}
+        </ScrollView>
+      </View>
     </View>
   );
 
   const list = (
       <FlatList
-        data={jobs.isLoading || jobs.isError ? [] : rows}
-        keyExtractor={(j) => j.id}
+        data={jobs.isLoading || jobs.isError ? [] : items}
+        keyExtractor={(it) => (it.k === 'h' ? `h-${it.label}` : it.job.id)}
         renderItem={renderItem}
         contentContainerStyle={styles.list}
-        ItemSeparatorComponent={Sep}
         ListHeaderComponent={header}
         refreshControl={refresh}
-        initialNumToRender={8}
+        ListFooterComponent={
+          rows.length ? (
+            <Button small kind="ghost" icon="refresh" title={reeval.isPending ? 'Puanlanıyor' : 'Hepsini yeniden puanla'} busy={reeval.isPending} onPress={() => reeval.mutate(undefined)} style={{ alignSelf: 'flex-start', marginTop: space.lg }} />
+          ) : undefined
+        }
+        initialNumToRender={10}
         windowSize={7}
         ListEmptyComponent={
           jobs.isLoading ? (
@@ -199,9 +299,14 @@ export default function Feed() {
             <Empty
               icon="file-tray-outline"
               title="Bu filtrede ilan yok"
-              action={<Button title="Şimdi topla" icon="cloud-download-outline" busy={collect.isPending} onPress={() => collect.mutate(undefined)} />}
+              action={
+                <Row>
+                  <Button small title="Şimdi topla" icon="refresh" busy={collect.isPending} onPress={() => collect.mutate(undefined)} />
+                  {f === 'new' ? <Button small kind="ghost" title="Hepsini puanla" busy={reeval.isPending} onPress={() => reeval.mutate(undefined)} /> : null}
+                </Row>
+              }
             >
-              Yeni ilanlar günde üç kez toplanır. İstersen hemen toplatabilirsin.
+              İlanlar günde üç kez toplanır.
             </Empty>
           )
         }
@@ -214,21 +319,24 @@ export default function Feed() {
         <View style={styles.split}>
           <View style={[styles.master, { borderColor: c.border }]}>{list}</View>
           <View style={{ flex: 1 }}>
-            {sel ? <JobDetail key={sel} id={sel} embedded onSkipped={() => setSelected(null)} /> : <Empty icon="document-text-outline" title="Bir ilan seç">Soldaki listeden bir ilana dokun.</Empty>}
+            {sel ? <JobDetail key={sel} id={sel} embedded onSkipped={() => setSelected(null)} /> : <Empty icon="document-text-outline" title="Bir ilan seç">Soldaki listeden bir ilan aç.</Empty>}
           </View>
         </View>
       ) : (
         list
       )}
       <AddJobSheet visible={adding} onClose={() => setAdding(false)} />
+      <Intro />
     </>
   );
 }
 
-const Sep = () => <View style={{ height: space.md }} />;
 const styles = StyleSheet.create({
-  list: { padding: space.lg, paddingBottom: space.xxl * 2 },
-  chips: { gap: space.sm, paddingRight: space.lg },
+  list: { paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.xxl * 2, width: '100%', maxWidth: 760, alignSelf: 'center' },
+  chips: { gap: space.sm, paddingHorizontal: space.xs },
   split: { flex: 1, flexDirection: 'row' },
-  master: { width: 440, borderRightWidth: StyleSheet.hairlineWidth },
+  master: { width: 420, borderRightWidth: StyleSheet.hairlineWidth },
+  pending: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.lg, paddingVertical: space.lg, paddingHorizontal: space.xs, borderRadius: 6 },
+  group: { paddingTop: space.lg, paddingBottom: space.xs, paddingHorizontal: space.xs, borderBottomWidth: StyleSheet.hairlineWidth, marginBottom: space.xs },
 });

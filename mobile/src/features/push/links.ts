@@ -3,7 +3,7 @@ import { z } from 'zod';
 /** Bildirim `url` alanı: yalnızca bilinen uygulama içi yollar kabul edilir. */
 export const InAppUrl = z.union([
   z.string().regex(/^\/ilan\/[A-Za-z0-9_.:-]{1,128}$/),
-  z.string().regex(/^\/canli\/[A-Za-z0-9_-]{1,64}$/),
+  z.literal('/'),
   z.literal('/onay'),
   z.literal('/bildirimler'),
   z.literal('/platformlar'),
@@ -15,6 +15,8 @@ export function routeFor(data: unknown): InAppUrl | null {
   const raw = (data && typeof data === 'object' && 'url' in data ? (data as { url: unknown }).url : data) as unknown;
   if (typeof raw !== 'string') return null;
   const path = raw.trim().split(/[?#]/)[0].replace(/\/+$/, '') || raw;
+  // Eski sürümlerin canlı ekran bağlantısı: ekran kalktı, Akış'a düşer.
+  if (/^\/canli(\/|$)/.test(path)) return '/';
   const r = InAppUrl.safeParse(path);
   return r.success ? r.data : null;
 }

@@ -14,7 +14,8 @@ function googleServicesFile(): string | undefined {
   return fs.existsSync(abs) && fs.statSync(abs).isFile() ? abs : undefined;
 }
 
-const TEAL = '#0f766e';
+const INK = '#22406B';
+const PLEX = './node_modules/@expo-google-fonts/ibm-plex-sans';
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   const gsf = googleServicesFile();
@@ -23,11 +24,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     name: 'TechPark Hunter',
     slug: 'techparkhunter',
     scheme: 'techparkhunter',
-    version: '1.3.0',
+    version: '1.4.0',
     orientation: 'portrait',
     icon: './assets/icon.png',
     userInterfaceStyle: 'automatic',
-    backgroundColor: '#f3f8f7',
+    backgroundColor: '#F4F5F3',
     ios: {
       bundleIdentifier: 'dev.tunabasar.techparkhunter',
       supportsTablet: true,
@@ -35,9 +36,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       package: 'dev.tunabasar.techparkhunter',
-      versionCode: 5,
+      versionCode: 6,
       adaptiveIcon: {
-        backgroundColor: TEAL,
+        backgroundColor: INK,
         foregroundImage: './assets/android-icon-foreground.png',
         backgroundImage: './assets/android-icon-background.png',
         monochromeImage: './assets/android-icon-monochrome.png',
@@ -51,19 +52,24 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       'expo-secure-store',
       'expo-sharing',
       'expo-web-browser',
-      'expo-font',
+      [
+        'expo-font',
+        {
+          fonts: ['400Regular', '500Medium', '600SemiBold', '700Bold'].map((w) => `${PLEX}/${w}/IBMPlexSans_${w}.ttf`),
+        },
+      ],
       [
         'expo-splash-screen',
         {
           image: './assets/splash-icon.png',
           imageWidth: 160,
           resizeMode: 'contain',
-          backgroundColor: TEAL,
-          dark: { image: './assets/splash-icon.png', backgroundColor: '#0a1413' },
+          backgroundColor: INK,
+          dark: { image: './assets/splash-icon.png', backgroundColor: '#111315' },
         },
       ],
       'expo-document-picker',
-      ['expo-notifications', { color: '#0f766e', defaultChannel: 'default' }],
+      ['expo-notifications', { color: INK, defaultChannel: 'default' }],
       'expo-screen-orientation',
       ['expo-share-intent', { disableIOS: true, androidIntentFilters: ['text/*'] }],
       './plugins/withReleaseSigning',

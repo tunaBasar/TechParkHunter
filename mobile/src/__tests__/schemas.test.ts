@@ -75,6 +75,13 @@ test('Ayar formu doğrulaması', () => {
   expect(isTime('23:59')).toBe(true);
 });
 
+test('otomatik CV sınırı: eski sunucuda yoksa atlanır, varsa 0-20', () => {
+  const base = { ai_eval_threshold: '40', outreach_threshold: '70', daily_invite_limit: '10', daily_email_limit: '10', cv_retention_days: '30', phone_cv_cache: '10' };
+  expect(buildSettingsPayload({ ...base, auto_packet_daily_limit: '' } as never, []).payload?.auto_packet_daily_limit).toBeUndefined();
+  expect(buildSettingsPayload({ ...base, auto_packet_daily_limit: '5' } as never, []).payload?.auto_packet_daily_limit).toBe(5);
+  expect(buildSettingsPayload({ ...base, auto_packet_daily_limit: '21' } as never, []).errors.auto_packet_daily_limit).toBeTruthy();
+});
+
 test('Routing: görev anahtarları + models (yeni biçim) ve eski biçim', () => {
   const r = S.Routing.parse({ evaluate: null, cv: 'a1', cover_letter: null, answers: null, outreach: null, alerts: 'a1', enrich: null, validate: null, models: { cv: 'opus', alerts: null } });
   expect(r.cv).toBe('a1');
@@ -110,4 +117,17 @@ test('Faz B: kayıtlı cevaplar dizi ya da {items}, kimlik metne çevrilir', () 
 
 test('Faz B: save-url yanıtı', () => {
   expect(S.SaveUrlResult.parse({ job_id: 12, created: true }).job_id).toBe('12');
+});
+
+test('Activity bilinmeyen kind satırını atlar, eksik alanlarda çökmez', () => {
+  const a = S.Activity.parse({ date: '2026-12-09', provider: null, evaluated: 9, items: [
+    { kind: 'evaluated', text: 'Claude 9 ilanı değerlendirdi', at: 'x' },
+    { kind: 'uzaylı', text: 'bilinmez', at: 'x' },
+    { kind: 'packet_ready', job_id: 5, text: 'CV hazır', at: 'x' },
+    'bozuk',
+  ] });
+  expect(a.items.map((i) => i.kind)).toEqual(['evaluated', 'packet_ready']);
+  expect(a.items[1].job_id).toBe('5');
+  expect(a.provider ?? null).toBeNull();
+  expect(a.recommended).toBeNull();
 });

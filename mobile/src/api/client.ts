@@ -30,10 +30,6 @@ export function onUnauthorized(fn: (() => void) | null) {
 
 export const apiUrl = (path: string, server = session.server) => `${server}/api${path}`;
 
-/** Canlı görünüm WebSocket adresi (mobile-live kullanır). */
-export function liveSocketUrl(sessionId: string): string {
-  return `${apiUrl(`/live/${sessionId}`).replace(/^http/, 'ws')}?token=${encodeURIComponent(session.token ?? '')}`;
-}
 
 export function qs(params?: Record<string, string | number | boolean | null | undefined>): string {
   const parts: string[] = [];

@@ -8,7 +8,7 @@ import type { QueueItem } from '@/api/schemas';
 import { fmtDateTime } from '@/lib/format';
 import { useAction, useRefresh } from '@/lib/hooks';
 import { space, useTheme } from '@/theme';
-import { BottomBar, Button, Card, Checkbox, Chip, ConfirmSheet, Empty, ErrorBox, Field, IconButton, Loading, Notice, Pill, Row, Sheet, Stack, Toggle, Txt, type Tone } from '@/ui';
+import { BottomBar, Button, Checkbox, Chip, ConfirmSheet, Empty, ErrorBox, Field, IconButton, Loading, Notice, Pill, Row, Sheet, Stack, Toggle, Txt, type Tone } from '@/ui';
 import { useToast } from '@/ui/Toast';
 
 const NOTE_LIMIT = 300;
@@ -28,7 +28,7 @@ function ProgressBar({ value, max }: { value: number; max: number }) {
   const { c } = useTheme();
   const pct = max > 0 ? Math.round((value / max) * 100) : 0;
   return (
-    <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max, now: value }} style={{ height: 8, borderRadius: 4, backgroundColor: c.surface2, overflow: 'hidden' }}>
+    <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max, now: value }} style={{ height: 4, borderRadius: 2, backgroundColor: c.surface2, overflow: 'hidden' }}>
       <View style={{ width: `${pct}%`, height: '100%', backgroundColor: c.primary }} />
     </View>
   );
@@ -37,23 +37,24 @@ function ProgressBar({ value, max }: { value: number; max: number }) {
 function QueueCard({ r, selected, onToggle, onEdit, onRemove, onUnapprove }: { r: QueueItem; selected: boolean; onToggle: () => void; onEdit: () => void; onRemove: () => void; onUnapprove: () => void }) {
   const editable = isEditable(r);
   const [label, tone] = STATUS[r.status] ?? [r.status, 'skip'];
+  const { c } = useTheme();
   return (
-    <Card>
+    <View style={{ paddingVertical: space.md, gap: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
       <Row style={{ alignItems: 'flex-start' }}>
-        {editable ? <Checkbox checked={selected} onChange={onToggle} label={`${r.company} taslağını seç`} /> : <View style={{ width: 26 }} />}
+        {editable ? <Checkbox checked={selected} onChange={onToggle} label={`${r.company} taslağını seç`} /> : <View style={{ width: 24 }} />}
         <View style={{ flex: 1, minWidth: 0 }}>
           <Txt variant="title" numberOfLines={1}>
             {r.company || 'Şirket'}
           </Txt>
           <Txt variant="small" muted numberOfLines={1}>
             {r.to || r.to_addr || r.contact_name}
-            {r.contact_title ? ` · ${r.contact_title}` : ''}
+            {r.contact_title ? `, ${r.contact_title}` : ''}
           </Txt>
         </View>
         <Pill label={label} tone={tone} />
       </Row>
       {r.job_title ? <Txt variant="tiny" muted>{`İlan: ${r.job_title}`}</Txt> : null}
-      {r.subject ? <Txt variant="small" weight="700">{r.subject}</Txt> : null}
+      {r.subject ? <Txt variant="small" weight="600">{r.subject}</Txt> : null}
       <Txt variant="small" muted numberOfLines={3}>
         {r.body || (r.type === 'linkedin_invite' ? 'Notsuz davet' : '')}
       </Txt>
@@ -74,7 +75,7 @@ function QueueCard({ r, selected, onToggle, onEdit, onRemove, onUnapprove }: { r
         {r.status === 'approved' ? <IconButton icon="arrow-undo-outline" label={`${r.company} onayını geri al`} onPress={onUnapprove} /> : null}
         {editable || r.status === 'approved' ? <IconButton icon="trash-outline" color="danger" label={`${r.company} taslağını sil`} onPress={onRemove} /> : null}
       </Row>
-    </Card>
+    </View>
   );
 }
 
@@ -187,20 +188,20 @@ export default function Queue() {
       ) : null}
       {p?.login_wall && !p.linkedin_pause ? (
         <Notice kind="warn" action={<Button small title="Kaynaklar" onPress={() => router.push('/kaynaklar')} />}>
-          LinkedIn oturumu kapalı. İK araması ve davetler için Kaynaklar'dan giriş yap.
+          LinkedIn oturumu kapalı. İK araması ve davetler için Platformlar'dan giriş yap.
         </Notice>
       ) : null}
       {p?.note_quota_exhausted && type === 'linkedin_invite' ? (
         <Notice kind="warn">Ücretsiz LinkedIn hesabında not hakkı bitmiş görünüyor. Davetleri notsuz göndermek için taslakta "Notsuz gönder"i aç.</Notice>
       ) : null}
       {active && p && p.total > 0 ? (
-        <Card>
-          <Txt variant="small" weight="700">{`Gönderim sürüyor: ${p.sent} / ${p.total}`}</Txt>
+        <Stack gap={space.sm}>
+          <Txt variant="small" weight="600">{`Gönderim sürüyor: ${p.sent} / ${p.total}`}</Txt>
           <ProgressBar value={p.sent} max={p.total} />
           <Txt variant="tiny" muted>
-            Mesajlar birkaç dakika arayla ve günlük sınıra uyarak gider; sınır dolunca kalanlar yarına kalır.
+            Mesajlar birkaç dakika arayla ve günlük sınıra uyarak gider. Sınır dolunca kalanlar yarına kalır.
           </Txt>
-        </Card>
+        </Stack>
       ) : null}
       <Row>
         <Chip label="Mail" icon="mail-outline" selected={type === 'email'} onPress={() => { setType('email'); setSel(new Set()); }} />
@@ -262,7 +263,7 @@ export default function Queue() {
             {edit ? (
               <>
                 <Row>
-                  <Txt variant="h2" style={{ flex: 1 }}>{`Taslağı düzenle · ${edit.company}`}</Txt>
+                  <Txt variant="h2" style={{ flex: 1 }}>{`Taslağı düzenle, ${edit.company}`}</Txt>
                   <IconButton icon="close" label="Düzenlemeyi kapat" onPress={() => setEdit(null)} />
                 </Row>
                 {editor}

@@ -18,6 +18,11 @@ export const HelloMsg = z.object({
   frame: z.object({ url: z.string(), top: z.boolean() }).loose(),
   ats: z.string().nullable().catch(null),
   form: z.object({ fields: z.unknown(), file_inputs: z.unknown() }).loose().nullable().catch(null),
+  /** Form yoksa sayfadaki başvuru bağlantıları (en çok 3). Motor tıklamaz, kullanıcı seçer. */
+  open_links: z
+    .array(z.object({ text: z.string().catch(''), href: z.string() }).loose())
+    .catch([])
+    .transform((l) => l.filter((x) => /^https?:\/\//i.test(x.href)).slice(0, 3)),
 });
 
 export const FillResultMsg = z.object({

@@ -67,7 +67,7 @@ function FriendsBody() {
       <SectionTitle>Yeni davet</SectionTitle>
       <Card>
         <Stack>
-          <Field label="Not (isteğe bağlı)" value={note} onChangeText={setNote} hint="Kime verdiğini hatırlaman için." onSubmitEditing={() => create.mutate()} />
+          <Field label="Not" value={note} onChangeText={setNote} hint="Kime verdiğini hatırlaman için." onSubmitEditing={() => create.mutate()} />
           <Button title="Davet oluştur" icon="person-add-outline" kind="primary" busy={create.isPending} onPress={() => create.mutate()} />
         </Stack>
       </Card>
@@ -97,7 +97,7 @@ function FriendsBody() {
                 key={i.code}
                 icon="ticket-outline"
                 title={i.code}
-                subtitle={`${i.note || 'Notsuz'} · ${st === 'used' ? 'Kullanıldı' : `Son gün ${fmtDateTime(i.expires_at)}`}`}
+                subtitle={`${i.note || 'Notsuz'}, ${st === 'used' ? 'Kullanıldı' : `Son gün ${fmtDateTime(i.expires_at)}`}`}
                 right={
                   <Row gap={space.sm}>
                     <Pill label={INVITE_LABEL[st]} tone={TONE[st]} />
@@ -119,7 +119,7 @@ function FriendsBody() {
               key={String(u.id)}
               icon={u.is_admin ? 'shield-checkmark-outline' : 'person-outline'}
               title={u.name}
-              subtitle={`${u.email} · ${u.last_seen ? `Son görülme ${fmtDateTime(u.last_seen)}` : 'Hiç girmedi'}`}
+              subtitle={`${u.email}, ${u.last_seen ? `Son görülme ${fmtDateTime(u.last_seen)}` : 'Hiç girmedi'}`}
               right={canRemoveUser(user, u) ? <Button small kind="danger" title="Sil" onPress={() => setDelUser({ id: u.id, name: u.name })} /> : <Pill label="Sen" tone="primary" />}
             />
           ))}

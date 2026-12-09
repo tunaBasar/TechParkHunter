@@ -16,6 +16,8 @@ export type FrameState = {
   missing: FieldInfo[];
   files: { key: string; kind: 'cv' | 'cover_letter'; ok: boolean }[];
   finalStep: boolean;
+  seen: boolean;
+  openLinks: { text: string; href: string }[];
 };
 
 export type Frames = Record<string, FrameState>;
@@ -32,7 +34,7 @@ export type RouteAction =
   | { kind: 'error'; frameId: string; message: string };
 
 function blank(m: Meta): FrameState {
-  return { frameId: m.frameId, isMainFrame: m.isMainFrame, origin: m.sourceOrigin, url: '', ats: null, hasForm: false, fillSent: false, filled: [], missing: [], files: [], finalStep: false };
+  return { frameId: m.frameId, isMainFrame: m.isMainFrame, origin: m.sourceOrigin, url: '', ats: null, hasForm: false, fillSent: false, filled: [], missing: [], files: [], finalStep: false, seen: false, openLinks: [] };
 }
 
 /**
@@ -45,7 +47,7 @@ export function route(frames: Frames, meta: Meta, msg: EngineMsg, canFill: boole
   const actions: RouteAction[] = [];
   switch (msg.type) {
     case 'hello': {
-      f = { ...prev, url: msg.frame.url, ats: msg.ats, hasForm: prev.hasForm || msg.form !== null };
+      f = { ...prev, url: msg.frame.url, ats: msg.ats, hasForm: prev.hasForm || msg.form !== null, seen: true, openLinks: msg.open_links ?? [] };
       if (f.hasForm && !f.fillSent && canFill) {
         f = { ...f, fillSent: true };
         actions.push({ kind: 'send_fill', frameId: meta.frameId });
@@ -85,6 +87,13 @@ export function pendingFills(frames: Frames): string[] {
   return Object.values(frames).filter((f) => f.hasForm && !f.fillSent).map((f) => f.frameId);
 }
 
+/** Yeni yük (ör. CV hazırlandı) geldiğinde formlu çerçevelere `fill` yeniden gönderilsin. */
+export function resetFills(frames: Frames): Frames {
+  const out: Frames = {};
+  for (const [id, f] of Object.entries(frames)) out[id] = f.hasForm ? { ...f, fillSent: false } : f;
+  return out;
+}
+
 export function markFillSent(frames: Frames, ids: string[]): Frames {
   const out = { ...frames };
   for (const id of ids) if (out[id]) out[id] = { ...out[id], fillSent: true };
@@ -99,11 +108,17 @@ export type Totals = {
   filesOk: number;
   filesFailed: number;
   finalStep: boolean;
+  /** Motorun yüklendiği çerçeve sayısı; formu olmasa da. */
+  seen: number;
+  /** Form yoksa önerilen başvuru bağlantıları, tekilleştirilmiş. */
+  openLinks: { text: string; href: string }[];
 };
 
 export function totals(frames: Frames): Totals {
-  const t: Totals = { frames: 0, filled: 0, missing: 0, missingItems: [], filesOk: 0, filesFailed: 0, finalStep: false };
+  const t: Totals = { frames: 0, filled: 0, missing: 0, missingItems: [], filesOk: 0, filesFailed: 0, finalStep: false, seen: 0, openLinks: [] };
   for (const f of Object.values(frames)) {
+    if (f.seen) t.seen += 1;
+    for (const l of f.openLinks ?? []) if (t.openLinks.length < 3 && !t.openLinks.some((x) => x.href === l.href)) t.openLinks.push(l);
     if (!f.hasForm) continue;
     t.frames += 1;
     t.filled += f.filled.length;

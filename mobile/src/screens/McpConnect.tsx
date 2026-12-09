@@ -13,7 +13,7 @@ import { View } from 'react-native';
 const STEPS = [
   'claude.ai ya da telefondaki Claude uygulamasında Settings > Connectors sayfasını aç.',
   '“Add custom connector” de, adı “TechPark Hunter” yaz.',
-  'Aşağıdaki bağlayıcı adresini yapıştır, ekle. OAuth alanlarını boş bırak (otomatik kayıt).',
+  'Aşağıdaki bağlayıcı adresini yapıştır, ekle. OAuth alanlarını boş bırak, kayıt kendiliğinden yapılır.',
   'Açılan sayfada uygulama şifreni gir ve “İzin ver”e bas.',
 ];
 const when = (s: number | null) => (s ? fmtDateTime(s) : 'henüz yok');
@@ -70,7 +70,7 @@ export default function McpConnect() {
                 <Row>
                   <View style={{ flex: 1 }}>
                     <Txt variant="title">{c.name}</Txt>
-                    <Txt variant="tiny" muted>{`Bağlandı: ${when(c.connected_at)} · Son kullanım: ${when(c.last_used_at)}`}</Txt>
+                    <Txt variant="tiny" muted>{`Bağlandı: ${when(c.connected_at)}, Son kullanım: ${when(c.last_used_at)}`}</Txt>
                   </View>
                   <Button small kind="danger" title="İptal et" onPress={() => setTarget(c)} />
                 </Row>

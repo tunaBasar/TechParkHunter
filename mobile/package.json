@@ -1,8 +1,9 @@
 {
   "name": "techparkhunter-mobile",
-  "version": "1.0.0",
+  "version": "1.4.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@expo-google-fonts/ibm-plex-sans": "^0.4.1",
     "@expo/vector-icons": "^15.0.2",
     "@preeternal/react-native-cookie-manager": "^7.0.0",
     "@tanstack/react-query": "^5.108.6",

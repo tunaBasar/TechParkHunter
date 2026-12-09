@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { ActivityIndicator, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
 import { ApiError } from '@/api/client';
@@ -9,11 +8,11 @@ import { openCv, shareCv } from '@/lib/cvCache';
 import { errMsg, fmtDateTime } from '@/lib/format';
 import { useAction } from '@/lib/hooks';
 import { space, useTheme } from '@/theme';
-import { Button, Card, ConfirmSheet, Field, Notice, Pill, Row, Stack, Txt, success, type Tone } from '@/ui';
+import { Button, ConfirmSheet, Field, Notice, Pill, Row, Section, Stack, Txt, success, type Tone } from '@/ui';
 import { useToast } from '@/ui/Toast';
 
 const STATUS: Record<string, [string, Tone]> = {
-  generating: ['Hazırlanıyor…', 'maybe'],
+  generating: ['Hazırlanıyor', 'maybe'],
   ready: ['Hazır', 'apply'],
   failed: ['Hata', 'danger'],
   applied: ['Başvuruldu', 'info'],
@@ -32,31 +31,75 @@ function Disclosure({ title, children }: { title: string; children: React.ReactN
 
 export const packetKey = (jobId: string) => ['packet', jobId] as const;
 
-/** İlan detayındaki başvuru paketi: üret, durum yokla, CV, cover letter, cevaplar, doldur. */
-export default function PacketPanel({ jobId, company, title }: { jobId: string; company: string; title: string }) {
-  const router = useRouter();
-  const toast = useToast();
-  const qc = useQueryClient();
-  const { c } = useTheme();
-  const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings.get });
-  const q = useQuery({
+/** İlanın paketi; yoksa null. Üretim sürerken yoklar. Panel ve alt çubuk aynı sorguyu paylaşır. */
+export function usePacket(jobId: string) {
+  return useQuery({
     queryKey: packetKey(jobId),
     queryFn: async () => {
       try {
         return await api.packets.forJob(jobId);
       } catch (e) {
-        if (e instanceof ApiError && e.status === 404) return null; // paket yok
+        if (e instanceof ApiError && e.status === 404) return null;
         throw e;
       }
     },
-    // Arka planda üretim sürerken 2,5 sn'de bir yokla.
     refetchInterval: (query) => (query.state.data?.status === 'generating' ? 2500 : false),
   });
+}
+
+export function useCreatePacket(jobId: string) {
+  const toast = useToast();
+  const qc = useQueryClient();
+  return useAction((force: boolean) => api.packets.create(jobId, force), {
+    onSuccess: (pk: Packet) => qc.setQueryData(packetKey(jobId), pk),
+    onError: (e) => {
+      toast(e instanceof ApiError && e.status === 409 && /sağlayıcı/i.test(e.message) ? 'CV ve ön yazı görevi için sağlayıcı atanmamış.' : errMsg(e), 'err');
+      return true;
+    },
+  });
+}
+
+/** Başvur düğmesinin üstündeki tek satır: paket ne durumda, ne yapılabilir. */
+export function PacketLine({ jobId }: { jobId: string }) {
+  const { c } = useTheme();
+  const q = usePacket(jobId);
+  const create = useCreatePacket(jobId);
+  const p = q.data;
+  if (q.isLoading) return null;
+  const [dot, text]: [keyof typeof c, string] = !p
+    ? ['faint', 'CV ve ön yazı henüz yok']
+    : p.status === 'generating'
+      ? ['maybe', 'CV ve ön yazı hazırlanıyor']
+      : p.status === 'failed'
+        ? ['danger', 'CV hazırlanamadı']
+        : p.status === 'applied'
+          ? ['stageApplied', 'Başvuruldu']
+          : ['apply', p.warnings.length ? `CV ve ön yazı hazır, ${p.warnings.length} uyarı` : 'CV ve ön yazı hazır'];
+  return (
+    <Row style={{ width: '100%' }}>
+      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c[dot] }} />
+      <Txt variant="small" style={{ flex: 1 }} numberOfLines={1}>
+        {text}
+      </Txt>
+      {p?.status === 'generating' ? <ActivityIndicator size="small" color={c.maybe} /> : null}
+      {!p || p.status === 'failed' ? (
+        <Button small kind="ghost" title={p ? 'Tekrar dene' : 'Şimdi hazırla'} icon="documents-outline" busy={create.isPending} onPress={() => create.mutate(!!p)} />
+      ) : null}
+    </Row>
+  );
+}
+
+/** İlan detayındaki başvuru paketi: üret, durum yokla, CV, cover letter, cevaplar, doldur. */
+export default function PacketPanel({ jobId, company, title }: { jobId: string; company: string; title: string }) {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const { c } = useTheme();
+  const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings.get });
+  const q = usePacket(jobId);
   const p = q.data ?? null;
 
   const [cover, setCover] = useState('');
   const [answers, setAnswers] = useState<Answer[]>([]);
-  const [dupAsk, setDupAsk] = useState(false);
   const [askApplied, setAskApplied] = useState(false);
   const [prevStatus, setPrevStatus] = useState<string | null>(null);
 
@@ -78,26 +121,11 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
 
   const setPacket = (pk: Packet) => qc.setQueryData(packetKey(jobId), pk);
 
-  const create = useAction((force: boolean) => api.packets.create(jobId, force), {
-    onSuccess: setPacket,
-    onError: (e) => {
-      toast(e instanceof ApiError && e.status === 409 && /sağlayıcı/i.test(e.message) ? 'CV/cover letter görevi için sağlayıcı atanmamış.' : errMsg(e), 'err');
-      return true;
-    },
-  });
+  const create = useCreatePacket(jobId);
   const save = useAction(() => api.packets.patch(p!.id, { cover_letter: cover, answers }), {
     onSuccess: (pk) => {
       setPacket(pk);
       toast(pk.edit_warnings.length ? 'Kaydedildi, uyarıları kontrol et.' : 'Kaydedildi.', pk.edit_warnings.length ? 'err' : 'ok');
-    },
-  });
-  const fill = useAction((confirm: boolean) => api.packets.fill(p!.id, confirm), {
-    onSuccess: (r) => router.push({ pathname: '/canli/[id]', params: { id: r.session_id } }),
-    onError: (e) => {
-      if (e instanceof ApiError && e.status === 409 && /daha önce başvurulmuş/.test(e.message)) {
-        setDupAsk(true);
-        return true;
-      }
     },
   });
   const applied = useAction(() => api.packets.applied(p!.id), {
@@ -130,29 +158,22 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
   const st = p ? STATUS[p.status] ?? [p.status, 'skip'] : null;
 
   return (
-    <Card>
-      <Row>
-        <Txt variant="title" style={{ flex: 1 }} accessibilityRole="header">
-          Başvuru paketi
-        </Txt>
-        {st ? <Pill label={st[0]} tone={st[1]} /> : null}
-      </Row>
+    <Section title="CV ve ön yazı" right={st ? <Pill label={st[0]} tone={st[1]} /> : null}>
 
-      {q.isLoading ? <Txt muted>Yükleniyor…</Txt> : null}
+      {q.isLoading ? <Txt muted>Yükleniyor</Txt> : null}
       {q.isError ? <Notice kind="err" action={<Button small title="Tekrar dene" onPress={() => q.refetch()} />}>{errMsg(q.error)}</Notice> : null}
 
       {q.isSuccess && !p ? (
         <Stack>
           <Txt variant="small" muted>
-            İlana özel CV (tek sayfa PDF), cover letter ve form cevapları Hayat Belgenden hazırlanır. Belgede olmayan hiçbir iddia eklenmez.
+            Bu ilana özel tek sayfalık CV, ön yazı ve form cevapları Hayat Belgenden yazılır. Belgede olmayan bir şey eklenmez.
           </Txt>
-          <Button title="Paket hazırla" kind="primary" icon="documents-outline" busy={create.isPending} onPress={() => create.mutate(false)} />
         </Stack>
       ) : null}
 
       {p?.status === 'generating' ? (
         <Notice kind="info" icon="hourglass-outline">
-          CV, cover letter ve cevaplar yazılıp doğrulanıyor. Bu birkaç dakika sürebilir; ekrandan çıkabilirsin.
+          CV, ön yazı ve cevaplar yazılıp doğrulanıyor. Birkaç dakika sürebilir, ekrandan çıkabilirsin.
         </Notice>
       ) : null}
 
@@ -172,7 +193,7 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
           ))}
           <Row style={{ flexWrap: 'wrap' }}>
             <Button small title="CV'yi aç" icon="document-text-outline" busy={cvBusy === 'open'} disabled={!p.cv_url} onPress={() => cv('open')} />
-            <Button small title="Paylaş / kaydet" icon="share-outline" busy={cvBusy === 'share'} disabled={!p.cv_url} onPress={() => cv('share')} />
+            <Button small title="Paylaş" icon="share-outline" busy={cvBusy === 'share'} disabled={!p.cv_url} onPress={() => cv('share')} />
             <Txt variant="tiny" muted>
               Dil: {p.lang === 'tr' ? 'Türkçe' : 'İngilizce'}
             </Txt>
@@ -186,7 +207,7 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
                     {r.text}
                   </Txt>
                   <Txt variant="tiny" muted>
-                    {[r.section, ...r.reasons].filter(Boolean).join(' · ')}
+                    {[r.section, ...r.reasons].filter(Boolean).join(', ')}
                   </Txt>
                 </View>
               ))}
@@ -210,7 +231,7 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
             </Disclosure>
           ) : null}
 
-          <Field label="Cover letter" multiline value={cover} onChangeText={setCover} editable={editable} style={{ minHeight: 220 }} />
+          <Field label="Ön yazı" multiline value={cover} onChangeText={setCover} editable={editable} style={{ minHeight: 220 }} />
           {answers.length ? (
             <Txt variant="small" weight="700">
               Form cevapları
@@ -219,7 +240,8 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
           {answers.map((a, i) => (
             <Field
               key={`${a.key}-${i}`}
-              label={`${a.question || a.key}${a.source === 'profile' ? ' (Arama Profilinden)' : ''}`}
+              label={a.question || a.key}
+              hint={a.source === 'profile' ? 'Arama Profilinden alındı' : undefined}
               multiline
               style={{ minHeight: 72 }}
               value={a.answer}
@@ -243,29 +265,13 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
           {editable ? (
             <Stack gap={space.sm}>
               <Button title={dirty ? 'Düzenlemeleri kaydet' : 'Kaydedildi'} icon="save-outline" disabled={!dirty} busy={save.isPending} onPress={() => save.mutate(undefined)} />
-              <Button title="Sunucu tarayıcısında doldur" icon="desktop-outline" busy={fill.isPending} onPress={() => fill.mutate(false)} />
-              <Txt variant="tiny" muted>
-                Form sunucudaki tarayıcıda doldurulur ve son adımda durur. “Başvur”a canlı görünümde sen basarsın.
-              </Txt>
-              <Button title="Başvurdum (elle kaydet)" kind="ghost" icon="checkmark-done-outline" onPress={() => setAskApplied(true)} />
+              <Button title="Başvurdum olarak işaretle" kind="ghost" icon="checkmark-done-outline" onPress={() => setAskApplied(true)} />
             </Stack>
           ) : null}
           {p.status === 'applied' ? <Notice kind="ok">{`Başvuruldu: ${fmtDateTime(p.applied_at)}`}</Notice> : null}
         </Stack>
       ) : null}
 
-      <ConfirmSheet
-        visible={dupAsk}
-        title="Bu şirkete daha önce başvurdun"
-        text={`${p?.company || company} şirketine daha önce başvuru kaydı var. Yine de formu doldurayım mı?`}
-        confirmLabel="Evet, doldur"
-        busy={fill.isPending}
-        onClose={() => setDupAsk(false)}
-        onConfirm={() => {
-          setDupAsk(false);
-          fill.mutate(true);
-        }}
-      />
       <ConfirmSheet
         visible={askApplied}
         title="Başvuru kaydedilsin mi?"
@@ -275,6 +281,6 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
         onClose={() => setAskApplied(false)}
         onConfirm={() => applied.mutate(undefined)}
       />
-    </Card>
+    </Section>
   );
 }

@@ -96,14 +96,14 @@ export default function Providers() {
                 <View style={{ flex: 1 }}>
                   <Txt variant="title">{p.label}</Txt>
                   <Txt variant="tiny" muted>
-                    {[PROVIDER_TYPES[p.type]?.label ?? p.type, p.mode === 'cli' ? 'CLI / abonelik' : 'API anahtarı', p.model, p.has_secret ? 'anahtar kayıtlı' : ''].filter(Boolean).join(' · ')}
+                    {[PROVIDER_TYPES[p.type]?.label ?? p.type, p.mode === 'cli' ? 'CLI / abonelik' : 'API anahtarı', p.model, p.has_secret ? 'anahtar kayıtlı' : ''].filter(Boolean).join(', ')}
                   </Txt>
                 </View>
                 <Pill label={l} tone={tone} />
               </Row>
               {p.last_error ? <Notice kind="err">{p.last_error}</Notice> : null}
               {rb?.note ? <Txt variant="small" muted>{rb.note}</Txt> : null}
-              <Button small kind="ghost" icon="sparkles-outline" title="Tüm önerileri uygula" onPress={() => setPresetFor(p)} style={{ alignSelf: 'flex-start' }} />
+              <Button small kind="ghost" icon="refresh" title="Tüm önerileri uygula" onPress={() => setPresetFor(p)} style={{ alignSelf: 'flex-start' }} />
               <Row>
                 <Button small style={{ flex: 1 }} title="Bağlantıyı dene" icon="flash-outline" busy={test.isPending && test.variables?.id === p.id} onPress={() => test.mutate(p)} />
                 <IconButton icon="trash-outline" color="danger" label={`${p.label} sağlayıcısını sil`} onPress={() => setDel(p)} />
@@ -129,7 +129,7 @@ export default function Providers() {
             const think = r.thinking?.[k] ?? null;
             const rec = recFor(recs.data, p)?.tasks[k];
             const differs = !!rec && (rec.model !== (model ?? '') || (rec.thinking ?? null) !== think);
-            const now = p ? [p.label, model, think ? `düşünme ${THINK[think] ?? think}` : null].filter(Boolean).join(' · ') : 'Atanmadı';
+            const now = p ? [p.label, model, think ? `düşünme ${THINK[think] ?? think}` : null].filter(Boolean).join(', ') : 'Atanmadı';
             return (
               <View key={k}>
                 <ListRow title={label} subtitle={`${hint}\n${now}`} chevron onPress={() => openTask(k)} />
@@ -164,7 +164,7 @@ export default function Providers() {
         </Row>
         {pickProv ? (
           <>
-            <Field label="Model (isteğe bağlı)" hint="Boş bırakırsan sağlayıcının varsayılan modeli kullanılır." value={pickModel} onChangeText={setPickModel} autoCapitalize="none" autoCorrect={false} placeholder="ör. opus, sonnet" />
+            <Field label="Model" hint="Boş bırakırsan sağlayıcının varsayılan modeli kullanılır." value={pickModel} onChangeText={setPickModel} autoCapitalize="none" autoCorrect={false} placeholder="opus, sonnet" />
             <Txt variant="small" weight="700">Düşünme seviyesi</Txt>
             <Row style={{ flexWrap: 'wrap' }}>
               <Chip label="Varsayılan" selected={pickThink == null} onPress={() => setPickThink(null)} />

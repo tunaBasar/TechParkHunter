@@ -7,7 +7,7 @@ import { useAuth } from '@/lib/auth';
 import { errMsg } from '@/lib/format';
 import { MIN_PW, validateRegister, validateSetup } from '@/lib/account';
 import { DEFAULT_SERVER, normalizeServer } from '@/lib/storage';
-import { Button, Card, Field, Notice, Screen, Stack, Txt } from '@/ui';
+import { Button, Field, Notice, Screen, Stack, Txt } from '@/ui';
 import { space } from '@/theme';
 
 /**
@@ -68,13 +68,13 @@ export default function Login() {
         <View style={styles.head}>
           <Image source={require('../../assets/icon.png')} style={styles.logo} accessibilityIgnoresInvertColors accessible={false} />
           <Txt variant="h1">TechPark Hunter</Txt>
-          <Txt muted style={{ textAlign: 'center' }}>
+          <Txt muted>
             {setup ? 'İlk kurulum: kurulum kodunu gir, yönetici hesabını oluştur.' : register ? 'Davet kodunla hesap oluştur.' : 'Devam etmek için giriş yap.'}
           </Txt>
         </View>
 
         {advanced ? (
-        <Card>
+        <View style={styles.box}>
           {editing ? (
             <Stack>
               <Field
@@ -97,7 +97,7 @@ export default function Login() {
               <Button small title="Değiştir" icon="create-outline" kind="ghost" onPress={() => setEditing(true)} style={{ alignSelf: 'flex-start' }} />
             </Stack>
           )}
-        </Card>
+        </View>
         ) : null}
 
         {!editing && status.isError ? (
@@ -107,7 +107,7 @@ export default function Login() {
         ) : null}
 
         {!editing && status.data ? (
-          <Card>
+          <View style={styles.box}>
             <Stack>
               {setup && status.data.setup_code_required ? (
                 <Field
@@ -147,7 +147,7 @@ export default function Login() {
                 error={!signup ? fieldErr : undefined}
               />
               {signup ? (
-                <Field label="Şifre (tekrar)" value={pw2} onChangeText={setPw2} secureTextEntry autoCapitalize="none" autoComplete="new-password" error={fieldErr} onSubmitEditing={submit} />
+                <Field label="Şifre tekrar" value={pw2} onChangeText={setPw2} secureTextEntry autoCapitalize="none" autoComplete="new-password" error={fieldErr} onSubmitEditing={submit} />
               ) : null}
               {err ? <Notice kind="err">{err}</Notice> : null}
               <Button title={setup ? 'Kurulumu tamamla' : register ? 'Kayıt ol' : 'Giriş yap'} kind="primary" busy={busy} onPress={submit} />
@@ -163,16 +163,17 @@ export default function Login() {
                 />
               ) : null}
             </Stack>
-          </Card>
+          </View>
         ) : null}
-        {!advanced ? <Button small kind="ghost" title="Gelişmiş: sunucu adresi" icon="settings-outline" onPress={() => setAdvanced(true)} style={{ alignSelf: 'center' }} /> : null}
-        {!editing && status.isLoading ? <Txt muted style={{ textAlign: 'center' }}>Sunucuya bağlanılıyor…</Txt> : null}
+        {!advanced ? <Button small kind="ghost" title="Sunucu adresini değiştir" onPress={() => setAdvanced(true)} style={{ alignSelf: 'flex-start' }} /> : null}
+        {!editing && status.isLoading ? <Txt muted>Sunucuya bağlanılıyor</Txt> : null}
       </Screen>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  head: { alignItems: 'center', gap: space.sm, marginTop: space.xl, marginBottom: space.md },
-  logo: { width: 72, height: 72, borderRadius: 18, marginBottom: space.sm },
+  head: { alignItems: 'flex-start', gap: space.xs, marginTop: space.xxl, marginBottom: space.md, width: '100%', maxWidth: 420, alignSelf: 'center' },
+  logo: { width: 40, height: 40, borderRadius: 8, marginBottom: space.md },
+  box: { width: '100%', maxWidth: 420, alignSelf: 'center' },
 });

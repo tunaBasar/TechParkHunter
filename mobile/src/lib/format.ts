@@ -57,3 +57,95 @@ export const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Bir şe
 
 /** "08:30" biçimi. */
 export const isTime = (s: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+
+/** Göreli gün: "bugün", "dün", "3 gün önce", eskiyse tarih. */
+export function ago(s: string | null | undefined, now: Date = new Date()): string {
+  if (!s) return '';
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return '';
+  const day = (x: Date) => Math.floor(new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime() / 86400000);
+  const n = day(now) - day(d);
+  if (n <= 0) {
+    const h = Math.floor((now.getTime() - d.getTime()) / 3600000);
+    if (h >= 1) return `${h} saat önce`;
+    const m = Math.floor((now.getTime() - d.getTime()) / 60000);
+    return m >= 1 ? `${m} dakika önce` : 'az önce';
+  }
+  if (n === 1) return 'dün';
+  if (n < 7) return `${n} gün önce`;
+  return d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
+}
+
+export const isToday = (s: string | null | undefined, now: Date = new Date()) => {
+  const d = s ? new Date(s) : null;
+  return !!d && !Number.isNaN(d.getTime()) && d.toDateString() === now.toDateString();
+};
+
+/** Kaynak ve başvuru kanalı adları için tek eşleme tablosu. */
+const SOURCES: Record<string, string> = {
+  linkedin: 'LinkedIn',
+  linkedin_easy_apply: 'LinkedIn',
+  easy_apply: 'LinkedIn',
+  email: 'E-posta',
+  'e-posta': 'E-posta',
+  eposta: 'E-posta',
+  mail: 'E-posta',
+  teknopark: 'Teknopark',
+  indeed: 'Indeed',
+  kariyernet: 'Kariyer.net',
+  'kariyer.net': 'Kariyer.net',
+  kariyer: 'Kariyer.net',
+  youthall: 'Youthall',
+  secretcv: 'Secretcv',
+  remoteok: 'RemoteOK',
+  jobgether: 'Jobgether',
+  shared: 'Paylaştığın',
+  share: 'Paylaştığın',
+  manual: 'Elle eklendi',
+  form: 'Form',
+  web: 'Form',
+  ats: 'Form',
+};
+const PREFIX: [RegExp, string][] = [
+  [/^wwr/, 'We Work Remotely'],
+  [/^weworkremotely/, 'We Work Remotely'],
+  [/^indeed/, 'Indeed'],
+  [/^linkedin/, 'LinkedIn'],
+  [/^kariyer/, 'Kariyer.net'],
+  [/^remoteok/, 'RemoteOK'],
+  [/^jobgether/, 'Jobgether'],
+  [/teknokent|teknopark|technopark|tekno/, 'Teknokent'],
+];
+const host = (url?: string | null) => {
+  const m = /^https?:\/\/([^/?#:]+)/i.exec(url ?? '');
+  return m ? m[1].replace(/^www\./, '') : '';
+};
+/** Kaynak kodundan sitenin gerçek adı; bilinmiyorsa ilanın alan adı, o da yoksa kod. */
+export function sourceName(s: string | null | undefined, url?: string | null): string {
+  const k = (s ?? '').trim().toLowerCase();
+  if (SOURCES[k]) return SOURCES[k];
+  for (const [re, name] of PREFIX) if (re.test(k)) return name;
+  return host(url) || s || '';
+}
+
+/** Boş olmayan parçaları virgülle birleştirir. */
+export const meta = (...parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(', ');
+
+const JUNK_TITLE = /^(ilanı görüntüle|ilani goruntule|view job|see job|apply|başvur|detaylar?)$/i;
+
+/** Akış kartı için temiz alanlar; boş ya da anlamsız değerler için düzgün düşüş. */
+export function cardModel(job: Pick<Job, 'title' | 'company' | 'location' | 'source' | 'url' | 'posted_at' | 'collected_at' | 'ai_eval'>, now: Date = new Date()) {
+  const e = evalOf(job);
+  const title = (job.title ?? '').trim();
+  const company = (job.company ?? '').trim();
+  return {
+    title: title && !JUNK_TITLE.test(title.toLocaleLowerCase('tr')) ? title : '',
+    company,
+    location: (job.location ?? '').trim(),
+    site: sourceName(job.source, job.url),
+    when: ago(job.posted_at || job.collected_at, now),
+    score: e.decision ? e.score : null,
+    evaluated: !!e.decision,
+    why: e.reason || e.reasons[0] || '',
+  };
+}

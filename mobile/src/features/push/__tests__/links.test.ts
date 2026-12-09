@@ -4,7 +4,8 @@ import { compareVersions, isNewer, resolveApkUrl, routeFor } from '../links';
 describe('routeFor', () => {
   it('geçerli yollar', () => {
     expect(routeFor({ url: '/ilan/abc-123' })).toBe('/ilan/abc-123');
-    expect(routeFor({ url: '/canli/3f2a9c' })).toBe('/canli/3f2a9c');
+    expect(routeFor({ url: '/canli/3f2a9c' })).toBe('/');
+    expect(routeFor({ url: '/canli/eski?x=1' })).toBe('/');
     expect(routeFor({ url: '/onay' })).toBe('/onay');
     expect(routeFor('/onay/')).toBe('/onay');
     expect(routeFor({ url: '/ilan/9?x=1' })).toBe('/ilan/9');

@@ -1,5 +1,5 @@
 import { parseEngineMsg, FillContext, FillProfile, encodeCmd } from '../protocol';
-import { route, pendingFills, markFillSent, totals, type Frames, type Meta } from '../bridge';
+import { route, pendingFills, markFillSent, resetFills, totals, type Frames, type Meta } from '../bridge';
 import { eaReduce, eaErrorText, INVALID_TEXT, type EaState } from '../easyApply';
 import { bytesToBase64, cvFileName } from '../api';
 
@@ -126,5 +126,30 @@ describe('yardımcılar', () => {
   it('CV dosya adı', () => {
     expect(cvFileName({ full_name: 'Çağrı Şen' })).toBe('Cagri_Sen_CV.pdf');
     expect(cvFileName({})).toBe('CV.pdf');
+  });
+});
+
+describe('form yoksa başvuru bağlantıları', () => {
+  it('open_links okunur, http olmayanlar ve 3 üstü atılır, eksikse boş', () => {
+    const m = parseEngineMsg(
+      j({ type: 'hello', frame: { url: 'u', top: true }, ats: null, form: null, open_links: [
+        { text: 'Apply', href: 'https://gitlab.com/jobs/1' },
+        { text: 'x', href: 'javascript:alert(1)' },
+        { text: 'a', href: 'https://a' }, { text: 'b', href: 'https://b' }, { text: 'c', href: 'https://c' },
+      ] }),
+    )!;
+    const r = route({}, top, m, true);
+    const t = totals(r.frames);
+    expect(t.frames).toBe(0);
+    expect(t.seen).toBe(1);
+    expect(t.openLinks.map((l) => l.href)).toEqual(['https://gitlab.com/jobs/1', 'https://a', 'https://b']);
+    const old = parseEngineMsg(j({ type: 'hello', frame: { url: 'u', top: true }, ats: null, form: null }))!;
+    expect(totals(route({}, top, old, true).frames).openLinks).toEqual([]);
+  });
+  it('CV gelince formlu çerçevelere fill yeniden gider', () => {
+    const h = parseEngineMsg(j({ type: 'hello', frame: { url: 'u', top: false }, ats: null, form: { fields: [], file_inputs: [] } }))!;
+    const f = route({}, ifr, h, true).frames;
+    expect(pendingFills(f)).toEqual([]);
+    expect(pendingFills(resetFills(f))).toEqual(['f2']);
   });
 });

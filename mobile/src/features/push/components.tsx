@@ -7,7 +7,7 @@ import { font, useTheme } from '@/theme';
 import { openApk, useAppUpdate, useDeviceState, usePushStatus, useUnreadCount } from './usePush';
 
 const DEVICE_TEXT = {
-  pending: 'Kontrol ediliyor…',
+  pending: 'Kontrol ediliyor',
   registered: 'Açık (bu cihaz kayıtlı)',
   no_firebase: 'Firebase kurulmadı: bildirimler uygulama açıkken gelir',
   denied: 'İzin verilmedi: Android ayarlarından aç',
@@ -15,7 +15,7 @@ const DEVICE_TEXT = {
   error: 'Kayıt başarısız, sonra tekrar denenecek',
 } as const;
 
-/** Ayarlar için tek satır: "Bildirim: …" */
+/** Ayarlar için tek satır: "Bildirim: " */
 export function PushStatusRow() {
   const dev = useDeviceState();
   const st = usePushStatus();
@@ -25,7 +25,7 @@ export function PushStatusRow() {
   return (
     <ListRow
       icon="notifications-outline"
-      title={`Bildirim${unread ? ` · ${unread} okunmamış` : ''}`}
+      title={`Bildirim${unread ? `, ${unread} okunmamış` : ''}`}
       subtitle={sub}
       onPress={() => router.push('/bildirimler' as never)}
       chevron
@@ -69,7 +69,7 @@ export function AppUpdateCard() {
         action={<Button small kind="primary" icon="download-outline" title="APK'yı indir" onPress={() => openApk(v.apk_url!, (m) => toast(m, 'err'))} />}
       >
         <Txt weight="700" style={{ fontSize: font.body }}>{`Yeni sürüm var: ${v.version}`}</Txt>
-        <Txt variant="small" muted>{`Yüklü: ${v.current}${v.notes ? ` · ${v.notes}` : ''}`}</Txt>
+        <Txt variant="small" muted>{`Yüklü: ${v.current}${v.notes ? `, ${v.notes}` : ''}`}</Txt>
       </Notice>
     </Card>
   );

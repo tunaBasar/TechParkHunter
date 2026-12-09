@@ -4,24 +4,26 @@ import { api } from '@/api';
 import { useAuth } from '@/lib/auth';
 import { AppUpdateCard } from '@/features/push';
 import { showFriends } from '@/lib/account';
-import { Card, ListRow, Pill, Screen, SectionTitle, Txt, type IconName } from '@/ui';
+import { View } from 'react-native';
+import { space } from '@/theme';
+import { ListRow, Pill, Screen, Section, Txt, type IconName } from '@/ui';
 
 const ITEMS: [Href, string, IconName, string][] = [
   ['/basvuran', 'Başvuran bilgileri', 'id-card-outline', 'Formlara ve CV başlığına girer'],
   ['/kayitli-cevaplar' as Href, 'Kayıtlı cevaplar', 'chatbox-ellipses-outline', 'Formlarda yazdığın cevaplar'],
   ['/hayat-belgesi', 'Hayat Belgesi', 'document-text-outline', 'Belgeler ve zenginleştirme önerileri'],
-  ['/profil', 'Arama Profili', 'compass-outline', 'Tercihlerin, her yapay zeka işine eklenir'],
+  ['/profil', 'Arama Profili', 'compass-outline', 'Ne aradığın, her puanlamada kullanılır'],
 ];
 export const ACCOUNT: [Href, string, IconName, string][] = [
-  ['/hesap' as Href, 'Hesap', 'person-circle-outline', 'Şifre, dışa aktarma, çıkış, hesabı sil'],
+  ['/hesap' as Href, 'Hesap', 'person-circle-outline', 'Şifre, verini indir, çıkış'],
 ];
 export const FRIENDS: [Href, string, IconName, string] = ['/arkadaslar' as Href, 'Arkadaşlar', 'people-outline', 'Davetler ve kullanıcılar'];
 const SYSTEM: [Href, string, IconName, string][] = [
   ['/saglayicilar', 'Sağlayıcılar', 'hardware-chip-outline', 'Yapay zeka anahtarları ve görev ataması'],
   ['/platformlar' as Href, 'Platformlar', 'link-outline', 'Site girişleri ve oturum durumu'],
-  ['/kaynaklar', 'Kaynaklar ve alarmlar', 'radio-outline', 'İlan siteleri ve iş alarmları'],
+  ['/kaynaklar', 'Kaynaklar', 'radio-outline', 'İlan siteleri ve iş alarmları'],
   ['/firmalar', 'Teknokent firmaları', 'business-outline', 'Firma arama ve detay'],
-  ['/claude', 'Claude bağlayıcısı', 'extension-puzzle-outline', 'Claude’dan erişim (MCP)'],
+  ['/claude', 'Claude bağlayıcısı', 'extension-puzzle-outline', 'Claude içinden ilanlara eriş'],
   ['/ayarlar', 'Ayarlar', 'settings-outline', 'Eşikler, saatler, limitler, yedek, çıkış'],
   ['/kurulum', 'Kurulum sihirbazı', 'rocket-outline', 'İlk kurulum adımlarını yeniden aç'],
 ];
@@ -55,16 +57,14 @@ export default function Me() {
   return (
     <Screen keyboard={false}>
       <AppUpdateCard />
-      <Card>
-        <Txt variant="title">{user?.name ?? ''}</Txt>
+      <View style={{ gap: 2, paddingBottom: space.sm }}>
+        <Txt variant="h1">{user?.name || 'Ben'}</Txt>
         <Txt muted selectable>{user?.email ?? ''}</Txt>
-      </Card>
-      <Card style={{ paddingVertical: 0 }}>{rows(showFriends(user) ? [...ACCOUNT, FRIENDS] : ACCOUNT)}</Card>
-      <SectionTitle>Profilim</SectionTitle>
-      <Card style={{ paddingVertical: 0 }}>{rows(ITEMS)}</Card>
-      <SectionTitle>Sistem</SectionTitle>
-      <Card style={{ paddingVertical: 0 }}>{rows(SYSTEM)}</Card>
-      <Txt variant="tiny" muted style={{ textAlign: 'center', marginTop: 8 }}>
+      </View>
+      <Section title="Başvuru için">{rows(ITEMS)}</Section>
+      <Section title="Arama ve bağlantılar">{rows(SYSTEM)}</Section>
+      <Section title="Hesap">{rows(showFriends(user) ? [...ACCOUNT, FRIENDS] : ACCOUNT)}</Section>
+      <Txt variant="tiny" color="faint" style={{ marginTop: space.sm }}>
         {`Sunucu: ${server}`}
       </Txt>
     </Screen>

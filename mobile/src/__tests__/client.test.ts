@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ApiError, configure, liveSocketUrl, onUnauthorized, qs, request } from '@/api/client';
+import { ApiError, configure, onUnauthorized, qs, request } from '@/api/client';
 import { api } from '@/api';
 
 const mockFetch = jest.fn();
@@ -38,7 +38,7 @@ test('giriş uçları token göndermez ve verilen sunucuyu kullanır', async () 
 
 test('backend detail mesajını ApiError olarak atar', async () => {
   mockFetch.mockResolvedValue(res(409, { detail: 'Bu ilana zaten başvuruldu.' }));
-  await expect(api.packets.fill('p1')).rejects.toMatchObject({ status: 409, message: 'Bu ilana zaten başvuruldu.' });
+  await expect(api.packets.applied('p1')).rejects.toMatchObject({ status: 409, message: 'Bu ilana zaten başvuruldu.' });
 });
 
 test('401 token’ı siler ve onUnauthorized çağırır', async () => {
@@ -47,7 +47,6 @@ test('401 token’ı siler ve onUnauthorized çağırır', async () => {
   mockFetch.mockResolvedValue(res(401, { detail: 'Oturum geçersiz' }));
   await expect(api.settings.get()).rejects.toBeInstanceOf(ApiError);
   expect(cb).toHaveBeenCalledTimes(1);
-  expect(liveSocketUrl('s1')).toBe('wss://srv.test/api/live/s1?token=');
   onUnauthorized(null);
 });
 

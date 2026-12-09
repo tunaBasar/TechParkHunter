@@ -16,21 +16,26 @@ import { space } from '@/theme';
 import { Button, Card, Chip, Toggle, ConfirmSheet, ErrorBox, Field, ListRow, Loading, Notice, Row, Screen, SectionTitle, Stack, Txt } from '@/ui';
 import { useToast } from '@/ui/Toast';
 
-type NumKey = 'ai_eval_threshold' | 'outreach_threshold' | 'daily_invite_limit' | 'daily_email_limit' | 'cv_retention_days' | 'phone_cv_cache';
+type NumKey = 'auto_packet_daily_limit' | 'ai_eval_threshold' | 'outreach_threshold' | 'daily_invite_limit' | 'daily_email_limit' | 'cv_retention_days' | 'phone_cv_cache';
 export const NUM: [NumKey, string, string, number, number][] = [
+  ['auto_packet_daily_limit', 'Günde en çok kaç ilana CV hazırlansın', 'Yapay zeka uygun bulduğu ilanlar için CV ve ön yazıyı kendiliğinden hazırlar. 0 kapatır.', 0, 20],
   ['ai_eval_threshold', 'Yapay zeka değerlendirme eşiği', 'Bu ATS puanının üstündeki ilanlar yapay zekaya gider.', 0, 100],
   ['outreach_threshold', 'Outreach eşiği', 'Yapay zeka puanı bunun üstündeki ilanlar için İK mail ve davet taslağı hazırlanır.', 0, 100],
   ['daily_invite_limit', 'Günlük LinkedIn daveti sınırı', '', 0, 100],
   ['daily_email_limit', 'Günlük mail sınırı', '', 0, 100],
-  ['cv_retention_days', 'CV saklama süresi (gün)', 'Gönderilmemiş paketlerin CV’leri bu süreden sonra silinir.', 1, 365],
+  ['cv_retention_days', 'CV saklama süresi, gün', 'Gönderilmemiş paketlerin CV’leri bu süreden sonra silinir.', 1, 365],
   ['phone_cv_cache', 'Telefonda tutulacak CV sayısı', 'Son açılan PDF’ler cihazda saklanır, yenisi gelince en eskisi silinir.', 1, 50],
 ];
 
+/** Eski sunucuda olmayabilen alanlar: yoksa formda gösterilmez, gövdeye girmez. */
+const OPTIONAL = new Set<NumKey>(['auto_packet_daily_limit']);
+
 /** Formu doğrular; hata yoksa PUT gövdesini döner. */
-export function buildSettingsPayload(form: Record<NumKey, string>, times: string[]): { payload?: Partial<SettingsT>; errors: Record<string, string> } {
+export function buildSettingsPayload(form: Partial<Record<NumKey, string>>, times: string[]): { payload?: Partial<SettingsT>; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
   const payload: Partial<SettingsT> = {};
   for (const [k, label, , min, max] of NUM) {
+    if (form[k] === undefined || (form[k] === '' && OPTIONAL.has(k))) continue;
     const v = Number(form[k]);
     if (form[k] === '' || !Number.isInteger(v) || v < min || v > max) errors[k] = `${label}: ${min}-${max} arası tam sayı olmalı.`;
     else payload[k] = v;
@@ -98,8 +103,8 @@ function GmailCard() {
   return (
     <Card>
       <Txt variant="small" muted>Mail gönderimi ve gelen kutusu takibi için. Uygulama şifresi şifreli saklanır, bir daha gösterilmez.</Txt>
-      <Field label={`Gmail adresi${isSet('gmail_address') ? ' (kayıtlı)' : ''}`} value={addr} onChangeText={setAddr} keyboardType="email-address" autoCapitalize="none" autoComplete="email" placeholder={isSet('gmail_address') ? 'Değiştirmek için yeni adres yaz' : 'ornek@gmail.com'} />
-      <Field label={`Uygulama şifresi${isSet('gmail_app_password') ? ' (kayıtlı)' : ''}`} value={pwd} onChangeText={setPwd} secureTextEntry autoCapitalize="none" autoComplete="off" hint="Google Hesabı > Güvenlik > Uygulama şifreleri (16 karakter)." />
+      <Field label={`Gmail adresi${isSet('gmail_address') ? ', kayıtlı' : ''}`} value={addr} onChangeText={setAddr} keyboardType="email-address" autoCapitalize="none" autoComplete="email" placeholder={isSet('gmail_address') ? 'Değiştirmek için yeni adres yaz' : 'ornek@gmail.com'} />
+      <Field label={`Uygulama şifresi${isSet('gmail_app_password') ? ', kayıtlı' : ''}`} value={pwd} onChangeText={setPwd} secureTextEntry autoCapitalize="none" autoComplete="off" hint="Google Hesabı > Güvenlik > Uygulama şifreleri. 16 karakterdir." />
       <Button title="Kaydet" icon="save-outline" disabled={!addr.trim() && !pwd.trim()} busy={save.isPending} onPress={() => (secrets.isError ? toast(errMsg(secrets.error), 'err') : save.mutate(undefined))} />
     </Card>
   );
@@ -123,7 +128,7 @@ export default function Settings() {
 
   useEffect(() => {
     if (!q.data) return;
-    setForm(Object.fromEntries(NUM.map(([k]) => [k, String(q.data[k])])) as Record<NumKey, string>);
+    setForm(Object.fromEntries(NUM.map(([k]) => [k, q.data[k] == null ? '' : String(q.data[k])])) as Record<NumKey, string>);
     setTimes(q.data.collect_times);
   }, [q.data]);
   useEffect(() => setCached(listCachedCvs()), []);
@@ -191,14 +196,14 @@ export default function Settings() {
           <SectionTitle>Eşikler ve limitler</SectionTitle>
           <Card>
             <Stack>
-              {NUM.map(([k, label, hint]) => (
+              {NUM.filter(([k]) => !OPTIONAL.has(k) || q.data?.[k] != null).map(([k, label, hint]) => (
                 <Field key={k} label={label} hint={hint || undefined} error={errors[k]} keyboardType="number-pad" inputMode="numeric" value={form[k]} onChangeText={(v) => setForm({ ...form, [k]: v.replace(/[^0-9]/g, '') })} />
               ))}
             </Stack>
           </Card>
           <SectionTitle>Toplama saatleri</SectionTitle>
           <Card>
-            <Txt variant="small" muted>İlanlar her gün bu saatlerde toplanır (sunucu saatiyle). Boş bırakırsan otomatik toplama kapanır.</Txt>
+            <Txt variant="small" muted>İlanlar her gün bu saatlerde toplanır, saatler sunucu saatidir. Boş bırakırsan otomatik toplama kapanır.</Txt>
             <Row style={{ flexWrap: 'wrap' }}>
               {times.length ? times.map((t) => <Chip key={t} label={`${t}  ✕`} onPress={() => setTimes((l) => l.filter((x) => x !== t))} />) : <Txt variant="small" muted>Otomatik toplama kapalı.</Txt>}
             </Row>
@@ -249,7 +254,7 @@ export default function Settings() {
           <Txt variant="small" muted>{Platform.OS === 'web' ? 'Önbellek yalnızca telefonda tutulur.' : 'Önbellekte CV yok. Açtığın CV’ler çevrimdışı da açılabilsin diye burada tutulur.'}</Txt>
         ) : (
           cached.map((c) => (
-            <ListRow key={c.id} icon="document-outline" title={c.name} subtitle={`${fmtSize(c.size)} · ${fmtDateTime(c.ts)}`} onPress={() => openCachedFile(c.id, c.name).catch((e) => toast(errMsg(e), 'err'))} />
+            <ListRow key={c.id} icon="document-outline" title={c.name} subtitle={`${fmtSize(c.size)}, ${fmtDateTime(c.ts)}`} onPress={() => openCachedFile(c.id, c.name).catch((e) => toast(errMsg(e), 'err'))} />
           ))
         )}
       </Card>

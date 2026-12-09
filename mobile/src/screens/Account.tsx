@@ -93,7 +93,7 @@ export default function Account() {
         <Stack>
           <Field label="Mevcut şifre" value={cur} onChangeText={setCur} secureTextEntry autoCapitalize="none" autoComplete="current-password" />
           <Field label="Yeni şifre" value={next} onChangeText={setNext} secureTextEntry autoCapitalize="none" autoComplete="new-password" hint={`En az ${MIN_PW} karakter.`} />
-          <Field label="Yeni şifre (tekrar)" value={next2} onChangeText={setNext2} secureTextEntry autoCapitalize="none" autoComplete="new-password" error={pwErr} onSubmitEditing={submitPw} />
+          <Field label="Yeni şifre tekrar" value={next2} onChangeText={setNext2} secureTextEntry autoCapitalize="none" autoComplete="new-password" error={pwErr} onSubmitEditing={submitPw} />
           <Button title="Şifreyi değiştir" kind="primary" busy={change.isPending} onPress={submitPw} />
         </Stack>
       </Card>

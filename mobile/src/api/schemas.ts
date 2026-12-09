@@ -45,6 +45,8 @@ export const Settings = z
     collect_times: z.array(z.string()),
     phone_cv_cache: z.number(),
     live_idle_minutes: z.number().optional(),
+    /** Uygun ilanlar için günlük otomatik paket sınırı; eski sunucuda yok. */
+    auto_packet_daily_limit: z.number().optional(),
     // Faz B: Easy Apply. Eski sunucuda yoksa kapalı sayılır.
     easy_apply_enabled: z.boolean().optional(),
     easy_apply_daily_limit: z.number().optional(),
@@ -71,6 +73,9 @@ export const Application = z.object({
   cv_path: str(),
   packet_id: z.string().nullish(),
   title: z.string().nullish(),
+  stage: z.string().nullish(),
+  stage_changed_at: z.string().nullish(),
+  stage_note: z.string().nullish(),
 });
 export type Application = z.infer<typeof Application>;
 export const Applications = z.array(Application);
@@ -268,13 +273,7 @@ export const Packet = z.object({
   applied_at: str(),
 });
 export type Packet = z.infer<typeof Packet>;
-export const FillResult = z.object({ session_id: z.string(), state: str() });
 
-export const LiveSession = z
-  .object({ id: z.string(), kind: str(), site: str(), state: str(), reason: str(), url: str() })
-  .loose();
-export const LiveSessions = z.array(LiveSession);
-export const LiveLogin = z.object({ session_id: z.string(), state: str() });
 /** GET /api/live/sites: uygulama içi giriş için site listesi. */
 export const LiveSite = z
   .object({
@@ -411,3 +410,28 @@ export const SavedAnswers = z
 /** POST /api/jobs/save-url */
 export const SaveUrlResult = z.object({ job_id: z.union([z.string(), z.number()]).transform(String), created: z.boolean().nullish() }).loose();
 export type SaveUrlResult = z.infer<typeof SaveUrlResult>;
+
+const ACTIVITY_KINDS = ['evaluated', 'recommended', 'packet_ready', 'packet_generating', 'applied', 'approvals', 'collected'];
+const ActivityItem = z.object({ kind: z.string(), job_id: z.union([z.string(), z.number()]).nullish().transform((v) => (v == null ? null : String(v))), text: str(), at: str() }).loose();
+/** GET /api/activity/today: yapay zekanın bugün yaptıklarının özeti. */
+export const Activity = z
+  .object({
+    date: str(),
+    provider: z.object({ label: str(), ok: bool() }).loose().nullish(),
+    evaluated: num(),
+    recommended: num(),
+    packets_ready: num(),
+    packets_generating: num(),
+    applied: num(),
+    pending_approvals: num(),
+    last_collect_at: z.string().nullish(),
+    items: z
+      .array(z.unknown())
+      .catch([])
+      .transform((l) => l.flatMap((x) => {
+        const r = ActivityItem.safeParse(x);
+        return r.success && ACTIVITY_KINDS.includes(r.data.kind) && r.data.text ? [r.data] : [];
+      })),
+  })
+  .loose();
+export type Activity = z.infer<typeof Activity>;

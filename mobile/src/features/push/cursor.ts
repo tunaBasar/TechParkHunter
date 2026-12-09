@@ -28,7 +28,7 @@ export function plan(list: Item[], seen: number | null, opts: { fcm?: boolean; v
     kind: 'summary',
     count: fresh.length,
     title: `${fresh.length} yeni bildirim`,
-    body: fresh.slice(0, 3).map((n) => n.title || n.body).filter(Boolean).join(' · '),
+    body: fresh.slice(0, 3).map((n) => n.title || n.body).filter(Boolean).join(', '),
     url: '/bildirimler',
     advanceTo,
   };

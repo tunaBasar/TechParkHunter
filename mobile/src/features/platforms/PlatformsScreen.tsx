@@ -112,7 +112,6 @@ function SiteCard({
   collectText?: string;
   onConnect: () => void;
 }) {
-  const router = useRouter();
   const phone = useQuery({
     queryKey: ['phone-check', s.site],
     queryFn: () => probe(s),
@@ -121,15 +120,11 @@ function SiteCard({
     retry: false,
   });
   const check = useAction(() => api.live.check(s.site), { invalidate: [['live-status']] });
-  const remote = useAction(() => api.live.login(s.site), {
-    onSuccess: (r) => router.push({ pathname: '/canli/[id]', params: { id: r.session_id } }),
-  });
 
   const phoneState = !hiddenSupported ? undefined : phone.isFetching ? 'checking' : phone.data;
   const pl = hiddenSupported ? phoneLine(s, phoneState) : null;
   const sl = statusError ? null : serverLine(s, st);
   const connected = phone.data === 'logged_in' || st?.last_check?.reason === 'verified';
-  const remoteOk = (s as { remote_login?: unknown }).remote_login !== false && s.server_reachable;
 
   return (
     <Card>
@@ -146,9 +141,7 @@ function SiteCard({
       <Row style={{ flexWrap: 'wrap' }}>
         {Platform.OS !== 'web' ? (
           <Button small kind={connected ? 'secondary' : 'primary'} icon="log-in-outline" title={connected ? 'Yeniden bağlan' : 'Bağlan'} onPress={onConnect} accessibilityLabel={`${s.label || s.site} için bağlan`} />
-        ) : remoteOk ? (
-          <Button small icon="desktop-outline" title="Uzak tarayıcıda giriş" busy={remote.isPending} onPress={() => remote.mutate(undefined)} accessibilityLabel={`${s.label || s.site} için uzak tarayıcıda giriş`} />
-        ) : null}
+ ) : null}
         {s.server_reachable && st?.cookies_present ? (
           <Button small icon="refresh" title="Yeniden dene" busy={check.isPending} onPress={() => check.mutate(undefined)} accessibilityLabel={`${s.label || s.site} sunucu oturumunu yeniden kontrol et`} />
         ) : null}

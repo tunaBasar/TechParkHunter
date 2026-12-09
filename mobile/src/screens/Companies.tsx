@@ -38,7 +38,7 @@ export default function Companies() {
         ItemSeparatorComponent={() => <View style={{ height: space.md }} />}
         ListHeaderComponent={
           <View style={{ gap: space.sm, marginBottom: space.md }}>
-            <Field label="Firma ara" value={q} onChangeText={setQ} returnKeyType="search" onSubmitEditing={() => setTerm(q.trim())} placeholder="Ad, sektör…" autoCorrect={false} />
+            <Field label="Firma ara" value={q} onChangeText={setQ} returnKeyType="search" onSubmitEditing={() => setTerm(q.trim())} placeholder="Ad, sektör" autoCorrect={false} />
             <Row>
               <Button small title="Ara" icon="search" kind="primary" onPress={() => setTerm(q.trim())} />
               {term ? <Button small title="Temizle" kind="ghost" onPress={() => { setQ(''); setTerm(''); }} /> : null}
@@ -53,7 +53,7 @@ export default function Companies() {
               <Row style={{ alignItems: 'flex-start' }}>
                 <View style={{ flex: 1 }}>
                   <Txt variant="title" numberOfLines={2}>{c.name}</Txt>
-                  <Txt variant="tiny" muted>{[c.sector, c.source_name].filter(Boolean).join(' · ')}</Txt>
+                  <Txt variant="tiny" muted>{[c.sector, c.source_name].filter(Boolean).join(', ')}</Txt>
                 </View>
                 <Pill label={l} tone={tone} />
               </Row>
@@ -69,7 +69,7 @@ export default function Companies() {
       <Sheet visible={!!open} title={open?.name ?? ''} onClose={() => setOpen(null)}>
         {open ? (
           <>
-            <Txt variant="small" muted>{[open.sector, open.source_name].filter(Boolean).join(' · ')}</Txt>
+            <Txt variant="small" muted>{[open.sector, open.source_name].filter(Boolean).join(', ')}</Txt>
             {open.description ? <Txt>{open.description}</Txt> : null}
             {open.contact_email ? <Txt variant="small" selectable>{`İletişim: ${open.contact_email}`}</Txt> : null}
             {open.notes ? <Txt variant="small" muted>{open.notes}</Txt> : null}
