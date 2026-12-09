@@ -12,19 +12,21 @@ export const MAX_DETAILS = 30;
 
 export const viewUrl = (id: string) => `https://www.linkedin.com/jobs/view/${id}`;
 
-/** Durma nedeni: o günkü LinkedIn toplaması biter. */
-export type StopReason = 'rate_limited' | 'verify' | 'empty';
+/** Durma nedeni: o günkü LinkedIn toplaması biter. Boş sonuç durdurma sebebi değildir. */
+export type StopReason = 'rate_limited' | 'verify';
 
 export const STOP_TEXT: Record<StopReason, string> = {
   rate_limited: 'LinkedIn istekleri sınırladı, bugünlük toplama durdu.',
   verify: 'LinkedIn doğrulama istedi, bugünlük toplama durdu.',
-  empty: 'LinkedIn boş yanıt verdi, bugünlük toplama durdu.',
 };
+
+/** Bütün sorgular boş döndüğünde gösterilen tek satır. */
+export const ALL_EMPTY_TEXT = 'LinkedIn bu aramalarda ilan bulamadı.';
 
 /** 429: aralıklı gelebilir, tek başına günlük durdurma sebebi değil (yeniden denenir). */
 export const isThrottled = (m: { status?: number } | null | undefined): boolean => m?.status === 429;
 
-/** rate_limited kilidi bu kadar sonra açılır (verify/empty gün sonuna kadar). */
+/** rate_limited kilidi bu kadar sonra açılır (verify gün sonuna kadar). */
 export const RATE_LIMIT_LOCK_MS = 2 * 3600_000;
 
 /** Adres LinkedIn'in herkese açık arama adresine çevrilir (www.linkedin.com/jobs/search da kabul). */
@@ -70,7 +72,7 @@ export function detailUrl(template: string | null | undefined, id: string): stri
 
 /**
  * Yanıt durdurma gerektiriyor mu? 999 (LinkedIn'in bot yanıtı), authwall/checkpoint/giriş sayfası,
- * captcha. Boş gövde ayrıca `empty` olarak ele alınır.
+ * captcha. Boş gövde durdurma değildir: o sorgunun sonucu yoktur (`empty`).
  */
 export function stopReason(m: { url?: string; title?: string; html?: string; status?: number }): StopReason | null {
   if (m.status === 999) return 'rate_limited';
@@ -83,7 +85,7 @@ export function stopReason(m: { url?: string; title?: string; html?: string; sta
   return null;
 }
 
-/** HTML'in görünür metni yok mu (guest API sınırlayınca 200 ile boş gövde döner). */
+/** HTML'in görünür metni yok mu (guest arama sonuç bulamayınca 200 ile boş gövde döner). */
 export function isEmptyBody(html: string): boolean {
   const body = /<body[^>]*>([\s\S]*)<\/body>/i.exec(html || '')?.[1] ?? html ?? '';
   return stripTags(body.replace(/<!--[\s\S]*?-->/g, '')) === '';
@@ -156,12 +158,12 @@ export function parseLinkedinDetail(html: string): { description: string } | nul
   return text ? { description: text.slice(0, 20_000) } : null;
 }
 
-export type ListResult = { kind: 'jobs'; jobs: IngestJob[] } | { kind: 'stop'; reason: StopReason };
+export type ListResult = { kind: 'jobs'; jobs: IngestJob[] } | { kind: 'empty' } | { kind: 'stop'; reason: StopReason };
 
 export function extractLinkedinList(m: { url?: string; title?: string; html?: string; status?: number }, max = 25): ListResult {
   const r = stopReason(m);
   if (r) return { kind: 'stop', reason: r };
-  if (isEmptyBody(m.html || '')) return { kind: 'stop', reason: 'empty' };
+  if (isEmptyBody(m.html || '')) return { kind: 'empty' };
   return { kind: 'jobs', jobs: parseLinkedinList(m.html || '', max) };
 }
 

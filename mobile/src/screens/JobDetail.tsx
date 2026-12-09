@@ -4,7 +4,7 @@ import { useNavigation, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api';
 import { ApiError } from '@/api/client';
-import { ago, atsOf, evalOf, meta, sourceName } from '@/lib/format';
+import { ago, atsOf, evalOf, meta, signed, sourceName, type FitItem } from '@/lib/format';
 import { useAction, useRefresh } from '@/lib/hooks';
 import { space, scoreBand, useTheme } from '@/theme';
 import { Button, ConfirmSheet, ErrorBox, Loading, Notice, Row, Score, Screen, Section, Stack, Txt } from '@/ui';
@@ -27,6 +27,61 @@ function Lines({ items, mark, color }: { items: string[]; mark: string; color: '
           </Txt>
         </Row>
       ))}
+    </Stack>
+  );
+}
+
+/** Artı ya da eksi kalemler: sabit genişlikli rakam sütunu ve metin. */
+export function FitLines({ items, tone }: { items: FitItem[]; tone: 'apply' | 'danger' }) {
+  const { c } = useTheme();
+  return (
+    <Stack gap={6}>
+      {items.map((x, i) => (
+        <Row key={i} style={{ alignItems: 'flex-start' }} gap={space.md}>
+          <Txt variant="small" tabular weight="600" style={{ width: 32, textAlign: 'right', color: c[tone], opacity: 0.85 }}>
+            {signed(x.points)}
+          </Txt>
+          <Txt variant="small" style={{ flex: 1 }}>
+            {x.text}
+          </Txt>
+        </Row>
+      ))}
+    </Stack>
+  );
+}
+
+/** Puan dökümü: büyük puan, 50 referansı, artılar, eksiler, puana girmeyen tercihler. */
+export function FitBreakdown({ score, base, items, notes, verdict }: { score: number | null; base: number; items: FitItem[]; notes: string[]; verdict?: string }) {
+  const plus = items.filter((x) => x.points > 0).sort((a, b) => b.points - a.points);
+  const minus = items.filter((x) => x.points < 0).sort((a, b) => a.points - b.points);
+  return (
+    <Stack gap={space.lg}>
+      <Row gap={space.md} style={{ alignItems: 'center' }}>
+        <Score score={score} size="lg" bare={!!verdict} />
+        <View style={{ flex: 1, gap: 2 }}>
+          {verdict ? <Txt variant="title" color={score != null ? scoreBand(score) : 'text'}>{verdict}</Txt> : null}
+          <Txt variant="small" color="faint">{`${base}'den başlar`}</Txt>
+        </View>
+      </Row>
+      {plus.length ? (
+        <Stack gap={space.sm}>
+          <Txt variant="small" weight="600" muted>Artılar</Txt>
+          <FitLines items={plus} tone="apply" />
+        </Stack>
+      ) : null}
+      {minus.length ? (
+        <Stack gap={space.sm}>
+          <Txt variant="small" weight="600" muted>Eksiler</Txt>
+          <FitLines items={minus} tone="danger" />
+        </Stack>
+      ) : null}
+      {notes.length ? (
+        <Stack gap={space.sm}>
+          <Txt variant="small" weight="600" muted>Tercihlerin</Txt>
+          <Txt variant="tiny" color="faint">Puana girmez.</Txt>
+          <Lines items={notes} mark="·" color="muted" />
+        </Stack>
+      ) : null}
     </Stack>
   );
 }
@@ -56,7 +111,7 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
       return true;
     }
   };
-  const evaluate = useAction(() => api.jobs.evaluate(id), { ok: 'Puanlandı.', invalidate: [['job', id], ['jobs']], onError: noProvider });
+  const evaluate = useAction(() => api.jobs.evaluate(id, true), { ok: 'Puanlandı.', invalidate: [['job', id], ['jobs']], onError: noProvider });
   const skip = useAction(() => api.jobs.patch(id, { status: 'skipped' }), {
     ok: 'İlan geçildi.',
     invalidate: [['jobs']],
@@ -131,16 +186,25 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
       </Stack>
 
       <Section title={`${ai} ne diyor`}>
-        {e.decision ? (
-          <Row style={{ alignItems: 'flex-start' }} gap={space.md}>
-            <Score score={e.score} size="lg" />
-            <View style={{ flex: 1, gap: 4 }}>
-              <Txt variant="title" color={e.score != null ? scoreBand(e.score) : 'text'}>
-                {VERDICT[e.decision]}
-              </Txt>
-              {e.reason ? <Txt>{e.reason}</Txt> : null}
-            </View>
-          </Row>
+        {e.prefilter ? (
+          <Txt muted>{e.reason ? `Elendi: ${e.reason}` : 'Elendi'}</Txt>
+        ) : e.decision && e.breakdown.length ? (
+          <FitBreakdown score={e.score} base={e.base} items={e.breakdown} notes={e.notes} verdict={VERDICT[e.decision]} />
+        ) : e.decision ? (
+          <>
+            <Row style={{ alignItems: 'flex-start' }} gap={space.md}>
+              <Score score={e.score} size="lg" bare />
+              <View style={{ flex: 1, gap: 4 }}>
+                <Txt variant="title" color={e.score != null ? scoreBand(e.score) : 'text'}>
+                  {VERDICT[e.decision]}
+                </Txt>
+                {e.reason ? <Txt>{e.reason}</Txt> : null}
+              </View>
+            </Row>
+            {e.reasons.length ? <Lines items={e.reasons} mark="+" color="apply" /> : null}
+            {e.risks.length ? <Lines items={e.risks} mark="!" color="maybe" /> : null}
+            {e.version == null ? <Txt variant="small" color="faint">Bu puan eski yöntemle verildi.</Txt> : null}
+          </>
         ) : (
           <Row gap={space.md}>
             <Score score={null} size="lg" />
@@ -150,8 +214,6 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
             </View>
           </Row>
         )}
-        {e.reasons.length ? <Lines items={e.reasons} mark="+" color="apply" /> : null}
-        {e.risks.length ? <Lines items={e.risks} mark="!" color="maybe" /> : null}
         {ats.matched.length || ats.missing.length ? (
           <Stack gap={4} style={{ marginTop: space.xs }}>
             {ats.matched.length ? (

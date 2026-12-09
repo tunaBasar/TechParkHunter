@@ -45,6 +45,8 @@ export type RequestOptions = {
   auth?: boolean;
   server?: string;
   signal?: AbortSignal;
+  /** Varsayılan zaman aşımını değiştirir (ms). */
+  timeoutMs?: number;
 };
 
 export const authHeaders = (): Record<string, string> =>
@@ -52,29 +54,40 @@ export const authHeaders = (): Record<string, string> =>
 
 export const GET_TIMEOUT_MS = 30_000;
 export const WRITE_TIMEOUT_MS = 120_000;
+export const NETWORK_ERROR = 'Sunucuya ulaşılamadı. İnternet bağlantını ve sunucu adresini kontrol et.';
 
 async function raw(method: string, path: string, opts: RequestOptions = {}): Promise<Response> {
-  const { body, form, auth = true, server, signal } = opts;
+  const { body, form, auth = true, server, signal, timeoutMs } = opts;
   const base = server ?? session.server;
   if (!base) throw new ApiError('Sunucu adresi tanımlı değil.', 0, 'network');
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (auth) Object.assign(headers, authHeaders());
   if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
   let res: Response;
-  // Çağıran signal vermediyse varsayılan zaman aşımı: GET 30 sn, diğerleri 120 sn.
+  // Varsayılan zaman aşımı: GET 30 sn, diğerleri 120 sn. AbortController isteği keser; bazı Android
+  // ağ yığınlarında abort fetch'i sonlandırmadığı için Promise.race ile kesin sınır da konur.
+  const ms = timeoutMs ?? (method === 'GET' ? GET_TIMEOUT_MS : WRITE_TIMEOUT_MS);
   const ctl = signal ? null : new AbortController();
-  const timer = ctl ? setTimeout(() => ctl.abort(), method === 'GET' ? GET_TIMEOUT_MS : WRITE_TIMEOUT_MS) : null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      ctl?.abort();
+      reject(new ApiError(NETWORK_ERROR, 0, 'network'));
+    }, ms);
+  });
   try {
-    res = await fetch(apiUrl(path, base), {
-      method,
-      headers,
-      body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
-      signal: signal ?? ctl?.signal,
-    });
+    res = await Promise.race([
+      fetch(apiUrl(path, base), {
+        method,
+        headers,
+        body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
+        signal: signal ?? ctl?.signal,
+      }),
+      deadline,
+    ]);
   } catch {
-    throw new ApiError('Sunucuya ulaşılamadı. İnternet bağlantını ve sunucu adresini kontrol et.', 0, 'network');
-  }
-  finally {
+    throw new ApiError(NETWORK_ERROR, 0, 'network');
+  } finally {
     if (timer) clearTimeout(timer);
   }
   if (res.status === 401 && auth) {

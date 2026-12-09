@@ -103,3 +103,26 @@ test('varsayılan zaman aşımı: GET 30 sn, POST 120 sn, aşımda ağ hatası',
     jest.useRealTimers();
   }
 });
+
+test('fetch abort ile bitmese de kesin zaman aşımı ağ hatası verir', async () => {
+  jest.useFakeTimers();
+  try {
+    mockFetch.mockImplementation(() => new Promise(() => {})); // asılı kalan istek, abort'u yok sayar
+    const p = api.auth.status('https://srv.test');
+    const got = expect(p).rejects.toMatchObject({ kind: 'network', status: 0, message: 'Sunucuya ulaşılamadı. İnternet bağlantını ve sunucu adresini kontrol et.' });
+    jest.advanceTimersByTime(15_000);
+    await got;
+    const g = request('GET', '/x', z.unknown());
+    const got2 = expect(g).rejects.toBeInstanceOf(ApiError);
+    jest.advanceTimersByTime(30_000);
+    await got2;
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('jobs.list sort=fit gönderir', async () => {
+  mockFetch.mockResolvedValue(res(200, { jobs: [], total: 0 }));
+  await api.jobs.list({ limit: 100, sort: 'fit' });
+  expect(mockFetch.mock.calls[0][0]).toBe('https://srv.test/api/jobs/?limit=100&sort=fit');
+});

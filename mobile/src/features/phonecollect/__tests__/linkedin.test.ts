@@ -15,7 +15,7 @@ import {
   toGuestListUrl,
   withStart,
 } from '../linkedin';
-import { runPhoneCollect, summaryText, type CollectDeps } from '../run';
+import { linkedinAllEmpty, runPhoneCollect, summaryText, type CollectDeps } from '../run';
 import { lastCollectText, mergeLast, stopLine, stoppedToday } from '../lastCollect';
 
 // Gerçek LinkedIn jobs-guest yanıtları (2026-12-09, herkese açık adres, giriş yok). Kısaltıldı, kişi bloğu çıkarıldı.
@@ -51,7 +51,7 @@ describe('LinkedIn liste ayrıştırıcı (gerçek fixture)', () => {
     expect(idFromHref('https://www.linkedin.com/company/jotform')).toBe('');
   });
   it('boş gövde ve doğrulama', () => {
-    expect(extractLinkedinList({ url: 'u', html: '<html><head></head><body></body></html>' })).toEqual({ kind: 'stop', reason: 'empty' });
+    expect(extractLinkedinList({ url: 'u', html: '<html><head></head><body></body></html>' })).toEqual({ kind: 'empty' });
     expect(isEmptyBody(LIST)).toBe(false);
     expect(extractLinkedinList({ url: 'https://www.linkedin.com/authwall?trk=x', html: '<body>Sign in</body>' })).toEqual({ kind: 'stop', reason: 'verify' });
     expect(extractLinkedinList({ url: 'u', title: 'Security Verification | LinkedIn', html: '<body>x</body>' })).toEqual({ kind: 'stop', reason: 'verify' });
@@ -153,17 +153,38 @@ describe('runPhoneCollect LinkedIn', () => {
     expect(lists).toEqual([Q1, Q2]);
   });
 
-  it('429/999 ya da boş yanıtta durur, o güne yazar, eldekini gönderir', async () => {
-    for (const bad of [{ status: 999 }, { title: '', html: '<html><body></body></html>' }]) {
-      const { d, ingest, load, stopLinkedin } = deps((url) => (url === Q1 ? { url, title: '', html: LIST } : { url, ...bad }));
-      const s = await runPhoneCollect(d);
-      expect(stopLinkedin).toHaveBeenCalledTimes(1);
-      expect(s.linkedinStop).toBe('status' in bad ? 'rate_limited' : 'empty');
-      // Q1 açıldı, Q2 durdurdu (boşta bir yeniden deneme), ayrıntıya geçilmedi.
-      expect(load).toHaveBeenCalledTimes('status' in bad ? 2 : 3);
-      expect(ingest).toHaveBeenCalledTimes(1);
-      expect(summaryText(s)).toContain('bugünlük toplama durdu');
-    }
+  it('999 yanıtta durur, o güne yazar, eldekini gönderir', async () => {
+    const { d, ingest, load, stopLinkedin } = deps((url) => (url === Q1 ? { url, title: '', html: LIST } : { url, status: 999 }));
+    const s = await runPhoneCollect(d);
+    expect(stopLinkedin).toHaveBeenCalledTimes(1);
+    expect(s.linkedinStop).toBe('rate_limited');
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(ingest).toHaveBeenCalledTimes(1);
+    expect(summaryText(s)).toContain('bugünlük toplama durdu');
+  });
+
+  it('boş sonuçlu sorgu atlanır, sonraki sorgular toplanır, kilit yok', async () => {
+    const EMPTY = '<html><head></head><body></body></html>';
+    const { d, ingest, load, stopLinkedin } = deps((url) => (url === Q1 ? { url, title: '', html: EMPTY } : url.includes('/jobPosting/') ? { url, title: '', html: DETAIL } : { url, title: '', html: LIST }));
+    const s = await runPhoneCollect(d);
+    expect(stopLinkedin).not.toHaveBeenCalled();
+    expect(s.linkedinStop).toBeUndefined();
+    expect(load.mock.calls.filter((c) => c[0] === Q1)).toHaveLength(2);
+    expect(load.mock.calls.filter((c) => c[0] === Q2)).toHaveLength(1);
+    expect(s.linkedinQueries).toBe(2);
+    expect(s.linkedinEmpty).toBe(1);
+    expect(ingest).toHaveBeenCalledTimes(1);
+    expect((ingest.mock.calls[0][1] as unknown[]).length).toBe(5);
+    expect(summaryText(s)).not.toContain('durdu');
+  });
+
+  it('bütün sorgular boşsa tek satır', async () => {
+    const { d, ingest, stopLinkedin } = deps((url) => ({ url, title: '', html: '<html><body></body></html>' }));
+    const s = await runPhoneCollect(d);
+    expect(stopLinkedin).not.toHaveBeenCalled();
+    expect(ingest).not.toHaveBeenCalled();
+    expect(linkedinAllEmpty(s)).toBe(true);
+    expect(summaryText(s)).toBe('Telefondan yeni ilan bulunamadı. LinkedIn bu aramalarda ilan bulamadı.');
   });
 
   it('ayrıntıda doğrulama görülünce durur', async () => {
@@ -262,6 +283,16 @@ describe('LinkedIn 429 dayanıklılığı', () => {
     expect(stoppedToday({ day: '2026-12-09', reason: 'rate_limited', at: t - 2 * 3600_000 }, t)).toBe(false);
     expect(stoppedToday({ day: '2026-12-09', reason: 'verify', at: t - 5 * 3600_000 }, t)).toBe(true);
     expect(stoppedToday({ day: '2026-12-09', reason: 'rate_limited' }, t)).toBe(true);
+  });
+
+  it('cihazda kalmış bugünkü empty kaydı kilitlemez', async () => {
+    const t = new Date(2026, 11, 9, 15).getTime();
+    const old = { day: '2026-12-09', reason: 'empty' as const, at: t - 60_000 };
+    expect(stoppedToday(old, t)).toBe(false);
+    expect(stopLine(old, t)).toBeNull();
+    const { d, load } = deps((url) => (url.includes('/jobPosting/') ? { url, title: '', html: DETAIL } : { url, title: '', html: LIST }), { linkedinStopped: async () => stoppedToday(old, t) });
+    await runPhoneCollect(d);
+    expect(load.mock.calls.filter((c) => c[0] === Q1 || c[0] === Q2)).toHaveLength(2);
   });
 });
 

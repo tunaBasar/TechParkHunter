@@ -7,7 +7,7 @@ import { savedWaitingText, searchLine } from '@/features/search/machine';
 import { api } from '@/api';
 import type { Job } from '@/api/schemas';
 import { useAction, useRefresh } from '@/lib/hooks';
-import { cardModel, evalOf, errMsg, meta, isToday } from '@/lib/format';
+import { cardModel, evalOf, errMsg, fitSort, isOutdated, meta, isToday } from '@/lib/format';
 import { space } from '@/theme';
 import { Button, Chip, Empty, ErrorBox, Field, IconButton, Loading, Notice, Row, Score, Sheet, Txt } from '@/ui';
 import { ApiError } from '@/api/client';
@@ -19,6 +19,16 @@ import Intro from './Intro';
 import { useWide } from '@/lib/layout';
 import { useTheme } from '@/theme';
 import JobDetail from './JobDetail';
+
+/** Liste puana göre: sunucu `sort=fit` tanımıyorsa (eski sürüm) parametresiz ister; sıra istemcide de kurulur. */
+export async function listByFit(limit: number) {
+  try {
+    return await api.jobs.list({ limit, sort: 'fit' });
+  } catch (e) {
+    if (e instanceof ApiError && [400, 404, 422].includes(e.status)) return api.jobs.list({ limit });
+    throw e;
+  }
+}
 
 const FILTERS = [
   ['top', 'Önerilen'],
@@ -61,7 +71,11 @@ export const JobCard = memo(function JobCard({ job, onPress, selected }: { job: 
         <Txt variant="small" numberOfLines={1} color={m.company ? 'muted' : 'faint'}>
           {meta(m.company || 'Şirket adı yok', m.location)}
         </Txt>
-        {m.evaluated ? (
+        {m.prefilter ? (
+          <Txt variant="small" color="faint" numberOfLines={1} style={{ marginTop: 2 }}>
+            {m.why ? `Elendi: ${m.why}` : 'Elendi'}
+          </Txt>
+        ) : m.evaluated ? (
           m.why ? (
             <Txt variant="small" numberOfLines={1} style={{ marginTop: 2 }}>
               {m.why}
@@ -73,7 +87,7 @@ export const JobCard = memo(function JobCard({ job, onPress, selected }: { job: 
           </Txt>
         )}
       </View>
-      {m.evaluated ? <Score score={m.score} /> : null}
+      {m.evaluated && !m.prefilter ? <Score score={m.score} /> : null}
     </Pressable>
   );
 });
@@ -125,7 +139,8 @@ export default function Feed() {
   const [adding, setAdding] = useState(false);
   const [noProv, setNoProv] = useState(false);
   const { c } = useTheme();
-  const jobs = useQuery({ queryKey: ['jobs'], queryFn: () => api.jobs.list({ limit: 100 }) });
+  const jobs = useQuery({ queryKey: ['jobs'], queryFn: () => listByFit(100) });
+  const stats = useQuery({ queryKey: ['jobs', 'eval-stats'], queryFn: api.jobs.evalStats, retry: false });
   const providers = useQuery({ queryKey: ['providers'], queryFn: api.ai.providers });
   const activity = useActivity();
   const ai = useAiName();
@@ -133,6 +148,16 @@ export default function Feed() {
   const refresh = useRefresh(() => Promise.all([jobs.refetch(), activity.refetch()]));
 
   const search = useSearchRun();
+  const [outMsg, setOutMsg] = useState('');
+  const rescore = useAction(() => api.jobs.evaluateOutdated(30), {
+    ok: (r) => (r.skipped ? null : `${r.evaluated ?? 0} ilan yeniden puanlandı.`),
+    invalidate: [['jobs']],
+    onSuccess: (r) => setOutMsg(r.skipped || ''),
+    onError: (e) => {
+      setOutMsg(errMsg(e));
+      return true;
+    },
+  });
   const reeval = useAction(() => api.jobs.evaluateAll({ force: true, limit: 50 }), {
     ok: 'Yeniden değerlendirme tamamlandı.',
     invalidate: [['jobs']],
@@ -157,7 +182,6 @@ export default function Feed() {
 
   const rows = useMemo(() => {
     const all = jobs.data?.jobs ?? [];
-    const score = (j: Job) => evalOf(j).score ?? -1;
     const list = all.filter((j) => {
       const d = evalOf(j).decision;
       if (f === 'all') return true;
@@ -165,7 +189,7 @@ export default function Feed() {
       if (f === 'new') return !d && j.status !== 'skipped';
       return d === f && j.status !== 'skipped';
     });
-    return f === 'all' || f === 'new' ? list : list.slice().sort((a, b) => score(b) - score(a));
+    return fitSort(list);
   }, [jobs.data, f]);
   const items = useMemo<Item[]>(() => rows.map((job): Item => ({ k: 'j', job })), [rows]);
 
@@ -202,6 +226,29 @@ export default function Feed() {
     const sub = olderFit ? `Son günlerden ${olderFit} uygun ilan bekliyor.` : jobs.data ? 'Puan, ilanın Arama Profiline ve Hayat Belgene uyumu.' : ' ';
     return { title, sub };
   }, [jobs.data]);
+
+  const outdated = useMemo(() => {
+    if (stats.data && typeof stats.data.outdated_evals === 'number') return stats.data.outdated_evals;
+    return (jobs.data?.jobs ?? []).filter((j) => j.status !== 'skipped' && j.status !== 'applied' && isOutdated(j)).length;
+  }, [stats.data, jobs.data]);
+  const outdatedLine =
+    outdated > 0 || rescore.isPending || outMsg ? (
+      <View style={{ gap: 4, paddingHorizontal: space.xs }}>
+        {outdated > 0 || rescore.isPending ? (
+          <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
+            <Txt variant="small" muted>
+              {rescore.isPending ? 'Yeniden puanlanıyor, birkaç dakika sürebilir.' : `${outdated} ilanın puanı eski yöntemle.`}
+            </Txt>
+            {rescore.isPending ? null : (
+              <Pressable accessibilityRole="button" onPress={() => { setOutMsg(''); rescore.mutate(undefined); }} hitSlop={8}>
+                <Txt variant="small" color="primary" weight="600">Yeniden puanla</Txt>
+              </Pressable>
+            )}
+          </Row>
+        ) : null}
+        {outMsg ? <Txt variant="small" color="muted">{outMsg}</Txt> : null}
+      </View>
+    ) : null;
 
   const summary = activity.data ? summaryLines(activity.data, ai) : null;
   const pending = activity.data?.pending_approvals ?? queue.data?.filter((q) => q.status === 'draft').length ?? 0;
@@ -290,6 +337,7 @@ export default function Feed() {
       ) : null}
       <View style={{ gap: space.md }}>
         <Txt variant="title" style={{ paddingHorizontal: space.xs }}>Önerilen ilanlar</Txt>
+        {outdatedLine}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} accessibilityRole="tablist">
           {FILTERS.map(([k, l]) => (
             <Chip key={k} label={l} selected={f === k} onPress={() => setF(k)} />
@@ -307,11 +355,6 @@ export default function Feed() {
         contentContainerStyle={styles.list}
         ListHeaderComponent={header}
         refreshControl={refresh}
-        ListFooterComponent={
-          rows.length ? (
-            <Button small kind="ghost" icon="refresh" title={reeval.isPending ? 'Puanlanıyor' : 'Hepsini yeniden puanla'} busy={reeval.isPending} onPress={() => reeval.mutate(undefined)} style={{ alignSelf: 'flex-start', marginTop: space.lg }} />
-          ) : undefined
-        }
         initialNumToRender={10}
         windowSize={7}
         ListEmptyComponent={

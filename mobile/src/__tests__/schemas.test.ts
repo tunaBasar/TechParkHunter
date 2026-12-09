@@ -149,3 +149,12 @@ test('Activity bilinmeyen kind satırını atlar, eksik alanlarda çökmez', () 
   expect(a.provider ?? null).toBeNull();
   expect(a.recommended).toBeNull();
 });
+
+test('AiEval v2 alanları isteğe bağlı, eski kayıt geçerli', () => {
+  expect(S.AiEval.parse({ score: 70, decision: 'apply' }).breakdown).toBeUndefined();
+  const v = S.AiEval.parse({ score: 62, score_version: 2, base: 50, breakdown: [{ points: 12, kind: 'skill', text: 'Java' }], notes: ['Ankara'], by: 'ai', profile_conflict: 'preference' });
+  expect(v.profile_conflict).toBe('preference');
+  expect(v.breakdown?.[0].points).toBe(12);
+  expect(S.EvalStats.parse({ outdated_evals: 14, evaluated: 20, unevaluated: 3 }).outdated_evals).toBe(14);
+  expect(S.EvaluateOutdated.parse({ skipped: 'meşgul', evaluated: 0, remaining_outdated: 14 }).skipped).toBe('meşgul');
+});

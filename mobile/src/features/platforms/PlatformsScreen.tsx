@@ -20,6 +20,8 @@ import { usePhoneCollect } from '@/features/phonecollect/PhoneCollect';
 import { hiddenQueue } from '@/features/refresh/schedule';
 import { connectButton, phoneLine, serverLine, type Tone } from './status';
 import { lastCollectText, stopLine } from '@/features/phonecollect/lastCollect';
+import { linkedinAllEmpty } from '@/features/phonecollect/run';
+import { ALL_EMPTY_TEXT } from '@/features/phonecollect/linkedin';
 
 const TONE_COLOR = { ok: 'apply', warn: 'maybe', err: 'danger', info: 'muted' } as const;
 const TONE_ICON = { ok: 'checkmark-circle', warn: 'alert-circle', err: 'close-circle', info: 'ellipse-outline' } as const;
@@ -87,7 +89,7 @@ export default function PlatformsScreen() {
             statusError={status.isError}
             probe={probe}
             collectText={lastCollectText(byStatus.get(s.site), collector.sites[s.site]) ?? undefined}
-            stopText={s.site === 'linkedin' ? stopLine(collector.linkedinStop, Date.now()) ?? undefined : undefined}
+            stopText={s.site === 'linkedin' ? (stopLine(collector.linkedinStop, Date.now()) ?? (linkedinAllEmpty(collector.last?.summary) ? ALL_EMPTY_TEXT : undefined)) : undefined}
             onConnect={() => router.push({ pathname: '/web-giris/[site]', params: { site: s.site } })}
           />
         ))

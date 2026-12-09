@@ -9,7 +9,8 @@ import type { CollectSummary } from './run';
 
 export type SiteLast = { at: number; count: number };
 export type LastMap = Record<string, SiteLast>;
-export type LinkedinStop = { day: string; reason: StopReason; at?: number };
+/** `empty`: eski sürümlerin yazdığı kayıt, artık kilitlemez. */
+export type LinkedinStop = { day: string; reason: StopReason | 'empty'; at?: number };
 
 /** Toplama özetinden telefonun kendi kaydı: yalnız sayfası açılan siteler güncellenir. */
 export function mergeLast(prev: LastMap, s: CollectSummary, now: number): LastMap {
@@ -20,12 +21,13 @@ export function mergeLast(prev: LastMap, s: CollectSummary, now: number): LastMa
 
 export function stoppedToday(stop: LinkedinStop | null | undefined, now: number): boolean {
   if (!stop || stop.day !== dayKey(now)) return false;
+  if (stop.reason !== 'rate_limited' && stop.reason !== 'verify') return false;
   if (stop.reason === 'rate_limited' && typeof stop.at === 'number' && now - stop.at >= RATE_LIMIT_LOCK_MS) return false;
   return true;
 }
 
 export function stopLine(stop: LinkedinStop | null | undefined, now: number): string | null {
-  return stop && stoppedToday(stop, now) ? STOP_TEXT[stop.reason] : null;
+  return stop && stoppedToday(stop, now) ? STOP_TEXT[stop.reason as StopReason] : null;
 }
 
 /** "Son toplama: 2 saat önce, 12 ilan". Sunucu kaydı öncelikli, yoksa telefonun kaydı. */

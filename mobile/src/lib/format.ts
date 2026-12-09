@@ -13,7 +13,62 @@ export function evalOf(job: Pick<Job, 'ai_eval'>) {
     reasons: list(e.reasons),
     risks: list(e.risks ?? e.riskler),
     evaluatedAt: typeof e.evaluated_at === 'string' ? e.evaluated_at : '',
+    prefilter: e.by === 'prefilter',
+    version: typeof e.score_version === 'number' ? e.score_version : null,
+    base: typeof e.base === 'number' ? e.base : 50,
+    breakdown: breakdownOf(e.breakdown),
+    notes: list(e.notes),
   };
+}
+
+export type FitItem = { points: number; kind: string; text: string };
+
+function breakdownOf(v: unknown): FitItem[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && typeof (x as { points?: unknown }).points === 'number')
+    .map((x) => ({ points: Math.round(x.points as number), kind: String(x.kind ?? 'other'), text: String(x.text ?? '').trim() }))
+    .filter((x) => x.points !== 0 && x.text);
+}
+
+/** Puan eski yöntemle mi verildi: AI kararı var, ön süzgeç değil, score_version yok. */
+export function isOutdated(job: Pick<Job, 'ai_eval'>): boolean {
+  const e = evalOf(job);
+  return !!e.decision && !e.prefilter && e.version == null;
+}
+
+/** "+12" / "−8" (gerçek eksi işareti). */
+export const signed = (n: number) => (n > 0 ? `+${n}` : `\u2212${Math.abs(n)}`);
+
+/** Kart özeti: en büyük artı ve en büyük eksi kalem. Döküm yoksa null. */
+export function fitSummary(items: FitItem[]): string | null {
+  if (!items.length) return null;
+  const plus = items.filter((x) => x.points > 0).sort((a, b) => b.points - a.points)[0];
+  const minus = items.filter((x) => x.points < 0).sort((a, b) => a.points - b.points)[0];
+  return [plus, minus].filter(Boolean).map((x) => `${signed(x!.points)} ${x!.text}`).join('  ') || null;
+}
+
+/** Bugün sıralaması: puanlılar azalan, sonra değerlendirilmemişler (ATS, tarih), en sonda ön süzgeç elenenleri. */
+export function fitSort<T extends Pick<Job, 'ai_eval' | 'ats_score' | 'collected_at'>>(jobs: T[]): T[] {
+  const tier = (j: T) => {
+    const e = evalOf(j);
+    if (e.prefilter) return 2;
+    return e.decision && e.score != null ? 0 : 1;
+  };
+  return jobs
+    .map((j, i) => ({ j, i, t: tier(j), s: evalOf(j).score ?? -1 }))
+    .sort((a, b) => {
+      if (a.t !== b.t) return a.t - b.t;
+      if (a.t === 0 && a.s !== b.s) return b.s - a.s;
+      if (a.t === 1) {
+        const d = (b.j.ats_score ?? -1) - (a.j.ats_score ?? -1);
+        if (d) return d;
+        const c = (b.j.collected_at || '').localeCompare(a.j.collected_at || '');
+        if (c) return c;
+      }
+      return a.i - b.i;
+    })
+    .map((x) => x.j);
 }
 
 /**
@@ -146,6 +201,7 @@ export function cardModel(job: Pick<Job, 'title' | 'company' | 'location' | 'sou
     when: ago(job.posted_at || job.collected_at, now),
     score: e.decision ? e.score : null,
     evaluated: !!e.decision,
-    why: e.reason || e.reasons[0] || '',
+    why: fitSummary(e.breakdown) || e.reason || e.reasons[0] || '',
+    prefilter: e.prefilter,
   };
 }

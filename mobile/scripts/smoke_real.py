@@ -125,14 +125,27 @@ def seed_rows(cv_pdf: Path) -> dict:
                  ats=json.dumps({"lang": "tr", "tailored": {"score": 70, "signals": ["5+ yıl deneyim"], "flags": [],
                                                            "matched_labels": ["Python", "FastAPI"],
                                                            "missing_entirely_labels": ["Go"]}}),
-                 ai_eval=json.dumps({"score": 72, "decision": "apply", "reasons": ["Python uyumlu", "Ankara"],
-                                     "reason": "Uyumlu bir junior ilanı", "risks": ["Kıdem beklentisi"],
-                                     "evaluated_at": NOW}),
+                 ai_eval=json.dumps({"score": 72, "score_version": 2, "base": 50, "decision": "apply",
+                                     "breakdown": [{"points": 12, "kind": "skill", "text": "Python ve FastAPI projelerde var"},
+                                                   {"points": 8, "kind": "project", "text": "REST API projesi ilana yakın"},
+                                                   {"points": 6, "kind": "education", "text": "Bilgisayar mühendisliği"},
+                                                   {"points": 4, "kind": "language", "text": "İngilizce B2"},
+                                                   {"points": -8, "kind": "experience", "text": "İlan 3 yıl deneyim istiyor"},
+                                                   {"points": -4, "kind": "skill", "text": "Go deneyimi yok"}],
+                                     "notes": ["Ankara, ofisten çalışma", "Maaş belirtilmemiş"],
+                                     "reasons": ["Python uyumlu"], "reason": "Uyumlu bir junior ilanı",
+                                     "risks": ["Kıdem beklentisi"], "evaluated_at": NOW}),
                  updated_at=NOW),
             dict(id="smokejob2", source="kariyernet", external_id="2", url="https://example.com/j/2",
                  title="Veri Analisti", company="Deneme Teknoloji", location="İstanbul", remote=1,
                  description="SQL, Python", apply_url="", apply_type="external", collected_at=NOW, tags="[]",
                  salary="", status="new", ats_score=35, ats="{}", ai_eval="{}", updated_at=NOW),
+            dict(id="smokejob3", source="linkedin", external_id="3", url="https://example.com/j/3",
+                 title="Frontend Geliştirici", company="Eski Puan Ltd.", location="İzmir", remote=1,
+                 description="React, TypeScript", apply_url="", apply_type="external", collected_at=NOW, tags="[]",
+                 salary="", status="new", ats_score=50, ats="{}",
+                 ai_eval=json.dumps({"score": 64, "decision": "maybe", "reason": "React deneyimi var",
+                                     "reasons": ["React"], "risks": [], "evaluated_at": NOW}), updated_at=NOW),
         ],
         "packets": [dict(id="smokepkt1", job_id="smokejob1", status="ready", lang="tr", cv_path=str(cv_pdf),
                          cv_json="{}", cv_info="{}", cover_letter="Sayın Yetkili,\nBaşvurumu sunarım.",
@@ -355,7 +368,7 @@ def crawl(br, web, api, token, errors):
             b.first.click()
         else:
             errors.append(f"/ilan/smokejob1: '{t}' yok")
-    for t in ("Uydurma cümle", "Python", "5+ yıl deneyim", "Neden biz?"):
+    for t in ("Uydurma cümle", "Python", "5+ yıl deneyim", "Neden biz?", "50'den başlar", "Tercihlerin", "İlan 3 yıl deneyim istiyor"):
         if not page.get_by_text(t).count():
             errors.append(f"/ilan/smokejob1: '{t}' görünmedi")
     page.get_by_label("Ön yazı").fill("Sayın Yetkili,\nDüzenlenmiş metin.")
@@ -425,6 +438,7 @@ def crawl(br, web, api, token, errors):
     page.context.close()
 
 
+FIT_SHOTS = Path(os.environ.get("FIT_SHOTS", Path.home() / ".jcode/scratch/fit-ui/shots"))
 REDESIGN_SHOTS = Path(os.environ.get("REDESIGN_SHOTS", Path.home() / ".jcode/scratch/redesign/shots"))
 
 
@@ -455,6 +469,20 @@ def theme_shots(br, web, api, token, errors):
         page.goto(web + "/ilan/smokejob1", wait_until="networkidle")
         page.wait_for_timeout(700)
         page.screenshot(path=str(REDESIGN_SHOTS / f"ilan_tam_{scheme}.png"), full_page=True)
+        # Uyum puanı: döküm (v2), eski yöntem kaydı ve Bugün sıralaması.
+        FIT_SHOTS.mkdir(parents=True, exist_ok=True)
+        current["route"] = f"uyum puanı ({scheme})"
+        page.get_by_text("50'den başlar").first.scroll_into_view_if_needed()
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(FIT_SHOTS / f"ilan_puan_{scheme}.png"))
+        page.goto(web + "/ilan/smokejob3", wait_until="networkidle")
+        page.get_by_text("Bu puan eski yöntemle verildi.").first.wait_for(timeout=15000)
+        page.screenshot(path=str(FIT_SHOTS / f"ilan_eski_{scheme}.png"))
+        page.goto(web + "/", wait_until="networkidle")
+        page.get_by_text("ilanın puanı eski yöntemle", exact=False).first.wait_for(timeout=15000)
+        page.get_by_text("Tümü", exact=True).first.click()
+        page.wait_for_timeout(600)
+        page.screenshot(path=str(FIT_SHOTS / f"bugun_{scheme}.png"), full_page=True)
         ctx.close()
         wctx = br.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR", service_workers="block",
                               color_scheme=scheme)

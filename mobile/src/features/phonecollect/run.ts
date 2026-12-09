@@ -7,6 +7,7 @@ import type { IngestResult, LiveSite, PhoneSource } from '@/api/schemas';
 import type { IngestJob } from '@/api/schemas';
 import { extractIndeed, humanDelay, mergeJobs } from './extract';
 import {
+  ALL_EMPTY_TEXT,
   MAX_DETAILS,
   STOP_TEXT,
   detailUrl,
@@ -31,7 +32,7 @@ export type CollectDeps = {
   sleep: (ms: number) => Promise<void>;
   delay?: () => number;
   cancelled?: () => boolean;
-  /** LinkedIn bugün durduruldu mu (429/999/doğrulama/boş yanıt sonrası). */
+  /** LinkedIn bugün durduruldu mu (999/doğrulama/art arda 429 sonrası). */
   linkedinStopped?: () => Promise<boolean>;
   stopLinkedin?: (reason: StopReason) => Promise<void>;
 };
@@ -47,6 +48,9 @@ export type CollectSummary = {
   failed: number;
   bySite: Record<string, SiteCount>;
   linkedinStop?: StopReason;
+  /** LinkedIn: denenen sorgu sayısı ve sonuçsuz (boş gövde) dönenler. */
+  linkedinQueries?: number;
+  linkedinEmpty?: number;
 };
 
 const LIST_PAGE = 10;
@@ -106,6 +110,7 @@ async function collectLinkedin(src: PhoneSource, d: CollectDeps, sum: CollectSum
   let streak = 0;
   outer: for (const pages of planQueries(src.urls)) {
     const todo = [...pages];
+    let counted = false;
     for (let p = 0; p < todo.length && p < 2; p++) {
       if (d.cancelled?.()) break outer;
       await wait();
@@ -124,8 +129,8 @@ async function collectLinkedin(src: PhoneSource, d: CollectDeps, sum: CollectSum
         continue;
       }
       let r = extractLinkedinList(m, src.max_per_url);
-      if (r.kind === 'stop' && r.reason === 'empty' && p === 0) {
-        // İlk sayfada boş gövde ağ/yükleme aksaklığı olabilir: bir kez yeniden dene.
+      if (r.kind === 'empty' && p === 0) {
+        // İlk sayfada boş gövde yükleme aksaklığı olabilir: bir kez yeniden dene.
         await wait();
         m = await fetchLi(todo[p]);
         if (m === 'throttled' || !m) {
@@ -136,13 +141,21 @@ async function collectLinkedin(src: PhoneSource, d: CollectDeps, sum: CollectSum
           }
           break;
         }
+        streak = 0;
         r = extractLinkedinList(m, src.max_per_url);
       }
+      if (!counted) {
+        counted = true;
+        sum.linkedinQueries = (sum.linkedinQueries ?? 0) + 1;
+      }
       if (r.kind === 'stop') {
-        // İkinci sayfada boş gövde sonuçların bittiği anlamına gelir.
-        if (r.reason === 'empty' && p > 0) break;
         await stop(r.reason);
         break outer;
+      }
+      if (r.kind === 'empty') {
+        // Boş gövde: bu sorgunun (ya da sonraki sayfanın) sonucu yok. Sorgu atlanır, toplama sürer.
+        if (p === 0) sum.linkedinEmpty = (sum.linkedinEmpty ?? 0) + 1;
+        break;
       }
       sum.pages++;
       lists.push(r.jobs);
@@ -205,8 +218,13 @@ export async function runPhoneCollect(d: CollectDeps): Promise<CollectSummary> {
 
 export function summaryText(s: CollectSummary): string {
   if (s.verify) return VERIFY_TEXT;
-  const stop = s.linkedinStop ? ` ${STOP_TEXT[s.linkedinStop]}` : '';
+  const stop = s.linkedinStop ? ` ${STOP_TEXT[s.linkedinStop]}` : linkedinAllEmpty(s) ? ` ${ALL_EMPTY_TEXT}` : '';
   if (!s.pages && s.failed) return `Telefondan ilan alınamadı: sayfalar açılmadı.${stop}`;
   if (!s.found) return `Telefondan yeni ilan bulunamadı.${stop}`;
   return `Telefondan ${s.found} ilan alındı: ${s.created} yeni, ${s.updated} güncellendi.${stop}`;
+}
+
+/** LinkedIn'de denenen bütün sorgular sonuçsuz mu döndü. */
+export function linkedinAllEmpty(s: Pick<CollectSummary, 'linkedinQueries' | 'linkedinEmpty'> | null | undefined): boolean {
+  return !!s?.linkedinQueries && s.linkedinEmpty === s.linkedinQueries;
 }

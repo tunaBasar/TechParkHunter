@@ -15,12 +15,12 @@ export function fileForm(f: UploadFile): FormData {
 const get = <T extends z.ZodType>(p: string, s: T) => request('GET', p, s);
 const send = <T extends z.ZodType>(m: string, p: string, s: T, body: unknown = {}) => request(m, p, s, { body });
 
-export type JobFilter = { status?: string; decision?: 'apply' | 'maybe' | 'skip'; q?: string; limit?: number };
+export type JobFilter = { status?: string; decision?: 'apply' | 'maybe' | 'skip'; q?: string; limit?: number; sort?: 'fit' };
 export type ProviderInput = { type: string; mode: string; label: string; secret?: string; model?: string };
 
 export const api = {
   auth: {
-    status: (server: string) => request('GET', '/auth/status', S.AuthStatus, { auth: false, server }),
+    status: (server: string) => request('GET', '/auth/status', S.AuthStatus, { auth: false, server, timeoutMs: 15_000 }),
     setup: (server: string, d: { setup_code: string; email: string; name: string; password: string }) =>
       request('POST', '/auth/setup', S.Token, { auth: false, server, body: d }),
     login: (server: string, email: string, password: string) =>
@@ -85,8 +85,11 @@ export const api = {
     get: (id: string) => get(`/jobs/${encodeURIComponent(id)}`, S.Job),
     patch: (id: string, data: { status?: string; notes?: string }) =>
       send('PATCH', `/jobs/${encodeURIComponent(id)}`, z.object({ success: z.boolean() }), data),
-    evaluate: (id: string) => send('POST', `/jobs/${encodeURIComponent(id)}/evaluate`, S.EvaluateOne),
+    evaluate: (id: string, force = false) => send('POST', `/jobs/${encodeURIComponent(id)}/evaluate`, S.EvaluateOne, force ? { force: true } : {}),
     evaluateAll: (data: { force?: boolean; limit?: number }) => send('POST', '/jobs/evaluate', S.EvaluateBatch, data),
+    /** Eski yöntemle puanlanmış açık ilanları yeniden puanlar. Yalnız kullanıcı basınca. */
+    evaluateOutdated: (limit = 30) => send('POST', '/jobs/evaluate', S.EvaluateOutdated, { outdated: true, limit }),
+    evalStats: () => get('/jobs/eval-stats', S.EvalStats),
     manual: (data: { url?: string; text?: string; title?: string; company?: string; location?: string }) =>
       send('POST', '/jobs/manual', S.ManualJobResult, data),
     collect: () => send('POST', '/jobs/collect', S.CollectResult, { sources: null }),

@@ -159,6 +159,12 @@ export const AiEval = z
     reason: str(),
     risks: strList(),
     evaluated_at: str(),
+    score_version: z.number().nullish(),
+    base: z.number().nullish(),
+    breakdown: z.array(z.object({ points: z.number(), kind: str(), text: str() }).loose()).nullish(),
+    notes: strList(),
+    by: str(),
+    profile_conflict: z.string().nullish(),
   })
   .loose();
 export type AiEval = z.infer<typeof AiEval>;
@@ -191,6 +197,11 @@ export const ManualJobResult = z.object({ id: z.string(), existing: bool() });
 export const CollectResult = z.object({ collected: num(), new: num(), sources: anyDict.nullish() }).loose();
 export const EvaluateOne = z.object({ job_id: z.string(), ai_eval: AiEval });
 export const EvaluateBatch = anyDict;
+/** POST /jobs/evaluate {outdated:true}: kilit doluysa `skipped` metni gelir. */
+export const EvaluateOutdated = z
+  .object({ evaluated: num(), candidates: num(), remaining_outdated: num(), skipped: str(), errors: z.array(z.unknown()).nullish() })
+  .loose();
+export const EvalStats = z.object({ outdated_evals: num(), evaluated: num(), unevaluated: num() }).loose();
 
 export const Source = z
   .object({

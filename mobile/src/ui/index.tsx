@@ -227,7 +227,8 @@ export function Section({ title, right, children, style }: { title?: string; rig
 
 /** Puan: sabit genişlikte rakam ve altında bant adı. Renk yalnız bandı söyler. */
 const BAND_LABEL = { apply: 'uygun', maybe: 'belki', skip: 'zayıf' } as const;
-export const Score = memo(function Score({ score, size = 'md', label = 'Uygunluk puanı' }: { score: number | null | undefined; size?: 'md' | 'lg'; label?: string }) {
+/** `bare`: bant adı yazılmaz (yanında karar zaten yazıyorsa). */
+export const Score = memo(function Score({ score, size = 'md', label = 'Uygunluk puanı', bare }: { score: number | null | undefined; size?: 'md' | 'lg'; label?: string; bare?: boolean }) {
   const { c } = useTheme();
   if (score == null)
     return (
@@ -240,7 +241,7 @@ export const Score = memo(function Score({ score, size = 'md', label = 'Uygunluk
   return (
     <View style={[styles.scoreBox, size === 'lg' && styles.scoreBoxLg]} accessible accessibilityLabel={`${label} ${score}, ${BAND_LABEL[band]}`}>
       <Text style={{ fontFamily: family['600'], fontSize: size === 'lg' ? 34 : 22, lineHeight: size === 'lg' ? 38 : 26, color: c[band], fontVariant: ['tabular-nums'] }}>{score}</Text>
-      <Text style={{ fontFamily: family['500'], fontSize: 11, lineHeight: 14, color: c[band] }}>{BAND_LABEL[band]}</Text>
+      {bare ? null : <Text style={{ fontFamily: family['500'], fontSize: 11, lineHeight: 14, color: c[band] }}>{BAND_LABEL[band]}</Text>}
     </View>
   );
 });
