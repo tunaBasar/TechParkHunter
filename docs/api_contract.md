@@ -30,8 +30,8 @@ güncellenir. Tüm uç noktalar `/api` altında, JSON, `Authorization: Bearer
 | DELETE | `/api/secrets/{name}` | siler |
 | GET | `/api/export` | zip indirir (sırsız) |
 | POST | `/api/import` | zip yükler (multipart), özet döner |
-| GET | `/api/applications` | birleşik başvuru geçmişi (içe aktarılanlar dahil). Satırlara `packet_id` (şirket eşleşen paket ya da `null`) eklenir |
-| GET | `/api/applications?grouped=1` | normalize şirket adına göre gruplar: `[{company, positions[], channels[], status (en ileri), first_applied_at, last_applied_at, count, items[]}]` |
+| GET | `/api/applications` | birleşik başvuru geçmişi (içe aktarılanlar dahil). Satırlara `packet_id` (şirket eşleşen paket ya da `null`) ve `stage` (`applied\|replied\|interview\|offer\|rejected\|withdrawn`) eklenir. Ayrıntı: "Başvuru aşamaları" |
+| GET | `/api/applications?grouped=1` | normalize şirket adına göre gruplar: `[{company, positions[], channels[], status (en ileri), stage (en ileri aşama), first_applied_at, last_applied_at, count, items[]}]` |
 | POST | `/api/push/subscribe` | Web Push aboneliği kaydeder |
 | GET | `/api/push/vapid-key` | açık VAPID anahtarı |
 | POST | `/api/push/devices` | `{token, platform: "android"\|"ios", app_version}` mobil FCM cihaz kaydı (upsert) |
@@ -202,7 +202,7 @@ eklenmiştir. İlan özetinde `ats.signals` (bilgi amaçlı işaretler) vardır;
 | GET | `/api/jobs/{id}/packet` | ilanın son paketi (yoksa 404); `status` `generating\|ready\|failed\|applied` olana kadar yokla |
 | GET/PATCH | `/api/packets/{id}` | görüntüle / `{cover_letter?, answers?}` düzenle (doğrulayıcıdan geçmez; `edit_warnings` döner) |
 | GET | `/api/packets/{id}/cv.pdf` | ilana özel tek sayfa CV |
-| POST | `/api/packets/{id}/fill` | `{confirm_company_duplicate?: bool}` → `{session_id, state}`. Paket hazır değilse / ilana başvurulmuşsa / şirket daha önce başvurulmuş ve onay yoksa 409; tarayıcı meşgulse 409 |
+| POST | `/api/packets/{id}/fill` | **KALDIRILDI (410 `{"detail": "Bu özellik kalktı. Uygulamayı güncelle."}`)**: sunucu tarayıcısıyla form doldurma kalktı; doldurma eklentide |
 | POST | `/api/packets/{id}/applied` | kullanıcı başvurduğunu bildirir (otomatik algılama da var) |
 | GET | `/api/live/sites` | `[{"site":"linkedin","label":"LinkedIn","login_url":"https://www.linkedin.com/login","cookie_urls":["https://www.linkedin.com"],"remote_login":true,"note":""}, ...]` (linkedin, indeed, kariyernet, youthall, secretcv). Ek alanlar (Faz B1): `server_reachable` (indeed false), `phone_collect` (indeed true), `check`: `"server"` (sunucu tarayıcısı kontrol eder: linkedin `/feed`, youthall `/tr/youth/applications/`) \| `"phone"` (yalnız telefon: indeed) \| `"none"` (robots.txt'e uyan güvenilir kontrol adresi yok: kariyernet, secretcv). `remote_login:false` ise sunucu tarayıcısından giriş desteklenmez ve `note` nedenini söyler (indeed: güvenlik kontrolü, ilanlar iş alarmı e-postalarından gelir, başvuru telefondan); diğer sitelerde `remote_login:true`, `note:""`. Kaynak: `backend/app/live/sites.py` |
 | POST | `/api/live/cookies` | `{"site","cookies":[{"name","value","url"}],"user_agent"?}` → `{"ok":true,"site","added":N,"rejected":M,"logged_in":true\|false\|null,"reason":"verified\|not_logged_in\|blocked\|no_check\|error"}` (`blocked`: site 403 verdi ya da başlıkta Cloudflare/"Security Check"/"Bir dakika" var, `logged_in` null; `no_check`: sitenin kontrol adresi yok; kontrol başarısızsa `error`; Playwright hatası/zaman aşımı/5xx'te bir kez yeniden denenir). Açık `kind=login` oturumları işlemden önce otomatik kapatılır; açık bir başvuru (`kind=apply`) oturumu varsa 409 `Açık bir başvuru oturumu var`. Yerel WebView çerezleri kalıcı tarayıcı profiline `add_cookies` ile eklenir. `url` (https) sitenin `cookie_urls` listesindeki bir adres olmalı, aksi çerez reddedilir. Bilinmeyen site / boş liste / hiç geçerli çerez yok: 400. Tarayıcı meşgul: 409 `Tarayıcı şu an meşgul, birazdan tekrar dene`. `logged_in`: oturum sayfası giriş sayfasına yönlenirse false, kontrol edilemezse null (`check` "server" olmayan sitelerde null/`no_check`). Sonuç kullanıcı DB'sine `last_check` olarak yazılır. Değerler loglanmaz/dönmez/DB'ye yazılmaz. |
@@ -210,17 +210,17 @@ eklenmiştir. İlan özetinde `ats.signals` (bilgi amaçlı işaretler) vardır;
 | POST | `/api/live/sites/{site}/check` | `{"site","logged_in":true\|false\|null,"reason":"verified\|not_logged_in\|blocked\|no_check\|error"}`; sunucu tarayıcısıyla kontrol, geçici hatada bir kez yeniden dener, sonucu `last_check` olarak saklar. `check:"none"` → 200 `no_check`. `check:"phone"` / `server_reachable:false` (indeed) → 409 + Türkçe açıklama. Bilinmeyen site 404, tarayıcı meşgul 409. |
 | GET | `/api/jobs/phone-sources` | `[{"site":"indeed","urls":["https://tr.indeed.com/jobs?q=...&sort=date&l=..."],"max_per_url":30}]`; kullanıcının `indeed` kaynak ayarındaki sorgu x şehirlerden (en fazla 30 adres). Sorgu yoksa `[]`. |
 | POST | `/api/jobs/ingest` | `{"site":"indeed","jobs":[{"external_id","title","company"?,"location"?,"url","description"?,"posted_at"?}]}` → `{"received","created","updated","skipped"}`. Site bilinen ve `phone_collect:true` olmalı (aksi 400); en fazla 200 ilan, alan uzunluk sınırları aşılırsa 422. `url` https ve sitenin alan adında olmalı, değilse (boş başlık, aynı istekte tekrar eden `external_id` de) `skipped`. Kayıt kaynağı `indeed_phone`, kullanıcının DB'si, ATS puanlama hattı; aynı `external_id` günceller (kullanıcı alanları korunur). |
-| GET | `/api/live/sessions` | açık/yakın zamanda kapanan oturumlar |
-| GET/DELETE | `/api/live/{session_id}` | oturum bilgisi `{id, kind: fill\|login, state, reason, report, url, ...}` / kapat |
-| POST | `/api/live/login` | `{"site": "linkedin"\|"indeed"\|"kariyernet"\|"youthall"}` → `{session_id}`; giriş sayfasını açar, kullanıcı telefondan girer. Açık eski giriş oturumları kapatılır; açık başvuru oturumu varsa 409 `Açık bir başvuru oturumu var`. `site: "indeed"` için 400 (detail = sites `note` metni) |
-| WS | `/api/live/{session_id}?token=...` | sunucu: binary JPEG kareler + metin `{"type":"state","state","reason"}`; istemci: `{"type":"tap","x","y"}` (0-1 oransal), `{"type":"scroll","dy"}`, `{"type":"text","value"}`, `{"type":"key","key":"Enter\|Tab\|Backspace\|Escape"}`. Geçersiz token: kapanış kodu 4401, oturum yok: 4404 |
+| GET | `/api/live/sessions` | **KALDIRILDI (410 `{"detail": "Bu özellik kalktı. Uygulamayı güncelle."}`)** |
+| GET/DELETE | `/api/live/{session_id}` | **KALDIRILDI (410 `{"detail": "Bu özellik kalktı. Uygulamayı güncelle."}`)** |
+| POST | `/api/live/login` | **KALDIRILDI (410 `{"detail": "Bu özellik kalktı. Uygulamayı güncelle."}`)**: uzaktan giriş kalktı, giriş yalnız telefondaki Platformlar ekranından çerez aktarımıyla (`/api/live/cookies`) |
+| WS | `/api/live/{session_id}?token=...` | **KALDIRILDI**: canlı ekran akışı yok, bağlantı reddedilir |
 
 Paket biçimi: `{id, job_id, status, lang, cv_path, cv_url, cv, cv_info, cover_letter, answers: [{key, question, answer, source: life_doc|profile|user}], removed: [{section, text, reasons}], warnings[], edit_warnings[], company_duplicate[], company, title, apply_url, error, user_edited, created_at, applied_at}`.
 Canlı oturumda sayfa yeni pencere/sekme açarsa (ör. "Google ile giriş") ekran akışı ve girdiler ona geçer, kapanınca önceki sayfaya dönülür. Sunucu günlüklerinde WebSocket `?token=` değeri `token=***` olarak maskelenir.
 
-Canlı oturum yanıtları (`GET /api/live/{id}`, `/api/live/sessions`) `kind: "apply"|"login"` ve `site` taşır; "Başvur'a sen bas" uyarısı yalnızca `apply` için gösterilir.
+Canlı oturum yöneticisi kalktı. `/api/live/cookies` açık oturumları kapatmaz ve 409 `Açık bir başvuru oturumu var` dönmez.
 Oturum durumları: `starting, filling, ready (son adımda durdu), needs_user, waiting_user (giriş), applied, closed, error`.
-Ayar: `live_idle_minutes` (15, başvuru oturumları), `live_login_idle_minutes` (3, giriş oturumları). Paket CV'leri `data/applications/packets/` altında; başvurulmamışlar `cv_retention_days` sonunda silinir.
+Ayar: (`live_idle_minutes` ve `live_login_idle_minutes` artık etkisiz.) Paket CV'leri `data/applications/packets/` altında; başvurulmamışlar `cv_retention_days` sonunda silinir.
 
 ## Onay kuyruğu ve outreach (`outreach`, Faz 3)
 
@@ -351,3 +351,51 @@ Kaynak `shared`, ATS puanlama hattına normal yoldan girer.
   göre sabit rastgele bir saatte (09:00-22:00). Son 20 saatte doğrulanmış kontrolü olan ya da son 24 saatte `rate_limited` alan site atlanır;
   tarayıcı meşgulse ertelenir. Geçiş son BİLİNEN duruma göre değerlendirilir (`rate_limited`, `error`, `blocked`, `no_check` sonuçları bilinen durumu değiştirmez): doğrulanmıştan `not_logged_in`'e geçişte (her kontrol yolunda) bir kez push, `not_logged_in` tekrarlarında yok, yeniden doğrulanınca sıfırlanır: başlık "Platform bağlantısı koptu",
   gövde "{label} bağlantısı koptu. Platformlar'dan yeniden bağlan.", url `/platformlar`.
+
+## Faz C: ilan arama ve başvuru aşamaları (`backend-c`)
+
+### İlan arama
+
+`GET /api/jobs/lookup?url=<sayfa adresi>`: adres `normalize_url` ile (izleme parametresi, `#parça`, sondaki `/` atılır, LinkedIn/Indeed gibi bilinen sitelerde kanonik adres) kullanıcının ilanlarının `url` ve `apply_url` alanlarıyla eşleştirilir. Yalnız kullanıcının kendi ilanları aranır.
+
+```json
+{"job_id": "a1b2c3d4e5f60718"}
+```
+
+Eşleşme yoksa, adres boşsa ya da geçersizse `{"job_id": null}` (hata dönmez).
+
+### Başvuru aşamaları
+
+`stage`: `applied | replied | interview | offer | rejected | withdrawn`. Elle değiştirilmediyse serbest metin `status` değerinden türetilir (ilk eşleşen kural, bilinmeyen ya da boş `applied`):
+
+| Aşama | `status` içinde geçenler |
+|---|---|
+| `applied` (varsayılan) | gönderildi, applied, başvuruldu, packet_ready, shortlist, not_applied, "cevap yok", "yanıt yok" |
+| `withdrawn` | geri çek, withdraw, vazgeç, iptal, cancel |
+| `offer` | teklif, offer, accepted, kabul, işe alın, hired |
+| `interview` | mülakat, interview, görüşme, case study, teknik test, assessment |
+| `rejected` | red, reddedildi, ret, reject, olumsuz, declin, elendi |
+| `replied` | cevap, yanıt, reply/replied, response, geri dönüş |
+
+`GET /api/applications` satırı (mevcut alanlar aynen, `stage` yeni; elle değişen satırda `stage_changed_at` ve `stage_note` dolu):
+
+```json
+{"id": 7, "company": "Acme", "position": "Backend", "channel": "email", "location": "Ankara",
+ "applied_at": "2026-12-01", "status": "gönderildi", "notes": "", "source_ref": "kayit:ab12",
+ "cv_path": "", "packet_id": null, "stage": "applied", "stage_changed_at": "", "stage_note": ""}
+```
+
+`GET /api/applications?grouped=1` her gruba `stage` ekler: gruptaki en ileri aşama (`offer` > `interview` > `replied` > `rejected` > `applied` > `withdrawn`).
+
+`PATCH /api/applications/{id}` gövde `{"stage": "interview", "note": "Salı 14:00"}` (`note` isteğe bağlı, verilmezse eski not kalır). Yanıt: güncel satır.
+
+```json
+{"id": 7, "company": "Acme", "status": "gönderildi", "stage": "interview",
+ "stage_changed_at": "2026-12-09T07:00:00+00:00", "stage_note": "Salı 14:00", "packet_id": null}
+```
+
+Geçersiz `stage` 400, kayıt yok ya da başka kullanıcının 404. Değişiklik `status` metnini bozmaz, yeni `stage_*` kolonları eski veritabanlarında kendiliğinden eklenir.
+
+### Kaldırılanlar (eski APK'lar için 410)
+
+`POST /api/packets/{id}/fill`, `GET /api/live/sessions`, `GET|DELETE /api/live/{session_id}`, `POST /api/live/login` hepsi 410 ve `{"detail": "Bu özellik kalktı. Uygulamayı güncelle."}` döner. WS `/api/live/{session_id}` kalktı. Kalanlar: `/api/live/cookies`, `/api/live/sites`, `/api/live/sites/status`, `/api/live/sites/{site}/check`.

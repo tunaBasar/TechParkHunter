@@ -183,11 +183,6 @@ def delete_user(uid: int) -> None:
         mcp_store.delete_user(uid)
     except Exception:  # noqa: BLE001
         log.exception("MCP kayıtları silinemedi (kullanıcı %s)", uid)
-    try:
-        from app.live.sessions import manager
-        manager.close_user_sessions_nowait(uid)
-    except Exception:  # noqa: BLE001
-        log.exception("Canlı oturumlar kapatılamadı (kullanıcı %s)", uid)
     _last_seen.pop(uid, None)
     tenancy.remove_user_dir(uid)
 

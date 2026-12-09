@@ -171,6 +171,21 @@ async def applications(grouped: int = 0):
     return apps.group_applications(rows) if grouped else rows
 
 
+class StageBody(BaseModel):
+    stage: str
+    note: str | None = None
+
+
+@router.patch("/applications/{app_id}")
+async def patch_application(app_id: int, body: StageBody):
+    if body.stage not in apps.STAGES:
+        raise HTTPException(400, f"Geçersiz aşama. Geçerliler: {', '.join(apps.STAGES)}")
+    note = body.note[:1000] if body.note is not None else None
+    if not apps.set_stage(app_id, body.stage, note):
+        raise HTTPException(404, "Başvuru bulunamadı.")
+    return next(r for r in apps.list_applications() if r["id"] == app_id)
+
+
 @router.get("/export")
 async def export():
     return Response(portability.build_export(), media_type="application/zip",

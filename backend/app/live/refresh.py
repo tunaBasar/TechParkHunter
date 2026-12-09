@@ -47,19 +47,18 @@ def due_sites(now: datetime | None = None) -> list[str]:
 async def refresh_job() -> list[str]:
     """Bağlamdaki kullanıcı için vadesi gelen siteleri kontrol eder. Kontrol edilen siteleri döner."""
     from app.automation.browser import BrowserBusy, browser_session
-    from app.live import sessions as live_sessions_mod
+    from app.live import runtime
 
     sites = due_sites()
     if not sites:
         return []
     done: list[str] = []
     try:
-        await live_sessions_mod.manager.free_for_login()
-        async with browser_session(headless=live_sessions_mod.HEADLESS, lock_timeout=5) as ctx:
+        async with browser_session(headless=runtime.HEADLESS, lock_timeout=5) as ctx:
             for site in sites:
                 await ck.check_login(ctx, site)
                 done.append(site)
-    except (BrowserBusy, live_sessions_mod.ApplySessionOpen):
+    except BrowserBusy:
         log.info("Oturum tazeleme ertelendi: tarayıcı meşgul")
     except Exception as exc:
         log.warning("Oturum tazeleme hata verdi: %s", type(exc).__name__)

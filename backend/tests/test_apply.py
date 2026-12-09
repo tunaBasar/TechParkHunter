@@ -105,88 +105,16 @@ def test_only_safe_helpers_touch_the_page():
 
 # --- Form doldurucu: yerel fixture formlar ----------------------------------------------
 
-async def _run_fill(name: str, tmp_path: Path, packet=None):
-    from playwright.async_api import async_playwright
-
-    from app.apply.filler import fill_form
-
-    cv = tmp_path / "cv.pdf"
-    cv.write_bytes(b"%PDF-1.4 sahte")
-    cover = tmp_path / "cover.txt"
-    cover.write_text("sahte", encoding="utf-8")
-    async with async_playwright() as pw:
-        browser = await pw.chromium.launch(headless=True)
-        try:
-            page = await browser.new_page(viewport={"width": 1280, "height": 900})
-            await page.goto((FIX / name).as_uri())
-            report = await fill_form(page, APPLICANT, packet or PACKET, {"cv": cv, "cover": cover}, pause=0.1)
-            await asyncio.sleep(0.3)
-            state = await page.evaluate("""() => {
-              const v = {};
-              document.querySelectorAll('input,textarea,select').forEach(e => {
-                v[e.id] = e.type === 'file' ? e.files.length : (e.type === 'checkbox' ? e.checked : e.value); });
-              return {v, submitted: window.__submitted || 0, submitClicks: window.__submitClicks || 0,
-                      clicks: window.__clicks || 0};
-            }""")
-            return report, state
-        finally:
-            await browser.close()
 
 
-def test_fill_linkedin_like_multistep_modal(tmp_path):
-    report, st = asyncio.run(_run_fill("multistep_modal.html", tmp_path))
-    v = st["v"]
-    assert report["state"] == "ready", report
-    assert st["submitted"] == 0 and st["submitClicks"] == 0
-    assert v["fn"] == "Deniz" and v["ln"] == "Örnek" and v["em"] == "deniz@ornek.example"
-    assert v["ph"].startswith("+90")
-    assert v["pw"] == "" and v["tc"] == "" and v["nid"] == ""
-    assert v["cv"] == 1
-    assert v["cl"].startswith("Merhaba") and v["why"].startswith("Ekibinizin")
-    assert v["sal"] == "Görüşmede konuşabiliriz."
-    assert v["news"] is False
-    assert len(report["skipped_sensitive"]) == 3
 
 
-def test_fill_greenhouse_like_single_page(tmp_path):
-    report, st = asyncio.run(_run_fill("single_page.html", tmp_path))
-    v = st["v"]
-    assert report["state"] == "ready", report
-    assert st["submitted"] == 0 and st["submitClicks"] == 0
-    assert v["first_name"] == "Deniz" and v["last_name"] == "Örnek"
-    assert v["resume"] == 1 and v["li"] == "linkedin.com/in/deniz-ornek" and v["gh"] == "github.com/deniz-ornek"
-    assert v["cover"].startswith("Merhaba")
-    assert v["sifre"] == "" and v["ident"] == ""
-    assert v["loc"] == "Örnekşehir"
 
 
-def test_fill_turkish_steps(tmp_path):
-    report, st = asyncio.run(_run_fill("turkish_steps.html", tmp_path))
-    v = st["v"]
-    assert report["state"] == "ready", report
-    assert st["submitted"] == 0 and st["submitClicks"] == 0
-    assert v["ad"] == "Deniz" and v["soyad"] == "Örnek" and v["ep"] == "deniz@ornek.example"
-    assert v["sehir"] == "Örnekşehir" and v["ulke"] == "Türkiye"
-    assert v["parola"] == "" and v["tckn"] == ""
-    assert v["maas"] == "Görüşmede konuşabiliriz." and v["onyazi"].startswith("Merhaba")
-    assert v["iys"] is False
 
 
-def test_unknown_button_stops(tmp_path):
-    report, st = asyncio.run(_run_fill("unknown_button.html", tmp_path))
-    assert report["state"] == "needs_user"
-    assert st["clicks"] == 0 and st["submitted"] == 0
-    assert st["v"]["n"] == "Deniz Örnek"
 
 
-def test_prepare_url_and_site():
-    from app.apply.filler import prepare_url, site_of
-
-    assert prepare_url("https://jobs.lever.co/acme/123-abc") == "https://jobs.lever.co/acme/123-abc/apply"
-    assert prepare_url("https://apply.workable.com/acme/j/ABC123/") == "https://apply.workable.com/acme/j/ABC123/apply/"
-    assert prepare_url("https://boards.greenhouse.io/acme/jobs/1") == "https://boards.greenhouse.io/acme/jobs/1"
-    assert site_of("https://www.linkedin.com/jobs/view/1") == "linkedin"
-    assert site_of("https://www.kariyer.net/is-ilani/x") == "kariyernet"
 
 
 def test_detect_lang():
@@ -204,7 +132,6 @@ def env(tmp_path, monkeypatch):
     from app.ai import grounding
     from app.config import settings
     from app.knowledge import store
-    from app.live import sessions
     from app.platform import db as platform_db
     from app.platform import retention
 
@@ -212,7 +139,6 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(platform_db, "default_data_dir", lambda: tmp_path / "data")
     monkeypatch.setattr(settings, "BROWSER_PROFILE_DIR", str(tmp_path / "profile"))
     monkeypatch.setattr(settings, "AUTH_REQUIRED", False)
-    monkeypatch.setattr(sessions, "HEADLESS", True)
     monkeypatch.setattr(packets, "_hook_registered", False)
     monkeypatch.setattr(packets, "_store_override", None)
     monkeypatch.setattr(retention, "_sent_hooks", [])
@@ -290,8 +216,6 @@ def client(env):
         c.jobs = jobs
         c.store = store
         yield c
-        for s in c.get("/api/live/sessions").json():
-            c.delete(f"/api/live/{s['id']}")
 
 
 def _wait_packet(client, job_id, status=("ready", "failed"), timeout=60):
@@ -376,16 +300,15 @@ def test_duplicate_company_and_double_apply(client, env):
     p = _wait_packet(client, job.id)
     assert p["company_duplicate"] and any("daha önce" in w for w in p["warnings"])
     r = client.post(f"/api/packets/{p['id']}/fill", json={})
-    assert r.status_code == 409 and "onayla" in r.json()["detail"]
+    assert r.status_code == 410 and r.json() == {"detail": "Bu özellik kalktı. Uygulamayı güncelle."}
     # elle başvuruldu bildirimi
     r = client.post(f"/api/packets/{p['id']}/applied")
     assert r.json()["status"] == "applied" and r.json()["applied_at"]
     assert asyncio.run(client.store.get(job.id)).status.value == "applied"
     assert any(a["source_ref"] == f"job:{job.id}" for a in list_applications())
     assert env.pushes
-    # aynı ilana ikinci kez: paket de doldurma da engellenir
+    # aynı ilana ikinci kez: paket engellenir
     assert client.post(f"/api/jobs/{job.id}/packet").status_code == 409
-    assert client.post(f"/api/packets/{p['id']}/fill", json={"confirm_company_duplicate": True}).status_code == 409
 
 
 def test_company_history_from_companies_table(env):
@@ -429,90 +352,10 @@ def test_retention_keeps_applied_packet_cvs(client, env, monkeypatch):
 
 # --- Canlı görünüm (headless screencast, tmp profil) ------------------------------------
 
-def _wait_state(client, sid, states, timeout=40):
-    end = time.time() + timeout
-    info = {}
-    while time.time() < end:
-        info = client.get(f"/api/live/{sid}").json()
-        if info.get("state") in states:
-            return info
-        time.sleep(0.3)
-    raise AssertionError(f"durum gelmedi: {info}")
 
 
-def test_live_fill_stream_tap_and_detect_applied(client, env, monkeypatch, caplog):
-    from app.config import settings
-    from app.platform import auth
-
-    client.put("/api/applicant", json={"values": APPLICANT})
-    job = client.jobs[0]
-    client.post(f"/api/jobs/{job.id}/packet")
-    p = _wait_packet(client, job.id)
-    r = client.post(f"/api/packets/{p['id']}/fill", json={})
-    assert r.status_code == 200, r.text
-    sid = r.json()["session_id"]
-    info = _wait_state(client, sid, ("ready", "needs_user"))
-    assert info["state"] == "ready", info
-    assert info["report"]["uploaded_cv"], info["report"]
-    assert any(t == "Form hazır" for t, _, _ in env.pushes)
-    assert any(s["id"] == sid for s in client.get("/api/live/sessions").json())
-
-    # token doğrulaması
-    monkeypatch.setattr(settings, "AUTH_REQUIRED", True)
-    monkeypatch.setattr(auth, "user_for_token", lambda t: {"id": 1, "is_admin": 1} if t == "iyi-token" else None)
-    from starlette.websockets import WebSocketDisconnect
-
-    with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(f"/api/live/{sid}?token=kotu") as ws:
-            ws.receive_text()
-
-    caplog.set_level(logging.DEBUG)
-    with client.websocket_connect(f"/api/live/{sid}?token=iyi-token") as ws:
-        first = json.loads(ws.receive_text())
-        assert first["type"] == "state"
-        frame = None
-        for _ in range(20):
-            m = ws.receive()
-            if m.get("bytes"):
-                frame = m["bytes"]
-                break
-        assert frame and frame[:2] == b"\xff\xd8"  # JPEG
-        ws.send_text(json.dumps({"type": "text", "value": "GIZLI-PAROLA-123"}))
-        ws.send_text(json.dumps({"type": "key", "key": "Tab"}))
-        ws.send_text(json.dumps({"type": "scroll", "dy": 100}))
-        # Kullanıcı "Submit application" butonuna dokunur (fixture'da sabit konumda).
-        ws.send_text(json.dumps({"type": "tap", "x": 0.5, "y": 850 / 900}))
-        info = _wait_state(client, sid, ("applied",))
-    assert "GIZLI-PAROLA-123" not in caplog.text
-    pk = client.get(f"/api/packets/{p['id']}").json()
-    assert pk["status"] == "applied"
-    from app.platform.applications import list_applications
-
-    assert any(a["source_ref"] == f"job:{job.id}" for a in list_applications())
-    assert client.delete(f"/api/live/{sid}").status_code == 200
-    _wait_state(client, sid, ("closed",))
 
 
-def test_live_login_session_and_idle_close(client, env, monkeypatch):
-    from app.automation.browser import BrowserBusy, browser_session
-    from app.live import sessions
-
-    monkeypatch.setitem(sessions.LOGIN_URLS, "linkedin", (FIX / "unknown_button.html").as_uri())
-    r = client.post("/api/live/login", json={"site": "linkedin"})
-    assert r.status_code == 200, r.text
-    sid = r.json()["session_id"]
-    _wait_state(client, sid, ("waiting_user",))
-
-    # oturum açıkken tarayıcı profili kilitli
-    async def try_lock():
-        async with browser_session(headless=True, lock_timeout=0.5):
-            pass
-
-    with pytest.raises(BrowserBusy):
-        asyncio.run(try_lock())
-    assert client.post("/api/live/login", json={"site": "bilinmeyen"}).status_code == 422
-    monkeypatch.setattr(sessions, "idle_seconds", lambda kind="fill": 0.5)
-    _wait_state(client, sid, ("closed",), timeout=15)
 
 
 # --- Koordinatör bulguları (e2e) ----------------------------------------------------------
@@ -524,34 +367,8 @@ def test_check_click_submitter_next_needs_step_indicator():
     assert check_click({"text": "Başvur", "submitter": True, "stepped": True}, "next")
 
 
-def test_single_page_submitter_devam_not_clicked(tmp_path):
-    report, st = asyncio.run(_run_fill("single_submit_devam.html", tmp_path))
-    assert st["submitted"] == 0
-    assert report["state"] == "needs_user" and "gönderici" in report["reason"]
-    assert st["v"]["ad"] == "Deniz"
 
 
-def test_stepped_submitter_next_clicked_but_final_never(tmp_path):
-    async def run():
-        from playwright.async_api import async_playwright
-
-        from app.apply.filler import fill_form
-
-        async with async_playwright() as pw:
-            b = await pw.chromium.launch(headless=True)
-            try:
-                page = await b.new_page()
-                await page.goto((FIX / "stepped_submit_next.html").as_uri())
-                rep = await fill_form(page, APPLICANT, PACKET, {}, pause=0.1)
-                st = await page.evaluate("() => ({steps: window.__steps, final: window.__final, "
-                                         "ep: document.getElementById('ep').value})")
-                return rep, st
-            finally:
-                await b.close()
-
-    rep, st = asyncio.run(run())
-    assert st["steps"] == 1 and st["final"] == 0
-    assert rep["state"] == "ready" and st["ep"] == "deniz@ornek.example"
 
 
 def test_proper_nouns_first_word_candidates():
@@ -618,10 +435,6 @@ def test_check_click_last_step_submitter_refused():
                         "step_total": 3}, "next") is None  # gönderici değilse son adım kuralı uygulanmaz
 
 
-def test_last_step_submitter_devam_not_clicked(tmp_path):
-    report, st = asyncio.run(_run_fill("last_step_submit_devam.html", tmp_path))
-    assert st["submitted"] == 0
-    assert report["state"] == "needs_user" and "Son adım" in report["reason"]
 
 
 def test_cover_signature_split_and_attach():
@@ -678,7 +491,3 @@ def test_applicant_portability_roundtrip(env, monkeypatch):
     assert "password" not in stored and "tckn" not in stored
 
 
-def test_live_info_kind_mapped_to_apply():
-    from app.live.sessions import LiveSession
-    assert LiveSession("fill", "https://x", site="y").info()["kind"] == "apply"
-    assert LiveSession("login", "https://x", site="linkedin").info()["kind"] == "login"

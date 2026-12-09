@@ -20,7 +20,7 @@ SECRET = "SUPER-SECRET-COOKIE-VALUE"
 def client(tmp_path, monkeypatch):
     from app.apply import routes
     from app.config import settings
-    from app.live import sessions
+    from app.live import runtime
 
     monkeypatch.setenv("TPH_MASTER_KEY", "test-key")
     monkeypatch.setenv("TPH_SETUP_CODE", "KOD123")
@@ -29,7 +29,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "DATA_DIR", str(tmp_path))
     monkeypatch.setattr(settings, "AUTH_REQUIRED", True)
     monkeypatch.setattr(settings, "BROWSER_PROFILE_DIR", str(tmp_path / "profile"))
-    monkeypatch.setattr(sessions, "HEADLESS", True)
+    monkeypatch.setattr(runtime, "HEADLESS", True)
     auth.reset_rate_limit()
     app = FastAPI()
     auth.install_auth(app, required=lambda: settings.AUTH_REQUIRED)
@@ -172,44 +172,6 @@ def test_token_masking(caplog):
     assert any(isinstance(x, TokenMaskFilter) for x in logging.getLogger("uvicorn.access").filters)
 
 
-def test_popup_follow_and_return():
-    from app.live.sessions import LiveSession
-    import app.live.sessions as sm
-
-    async def go():
-        sm.HEADLESS = True
-        s = LiveSession("login", (FIX / "popup.html").as_uri())
-        import app.config as cfg
-        import tempfile
-        with tempfile.TemporaryDirectory() as d:
-            old = cfg.settings.BROWSER_PROFILE_DIR
-            cfg.settings.BROWSER_PROFILE_DIR = d
-            try:
-                await s.start()
-                for _ in range(50):
-                    if s.state == "waiting_user":
-                        break
-                    await asyncio.sleep(0.2)
-                first = s.page
-                await first.click("#b")
-                for _ in range(50):
-                    if s.page is not first:
-                        break
-                    await asyncio.sleep(0.2)
-                assert s.page is not first and "child.html" in (s.page.url or "") or s.page is not first
-                popup = s.page
-                await popup.wait_for_load_state()
-                assert "child.html" in popup.url
-                await popup.close()
-                for _ in range(50):
-                    if s.page is first:
-                        break
-                    await asyncio.sleep(0.2)
-                assert s.page is first
-            finally:
-                await s.close()
-                cfg.settings.BROWSER_PROFILE_DIR = old
-    asyncio.run(go())
 
 
 def test_cookies_reason_values(client, monkeypatch):
@@ -231,44 +193,7 @@ def test_cookies_reason_values(client, monkeypatch):
     assert r["reason"] == "not_logged_in"
 
 
-def test_login_indeed_rejected_400(client):
-    r = client.post("/api/live/login", json={"site": "indeed"}, headers=client.h)
-    assert r.status_code == 400 and "telefondan yap" in r.json()["detail"]
 
 
-class FakeLive:
-    def __init__(self, kind):
-        import asyncio as aio
-        self.kind, self._closed, self.closed_calls = kind, aio.Event(), 0
-        self.owner = 1  # tek kullanıcılı (LEGACY) bağlamın kullanıcısı
-
-    async def close(self):
-        self.closed_calls += 1
-        self._closed.set()
 
 
-def test_cookies_close_login_sessions_but_409_for_apply(client, monkeypatch):
-    import app.automation.browser as b
-    from app.live.sessions import manager
-
-    monkeypatch.setattr(b, "browser_session", _fake_session(FakeCtx()))
-    login, apply_ = FakeLive("login"), FakeLive("fill")
-    monkeypatch.setattr(manager, "sessions", {"a": login})
-    r = client.post("/api/live/cookies", json={"site": "linkedin", "cookies": [_ck()]}, headers=client.h)
-    assert r.status_code == 200 and login.closed_calls == 1
-    monkeypatch.setattr(manager, "sessions", {"a": FakeLive("login"), "b": apply_})
-    r = client.post("/api/live/cookies", json={"site": "linkedin", "cookies": [_ck()]}, headers=client.h)
-    assert r.status_code == 409 and r.json()["detail"] == "Açık bir başvuru oturumu var"
-    assert apply_.closed_calls == 0
-    r = client.post("/api/live/login", json={"site": "linkedin"}, headers=client.h)
-    assert r.status_code == 409 and r.json()["detail"] == "Açık bir başvuru oturumu var"
-    assert apply_.closed_calls == 0
-
-
-def test_idle_seconds_login_shorter(monkeypatch):
-    from app.live import sessions
-
-    assert sessions.idle_seconds("login") == 180 and sessions.idle_seconds("fill") == 900
-    from app.platform import settings as st
-    monkeypatch.setattr(st, "get_setting", lambda k, d=None: {"live_login_idle_minutes": 1}.get(k, d))
-    assert sessions.idle_seconds("login") == 60 and sessions.idle_seconds("fill") == 900

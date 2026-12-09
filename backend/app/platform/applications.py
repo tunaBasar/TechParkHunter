@@ -33,6 +33,10 @@ def init(db_path: str | None = None) -> None:
     with connect(db_path) as c:
         c.execute(CREATE_SQL)
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_app_ref ON applications(source_ref) WHERE source_ref != ''")
+        have = {r[1] for r in c.execute("PRAGMA table_info(applications)")}
+        for col in ("stage", "stage_changed_at", "stage_note"):
+            if col not in have:
+                c.execute(f"ALTER TABLE applications ADD COLUMN {col} TEXT DEFAULT ''")
 
 
 def _ref(kind: str, *parts: str) -> str:
@@ -92,6 +96,47 @@ def _match_packet(app: dict, idx: dict[str, list[dict]]) -> str | None:
     return cands[0]["id"]
 
 
+STAGES = ("applied", "replied", "interview", "offer", "rejected", "withdrawn")
+# Grup aşaması: en ileri olan kazanır (geri çekilen en geride, ret başvurudan sonra, yanıt/mülakat/teklif ileri).
+_STAGE_RANK = {"withdrawn": 0, "applied": 1, "rejected": 2, "replied": 3, "interview": 4, "offer": 5}
+
+# (desen, aşama) sırayla denenir; ilk eşleşen kazanır. Bilinmeyen -> applied.
+_STAGE_MAP = [
+    (r"cevap yok|yanıt yok|yanit yok|no response|no reply|awaiting", "applied"),
+    (r"geri çek|geri cek|withdr|vazgeç|vazgec|iptal|cancel", "withdrawn"),
+    (r"teklif|offer|accepted|kabul|işe alın|ise alin|hired", "offer"),
+    (r"mülakat|mulakat|interview|görüşme|gorusme|case study|teknik test|assessment", "interview"),
+    (r"\bred\b|reddedil|\bret\b|reject|olumsuz|declin|elendi|not selected|unsuccessful", "rejected"),
+    (r"cevap|yanıt|yanit|repl|respon|geri dönüş|geri donus", "replied"),
+]
+
+
+def derive_stage(status: str) -> str:
+    """Serbest metin durumdan aşama. Bilinmeyen/boş -> applied."""
+    s = (status or "").replace("İ", "i").lower()
+    for pat, stage in _STAGE_MAP:
+        if re.search(pat, s):
+            return stage
+    return "applied"
+
+
+def row_stage(row: dict) -> str:
+    manual = (row.get("stage") or "").strip()
+    return manual if manual in STAGES else derive_stage(row.get("status", ""))
+
+
+def set_stage(app_id: int, stage: str, note: str | None = None, db_path: str | None = None) -> bool:
+    """Elle aşama değişikliği; kayıt yoksa False."""
+    from datetime import datetime, timezone
+
+    init(db_path)
+    now = datetime.now(timezone.utc).isoformat()
+    with connect(db_path) as c:
+        cur = c.execute("UPDATE applications SET stage=?, stage_changed_at=?, stage_note=COALESCE(?, stage_note) WHERE id=?",
+                        (stage, now, note, app_id))
+        return cur.rowcount > 0
+
+
 def list_applications(db_path: str | None = None) -> list[dict]:
     init(db_path)
     with connect(db_path) as c:
@@ -99,6 +144,7 @@ def list_applications(db_path: str | None = None) -> list[dict]:
         idx = _packet_index(c)
     for r in rows:
         r["packet_id"] = _match_packet(r, idx)
+        r["stage"] = row_stage(r)
     return rows
 
 
@@ -123,7 +169,7 @@ def group_applications(rows: list[dict]) -> list[dict]:
         key = normalize_company(r.get("company", ""))
         g = groups.setdefault(key, {"company": r.get("company", ""), "positions": [], "channels": [],
                                     "status": "", "first_applied_at": "", "last_applied_at": "",
-                                    "count": 0, "items": [], "_rank": -1})
+                                    "count": 0, "items": [], "_rank": -1, "stage": "applied", "_srank": -1})
         g["items"].append(r)
         g["count"] += 1
         pos = (r.get("position") or "").strip()
@@ -135,6 +181,9 @@ def group_applications(rows: list[dict]) -> list[dict]:
         rk = _status_rank(r.get("status", ""))
         if rk > g["_rank"]:
             g["_rank"], g["status"] = rk, r.get("status", "")
+        st = r.get("stage") or row_stage(r)
+        if _STAGE_RANK[st] > g["_srank"]:
+            g["_srank"], g["stage"] = _STAGE_RANK[st], st
         d = r.get("applied_at") or ""
         if d:
             if not g["first_applied_at"] or d < g["first_applied_at"]:
@@ -144,6 +193,7 @@ def group_applications(rows: list[dict]) -> list[dict]:
     out = list(groups.values())
     for g in out:
         g.pop("_rank")
+        g.pop("_srank")
     out.sort(key=lambda g: g["last_applied_at"], reverse=True)
     return out
 

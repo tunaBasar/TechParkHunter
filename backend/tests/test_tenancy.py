@@ -21,6 +21,7 @@ from app.platform import db as platform_db
 from app.platform import secrets as secrets_mod
 
 M = "ZZGIZLIA"  # A kullanıcısının verisindeki işaret; B'nin hiçbir yanıtında geçmemeli
+JOB_URL = "https://jobs.example.com/zz/42"
 PW_A, PW_B = "parola-aaaa-1", "parola-bbbb-1"
 
 
@@ -258,26 +259,6 @@ def test_login_rate_limit_kept(app_client):
 
 # --- (a) yalıtım: bütün GET uçları -------------------------------------------------------
 
-class _FakeLive:
-    def __init__(self, owner):
-        self.owner = owner
-        self.id = f"live{M}"
-        self.kind = "fill"
-        self._closed = asyncio.Event()
-        self.viewers = set()
-        self.state = "ready"
-        self.reason = ""
-
-    def info(self):
-        return {"id": self.id, "kind": "apply", "site": M, "state": "ready", "url": f"https://x/{M}"}
-
-    def touch(self):
-        pass
-
-    async def close(self):
-        self._closed.set()
-
-
 def _make_data_for_a(c, ha, aid, root):
     """A ile her türden veri üretir; dönen sözlük yol parametreleri için kimlikler."""
     from app.mcp import store as mcp_store
@@ -287,7 +268,7 @@ def _make_data_for_a(c, ha, aid, root):
     ids = {}
     r = c.post("/api/jobs/manual", headers=ha, json={
         "text": f"{M} Backend Developer ilanı. Python ve FastAPI ile servis geliştirme. " * 3,
-        "title": f"{M} Backend Developer", "company": f"{M} Yazılım A.Ş.", "location": "Ankara"})
+        "title": f"{M} Backend Developer", "url": JOB_URL, "company": f"{M} Yazılım A.Ş.", "location": "Ankara"})
     assert r.status_code in (200, 201), r.text
     ids["job_id"] = r.json()["id"]
     r = c.post(f"/api/jobs/{ids['job_id']}/packet", headers=ha, json={})
@@ -332,10 +313,6 @@ def _make_data_for_a(c, ha, aid, root):
     mcp_store.save_client("cli-a", {"client_id": "cli-a", "client_name": f"{M} Claude",
                                     "redirect_uris": ["https://claude.ai/api/mcp/auth_callback"]})
     mcp_store.issue_tokens("cli-a", [], None, aid)
-    from app.live.sessions import manager
-    fake = _FakeLive(aid)
-    manager.sessions[fake.id] = fake
-    ids["session_id"] = fake.id
     return ids
 
 
@@ -344,7 +321,6 @@ def _get_routes(app):
 
 
 def test_isolation_all_get_endpoints(app_client, multiuser):
-    from app.live.sessions import manager
     from app.main import app
 
     c = app_client
@@ -360,50 +336,36 @@ def test_isolation_all_get_endpoints(app_client, multiuser):
     # İşaretin gerçekten A'nın yanıtlarında göründüğünü doğrula (testin kör olmadığı)
     seen_by_a = 0
     for path in ["/api/jobs/", "/api/profile/prompt", "/api/knowledge/docs", "/api/ai/providers",
-                 "/api/secrets", "/api/notifications", "/api/applications", "/api/queue", "/api/live/sessions",
+                 "/api/secrets", "/api/notifications", "/api/applications", "/api/queue",
                  "/api/mcp/clients", "/api/applicant", f"/api/companies/{ids['company_id']}", "/api/alerts",
                  "/api/fill/saved-answers", "/api/fill/profile"]:
         r = c.get(path, headers=ha)
         assert r.status_code == 200, (path, r.text)
         seen_by_a += M in r.text
-    assert seen_by_a == 15
+    assert seen_by_a == 14
 
     routes = _get_routes(app)
     fill = {"job_id": ids["job_id"], "packet_id": ids["packet_id"], "company_id": ids["company_id"],
-            "session_id": ids["session_id"], "key": "x", "code": "x", "user_id": "1"}
+            "session_id": "x", "key": "x", "code": "x", "user_id": "1"}
     checked = []
-    try:
-        for path in routes:
+    for path in routes:
             url = re.sub(r"\{(\w+)\}", lambda m: fill.get(m.group(1), "x"), path)
             r = c.get(url, headers=hb)
             assert r.status_code < 500, (url, r.status_code, r.text[:300])
             body = r.content
             assert M.encode() not in body and M.lower().encode() not in body, (url, body[:300])
             assert b"01:23" not in body, url
-            if ("{job_id}" in path or "{packet_id}" in path or "{session_id}" in path) \
+            if ("{job_id}" in path or "{packet_id}" in path) and "/live/" not in path \
                     and not path.endswith("/outreach"):  # outreach: ilan yoksa boş kişi listesi (200)
                 assert r.status_code in (400, 404, 409), (url, r.status_code)
             checked.append(url)
-    finally:
-        manager.sessions.pop(ids["session_id"], None)
     assert len(checked) == len(routes) >= 40
-    # B, A'nın canlı oturumunu kapatamaz, WS ile izleyemez
-    manager.sessions[ids["session_id"]] = _FakeLive(a["user"]["id"])
-    try:
-        assert c.delete(f"/api/live/{ids['session_id']}", headers=hb).status_code == 404
-        with pytest.raises(WebSocketDisconnect) as ei:
-            with c.websocket_connect(f"/api/live/{ids['session_id']}?token={b['token']}") as ws:
-                ws.receive_text()
-        assert ei.value.code == 4404
-        with pytest.raises(WebSocketDisconnect) as ei:
-            with c.websocket_connect(f"/api/live/{ids['session_id']}?token=yanlis") as ws:
-                ws.receive_text()
-        assert ei.value.code == 4401
-        # B, A'nın MCP istemcisini iptal edemez; A edebilir
-        assert c.delete("/api/mcp/clients/cli-a", headers=hb).status_code == 404
-        assert c.delete("/api/mcp/clients/cli-a", headers=ha).status_code == 200
-    finally:
-        manager.sessions.pop(ids["session_id"], None)
+    # lookup: A kendi ilanını bulur, B bulamaz
+    assert c.get("/api/jobs/lookup", params={"url": JOB_URL}, headers=ha).json() == {"job_id": ids["job_id"]}
+    assert c.get("/api/jobs/lookup", params={"url": JOB_URL}, headers=hb).json() == {"job_id": None}
+    # B, A'nın MCP istemcisini iptal edemez; A edebilir
+    assert c.delete("/api/mcp/clients/cli-a", headers=hb).status_code == 404
+    assert c.delete("/api/mcp/clients/cli-a", headers=ha).status_code == 200
     # Dışa aktarma yalnız kendi verisi
     assert M.encode() not in c.get("/api/export", headers=hb).content
     print(f"\nyalıtım: {len(checked)} GET ucu B ile çağrıldı")
@@ -707,40 +669,3 @@ def test_migration_dry_run_apply_idempotent(tmp_path, monkeypatch, multiuser):
         assert c.get("/api/companies/", headers=h).json()["total"] == 5
 
 
-def test_live_session_task_runs_in_owner_context(app_client, monkeypatch):
-    """Canlı oturumun arka plan görevi (istek döndükten sonra da) sahibinin bağlamında
-    çalışır: tarayıcı profili ve DB o kullanıcınınki; başka kullanıcının açık oturumu 409."""
-    from app.config import settings
-    from app.live import sessions
-
-    c = app_client
-    a, b = _two_users(c)
-    seen = {}
-
-    async def fake_run(self):
-        self.state = "ready"
-        self._ready.set()
-        await asyncio.sleep(0.2)  # HTTP yanıtı döndükten sonra
-        seen["uid"] = tenancy.current_user_id()
-        seen["profile"] = settings.BROWSER_PROFILE_DIR
-        seen["db"] = settings.DATABASE_URL
-        await self._closed.wait()
-
-    monkeypatch.setattr(sessions.LiveSession, "_run", fake_run)
-    r = c.post("/api/live/login", json={"site": "linkedin"}, headers=_h(b["token"]))
-    assert r.status_code == 200, r.text
-    sid = r.json()["session_id"]
-    for _ in range(30):
-        if seen:
-            break
-        time.sleep(0.05)
-    bid = b["user"]["id"]
-    assert seen["uid"] == bid
-    assert seen["profile"].endswith(f"users/{bid}/browser_profile")
-    assert seen["db"].endswith(f"users/{bid}/tph.db")
-    # A, B'nin oturumunu göremez; tek tarayıcı B'deyken A yeni oturum açamaz
-    ha = _h(a["token"])
-    assert c.get(f"/api/live/{sid}", headers=ha).status_code == 404
-    assert sid not in [s["id"] for s in c.get("/api/live/sessions", headers=ha).json()]
-    assert c.post("/api/live/login", json={"site": "linkedin"}, headers=ha).status_code == 409
-    assert c.delete(f"/api/live/{sid}", headers=_h(b["token"])).status_code == 200

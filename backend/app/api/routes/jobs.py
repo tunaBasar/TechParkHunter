@@ -227,6 +227,35 @@ async def ingest_jobs(
             "skipped": skipped}
 
 
+@router.get("/lookup")
+async def lookup_job(url: str = "", store: JobStore = Depends(get_job_store)):
+    """Açık sekmenin URL'sini kullanıcının ilanlarıyla eşleştirir (url ve apply_url)."""
+    import aiosqlite
+
+    from app.jobs.manual import normalize_url
+
+    raw = (url or "").strip()
+    if not raw or len(raw) > 2000:
+        return {"job_id": None}
+
+    def norm(u: str) -> str:
+        try:
+            return normalize_url(u) if u else ""
+        except Exception:
+            return ""
+
+    target = norm(raw)
+    if not target:
+        return {"job_id": None}
+    async with aiosqlite.connect(store.db_path) as db:
+        cur = await db.execute("SELECT id, url, apply_url FROM jobs ORDER BY collected_at DESC")
+        rows = await cur.fetchall()
+    for jid, u, au in rows:
+        if target in (norm(u or ""), norm(au or "")):
+            return {"job_id": jid}
+    return {"job_id": None}
+
+
 @router.get("/{job_id}")
 async def get_job(job_id: str, store: JobStore = Depends(get_job_store)):
     job = await store.get(job_id)
