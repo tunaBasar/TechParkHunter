@@ -389,6 +389,27 @@ Kullanıcı ikisini birlikte istedi. Kapsam kararı (koordinatör):
   `submit_observed` -> `/api/applications/observed`.
 - Dağıtım: zip, sunucuda `/indir/` altında, "Geliştirici modu > Paketlenmemiş yükle" yönergesi. Mağaza kaydı sonra.
 
+### Kullanıcı geri bildirimi (2026-12-09 07:23) ve ek sözleşme
+Kullanıcı: renkler ve sıkışıklık kötü, uygulama karışık, alt sekmelerin ne işe yaradığı belli değil, Claude'u ekledi ama
+Claude'un onun için ne yaptığı görünmüyor, "Başvur"a basınca sayfa açılıyor ama doldurmuyor (WWR ilanında: `apply_url`
+ilanın WWR sayfası, form GitLab'ın sitesinde). Koyu tema kullanıyor, Linear ve Revolut'u beğeniyor.
+
+- **Motor:** form yoksa `hello` mesajına `open_links: [{text, href}]` (en çok 3): metni OPEN_WORDS'e uyan, başka bir
+  sayfaya giden `<a href>` bağlantıları. Motor bunlara tıklamaz; host kullanıcıya "Başvuru sayfasını aç" düğmesi
+  gösterir, kullanıcı basınca WebView o adrese gider. Düğmeler ve form göndericiler `open_links`'e girmez.
+- **Backend:**
+  - Toplayıcı sitelerin (WWR, RemoteOK, Jobgether) ilanlarında `apply_url` gerçek başvuru adresine çözülür (ilan
+    sayfasındaki başvuru bağlantısı), mevcut ilanlar için tek seferlik doldurma betiği.
+  - Otomatik paket: değerlendirmeden sonra önerilen (apply) ya da eşiği geçen ilanlar için paket kendiliğinden
+    hazırlanır; ayar `auto_packet_daily_limit` (varsayılan 5, 0 kapalı).
+  - `GET /api/activity/today` -> `{date, provider: {label, ok}|null, evaluated, recommended, packets_ready,
+    packets_generating, applied, pending_approvals, last_collect_at, items: [{kind, job_id?, text, at}]}`:
+    yapay zekanın bugün ne yaptığının özeti, Akış'ın tepesinde gösterilir.
+- **Mobil (`redesign`):** koyu tema öncelikli, Linear/Revolut sadeliği, daha az öğe ve daha çok boşluk. Sekmeler 3:
+  "Bugün" (yapay zeka özeti + önerilen ilanlar + onayını bekleyenler), "Başvurularım", "Ben". Ayrı Onay sekmesi
+  kalkar. Claude'un yaptığı her yerde adıyla görünür. "Başvur"da paket yoksa üretim başlatılır ve ilerleme
+  gösterilir, hazır olunca CV forma eklenir. Tarayıcıda form yoksa açık bir mesaj ve `open_links` düğmesi.
+
 ## Kod ilkeleri
 
 - Kullanıcı tercihleri (şehir, maaş, başlangıç, hariç şirketler, yazım tarzı)

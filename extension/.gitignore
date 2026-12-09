@@ -1,0 +1,5 @@
+node_modules/
+.output/
+.output-e2e/
+.wxt/
+public/engine.js
