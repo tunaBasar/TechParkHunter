@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { Button, Card, ListRow, Notice, Txt } from '@/ui';
 import { useToast } from '@/ui/Toast';
 import { font, useTheme } from '@/theme';
+import { notifyCaptureEnabled } from '../notify/enabled';
 import { openApk, useAppUpdate, useDeviceState, usePushStatus, useUnreadCount } from './usePush';
 
 const DEVICE_TEXT = {
@@ -61,15 +62,19 @@ export function AppUpdateCard() {
   const toast = useToast();
   const v = q.data;
   if (!v?.newer || !v.apk_url) return null;
+  const notifyOn = notifyCaptureEnabled();
+  const url = notifyOn && v.apk_url_notify ? v.apk_url_notify : v.apk_url;
+  const hint = notifyOn ? (v.apk_url_notify ? 'Kurarken Play Protect engellerse taramayı bir kez kapat.' : 'Bu güncellemede bildirim yakalama yok.') : null;
   return (
     <Card>
       <Notice
         kind="info"
         icon="cloud-download-outline"
-        action={<Button small kind="primary" icon="download-outline" title="APK'yı indir" onPress={() => openApk(v.apk_url!, (m) => toast(m, 'err'))} />}
+        action={<Button small kind="primary" icon="download-outline" title="APK'yı indir" onPress={() => openApk(url, (m) => toast(m, 'err'))} />}
       >
         <Txt weight="700" style={{ fontSize: font.body }}>{`Yeni sürüm var: ${v.version}`}</Txt>
         <Txt variant="small" muted>{`Yüklü: ${v.current}${v.notes ? `, ${v.notes}` : ''}`}</Txt>
+        {hint ? <Txt variant="small" muted>{hint}</Txt> : null}
       </Notice>
     </Card>
   );

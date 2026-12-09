@@ -173,15 +173,18 @@ async def app_version(request: Request):
             raise ValueError
     except (OSError, ValueError):
         return {"version": None}
-    apk_url = d.get("apk_url", "") or ""
-    if isinstance(apk_url, str) and apk_url.startswith("/"):
-        base = (getattr(settings, "MCP_PUBLIC_URL", "") or "").rstrip("/")
-        if not base:
-            proto = request.headers.get("x-forwarded-proto") or request.url.scheme
-            host = request.headers.get("x-forwarded-host") or request.headers.get("host")
-            base = f"{proto}://{host}" if host else str(request.base_url).rstrip("/")
-        apk_url = base + apk_url
-    return {"version": str(d["version"]), "apk_url": apk_url,
+    base = (getattr(settings, "MCP_PUBLIC_URL", "") or "").rstrip("/")
+    if not base:
+        proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+        host = request.headers.get("x-forwarded-host") or request.headers.get("host")
+        base = f"{proto}://{host}" if host else str(request.base_url).rstrip("/")
+
+    def absolute(u):
+        return base + u if isinstance(u, str) and u.startswith("/") else u
+
+    apk_url = absolute(d.get("apk_url", "") or "")
+    notify_url = d.get("apk_url_notify") or None
+    return {"version": str(d["version"]), "apk_url": apk_url, "apk_url_notify": absolute(notify_url),
             "notes": d.get("notes", ""), "published_at": d.get("published_at", "")}
 
 

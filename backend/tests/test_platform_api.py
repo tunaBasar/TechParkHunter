@@ -429,3 +429,21 @@ def test_fcm_invalid_argument_only_deletes_on_token_violation(client, monkeypatc
     mode["v"] = "token"
     push.send_push("a", "b")
     assert len(push.list_devices()) == 1
+
+
+def test_app_version_apk_url_notify(client, tmp_path, monkeypatch):
+    from app.config import settings as cfg
+    h = _login(client)
+    apk = tmp_path / "apk"
+    apk.mkdir()
+    monkeypatch.setattr(cfg, "APK_DIR", str(apk))
+    monkeypatch.setattr(cfg, "MCP_PUBLIC_URL", "https://pub.example")
+    f = apk / "latest.json"
+    f.write_text(json.dumps({"version": "1.2.0", "apk_url": "/indir/techparkhunter-1.2.0.apk"}))
+    assert client.get("/api/app/version", headers=h).json()["apk_url_notify"] is None
+    f.write_text(json.dumps({"version": "1.2.0", "apk_url": "/indir/a.apk", "apk_url_notify": "/indir/bildirimli-1.2.0.apk"}))
+    d = client.get("/api/app/version", headers=h).json()
+    assert d["apk_url_notify"] == "https://pub.example/indir/bildirimli-1.2.0.apk"
+    assert d["apk_url"] == "https://pub.example/indir/a.apk"
+    f.write_text(json.dumps({"version": "1.2.0", "apk_url": "/indir/a.apk", "apk_url_notify": "https://cdn.example/n.apk"}))
+    assert client.get("/api/app/version", headers=h).json()["apk_url_notify"] == "https://cdn.example/n.apk"

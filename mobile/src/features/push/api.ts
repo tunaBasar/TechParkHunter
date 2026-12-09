@@ -29,6 +29,7 @@ export type PushStatus = z.infer<typeof PushStatus>;
 export const AppVersion = z.object({
   version: z.string().nullish().transform((v) => v ?? null),
   apk_url: z.string().nullish().transform((v) => v ?? null),
+  apk_url_notify: z.string().nullish().transform((v) => v ?? null),
   notes: s(),
   published_at: z.unknown().optional(),
 });
