@@ -31,6 +31,7 @@ KINDS = ["skill", "experience", "education", "language", "project", "domain", "o
 # metninde gönderir (router.build_eval_system), bu değer yalnız geriye uyum içindir.
 EVAL_KNOWLEDGE_CHUNKS = 16
 BATCH_SIZE = 5
+EVAL_CONCURRENCY = 2  # aynı anda en çok 2 sağlayıcı çağrısı (toplu değerlendirme)
 DESC_MAX = 6000
 
 EVAL_SCHEMA = {
@@ -236,7 +237,7 @@ def _valid(item) -> bool:
             and item.get("profile_conflict") in CONFLICTS)
 
 
-async def evaluate_jobs(jobs: list, store, stats: dict | None = None) -> list[tuple]:
+async def evaluate_jobs(jobs: list, store, stats: dict | None = None, on_progress=None) -> list[tuple]:
     """İlanları en çok BATCH_SIZE'lık gruplarla değerlendirir; [(job, result)] döner. Eksik ya da
     bozuk sonuç gelen ilan tek başına yeniden değerlendirilir. `stats` verilirse `calls` (yapay
     zeka çağrısı) ve `errors` güncellenir. ProviderNotConfigured/ProviderLimited yukarı fırlar:
@@ -254,6 +255,7 @@ async def evaluate_jobs(jobs: list, store, stats: dict | None = None) -> list[tu
         stats["evaluated"] += 1
         if result["decision"] == "apply":
             stats["apply"].append(job.id)
+        _tick(on_progress, stats)
 
     async def single(job):
         stats["calls"] += 1
@@ -263,12 +265,12 @@ async def evaluate_jobs(jobs: list, store, stats: dict | None = None) -> list[tu
             raise
         except ProviderError as exc:
             stats["errors"].append({"job_id": job.id, "error": str(exc)[:300]})
+            _tick(on_progress, stats)
 
-    for i in range(0, len(jobs), BATCH_SIZE):
-        group = jobs[i:i + BATCH_SIZE]
+    async def group_work(group):
         if len(group) == 1:
             await single(group[0])
-            continue
+            return
         stats["calls"] += 1
         try:
             data = await run_task("evaluate", EVAL_SYSTEM, batch_prompt(group), BATCH_SCHEMA,
@@ -294,7 +296,45 @@ async def evaluate_jobs(jobs: list, store, stats: dict | None = None) -> list[tu
             logger.info("Toplu sonuçta eksik/bozuk %d ilan tek tek yeniden değerlendiriliyor", len(retry))
         for job in retry:
             await single(job)
+
+    # Gruplar en çok EVAL_CONCURRENCY eşzamanlı sağlayıcı çağrısıyla yürür. Biri
+    # ProviderLimited/NotConfigured verirse yeni grup başlamaz; süren çağrı sonucu yazılır,
+    # sonra hata yukarı fırlar (kalan ilanlar sonraki çalışmaya kalır).
+    sem = asyncio.Semaphore(EVAL_CONCURRENCY)
+    failed: list[BaseException] = []
+
+    async def guarded(group):
+        async with sem:
+            if failed:
+                return
+            try:
+                await group_work(group)
+            except (ProviderNotConfigured, ProviderLimited) as exc:
+                failed.append(exc)
+
+    groups = [jobs[i:i + BATCH_SIZE] for i in range(0, len(jobs), BATCH_SIZE)]
+    tasks = [asyncio.ensure_future(guarded(g)) for g in groups]
+    try:
+        if tasks:
+            await asyncio.wait(tasks)  # dış iptal görevleri kendiliğinden iptal etmez
+    finally:
+        failed.append(None) if not failed else None  # bekleyen grup başlamasın
+        for t in tasks:
+            if not t.done():
+                t.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+    if failed and failed[0] is not None:
+        raise failed[0]
     return done
+
+
+def _tick(on_progress, stats: dict) -> None:
+    if on_progress is not None:
+        try:
+            on_progress(stats)
+        except Exception:  # noqa: BLE001  ilerleme yazılamasa da değerlendirme sürer
+            logger.exception("Değerlendirme ilerlemesi yazılamadı")
 
 
 def eval_threshold() -> int:
@@ -356,7 +396,7 @@ async def _stoppable(work, stats: dict) -> dict:
 
 
 async def evaluate_pending(store, force: bool = False, limit: int = 50,
-                           threshold: int | None = None, notify: bool = False) -> dict:
+                           threshold: int | None = None, notify: bool = False, on_progress=None) -> dict:
     """ATS puanı eşiğin üstündeki (henüz değerlendirilmemiş) ilanları değerlendirir.
     `notify` ise yeni "apply" kararları için tek özet bildirim gönderir."""
     if _lock.locked():
@@ -365,14 +405,15 @@ async def evaluate_pending(store, force: bool = False, limit: int = 50,
         stats = {"threshold": eval_threshold() if threshold is None else threshold,
                  "candidates": 0, "evaluated": 0, "errors": [], "calls": 0, "apply": []}
         return await _stoppable(
-            lambda st: _evaluate_pending(store, force, limit, st, notify), stats)
+            lambda st: _evaluate_pending(store, force, limit, st, notify, on_progress), stats)
 
 
-async def _evaluate_pending(store, force, limit, stats, notify) -> dict:
+async def _evaluate_pending(store, force, limit, stats, notify, on_progress=None) -> dict:
     jobs, _ = await store.list(min_score=stats["threshold"], limit=1000)
     todo = [j for j in jobs if force or not (j.ai_eval or {}).get("decision")][:limit]
     stats["candidates"] = len(todo)
-    done = await evaluate_jobs(todo, store, stats)
+    _tick(on_progress, stats)
+    done = await evaluate_jobs(todo, store, stats, on_progress)
     applied = [job for job, result in done if result["decision"] == "apply"]
     stats["apply"] = [j.id for j in applied]
     if notify and applied:

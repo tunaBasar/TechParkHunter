@@ -1,13 +1,17 @@
-"""İsteğe bağlı arama çalışmaları (kayıtlı ilanlar önce, internet sonra).
+"""İsteğe bağlı arama çalışmaları (kayıtlı ilanlar önce, sonra sunucu + telefon + değerlendirme paralel).
 
 Bir çalışma iki aşamalıdır:
 1. `saved`: Gmail iş alarmları o an okunur (deterministik ayrıştırma, yapay zeka yok),
    telefonun yakaladığı bildirim ipuçları Claude'a (görev `alerts`) verilir (tam ilan ->
    kayıt, değilse internet aşaması için ek sorgu), değerlendirilmemiş kayıtlı ilanlar
    değerlendirilir (evaluate_pending: eşik ve ön süzgeç aynen).
-2. `internet`: sunucunun herkese açık kaynakları toplanır (collect_and_score), telefon
-   LinkedIn/Indeed toplamasını yapıp phone-done yollayana kadar `waiting_phone` (en çok
-   PHONE_TIMEOUT; gelmezse telefon atlanır, not düşülür), sonra yeni ilanlar değerlendirilir.
+2. `internet`: kayıtlı aşama biter bitmez `waiting_phone` olur (telefon LinkedIn/Indeed
+   toplamasını başlatır) ve AYNI ANDA sunucunun herkese açık kaynakları arka plan görevinde
+   toplanır (collect_and_score, kaynaklar paralel, kaynak başına süre bütçesi). Değerlendirme
+   boru hattı bu aşamada yeni gelen, değerlendirilmemiş ilanları (sunucu toplaması bitince ve
+   telefon ingest ettikçe) kuyruğa alır. Telefon phone-done yollayınca ya da zaman aşımında
+   (PHONE_TIMEOUT/PHONE_MAX; atlanır, not düşülür) telefon biter; durum `running` olur.
+   `done`: sunucu toplaması + telefon + kuyruk bittiğinde. `progress` alanı canlı ilerlemedir.
 
 Kullanıcı başına aynı anda tek çalışma (RunActive -> 409). Kullanım sınırında çalışma
 `error` olur ve `error` metni sınırın açılma saatini söyler. Değerlendirme sınırına
@@ -23,6 +27,7 @@ import hashlib
 import json
 import logging
 import re
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -43,6 +48,12 @@ SAVED_EVAL_LIMIT = 50
 INTERNET_EVAL_LIMIT = 50
 MAX_EXTRA_QUERIES = 5
 ACTIVE = ("running", "waiting_phone")
+PHONE_SITES = ("linkedin", "indeed")
+_dirty: dict = {}  # _key(run_id) -> değerlendirme kuyruğu yeniden bakılmalı (yeni ilan geldi)
+_collect_hooks: ContextVar[dict | None] = ContextVar("_collect_hooks", default=None)
+_migrated: set[str] = set()
+_collect_stop: dict = {}  # _key(run_id) -> durdurma anındaki ilan id'leri (yalnız bunlar değerlendirilir)
+_known_snap: dict = {}  # _key(run_id) -> paralel aşama başındaki ilan id'leri
 COUNT_KEYS = ("saved_found", "saved_evaluated", "internet_found", "internet_evaluated", "recommended",
               "evaluated_calls")
 
@@ -60,7 +71,8 @@ CREATE TABLE IF NOT EXISTS search_runs (
     waiting_since TEXT,
     started_at TEXT NOT NULL,
     finished_at TEXT,
-    error TEXT
+    error TEXT,
+    progress_json TEXT NOT NULL DEFAULT '{}'
 );
 """
 
@@ -92,15 +104,73 @@ def _now() -> str:
 def init() -> None:
     with connect() as c:
         c.execute(CREATE_SQL)
+        db = default_db_path()
+        if db not in _migrated:
+            cols = {r[1] for r in c.execute("PRAGMA table_info(search_runs)")}
+            if "progress_json" not in cols:
+                c.execute("ALTER TABLE search_runs ADD COLUMN progress_json TEXT NOT NULL DEFAULT '{}'")
+            _migrated.add(db)
+
+
+def _default_progress() -> dict:
+    return {"server": {"state": "pending", "detail": []},
+            "phone": {"state": "pending", "detail": None, "sites": {s: None for s in PHONE_SITES}},
+            "ai": {"done": 0, "total": 0}, "collected_new": 0}
+
+
+def _merge_progress(cur: dict, upd: dict) -> dict:
+    out = _default_progress()
+    for src in (cur, upd):
+        for k, v in (src or {}).items():
+            if k == "collected_new":
+                out[k] = int(v or 0)
+            elif k in out and isinstance(v, dict):
+                if k == "phone" and isinstance(v.get("sites"), dict):
+                    out[k]["sites"] = {**out[k]["sites"], **v["sites"]}
+                    v = {x: y for x, y in v.items() if x != "sites"}
+                out[k] = {**out[k], **v}
+    return out
+
+
+_progress_mem: dict = {}  # _key(run_id) -> canlı progress (DB'ye arka planda yazılır)
+
+
+def _db_progress(run_id: int) -> dict:
+    with connect() as c:
+        r = c.execute("SELECT progress_json FROM search_runs WHERE id=?", (run_id,)).fetchone()
+    return json.loads(r["progress_json"] or "{}") if r else {}
+
+
+def set_progress(run_id: int, **upd) -> None:
+    """`progress` alanını birleştirerek günceller (server/phone/ai). Bellekte tutulur, olay
+    döngüsünü bekletmemek için DB'ye yürütme döngüsü iş parçacığında yazar (_flush_progress)."""
+    key = _key(run_id)
+    cur = _progress_mem.get(key)
+    if cur is None:
+        cur = _db_progress(run_id)
+    _progress_mem[key] = _merge_progress(cur, upd)
+
+
+def _flush_progress(run_id: int) -> None:
+    p = _progress_mem.get(_key(run_id))
+    if p is not None:
+        _update(run_id, progress_json=json.dumps(p, ensure_ascii=False))
+
+
+async def _asave(run: "_Run", **fields) -> None:
+    await asyncio.to_thread(run.save, **fields)
 
 
 def _view(r) -> dict:
+    mem = _progress_mem.get(_key(r["id"]))
+    progress = _merge_progress(mem if mem is not None else json.loads(r["progress_json"] or "{}"), {})
     counts = {k: 0 for k in COUNT_KEYS}
     counts.update(json.loads(r["counts_json"] or "{}"))
     return {"id": r["id"], "trigger": r["trigger"], "phase": r["phase"], "status": r["status"],
             "counts": counts, "notes": json.loads(r["notes_json"] or "[]"),
             "extra_queries": json.loads(r["extra_queries_json"] or "[]"),
             "phone": {"status": r["phone_status"], "found": r["phone_found"]},
+            "progress": progress, "collected_new": progress["collected_new"],
             "started_at": r["started_at"], "finished_at": r["finished_at"], "error": r["error"]}
 
 
@@ -186,6 +256,49 @@ def phone_touch() -> None:
     run = active()
     if run and run["status"] == "waiting_phone":
         _phone_seen[_key(run["id"])] = _clock()
+
+
+def phone_ingested() -> None:
+    """Telefon ilanları kaydedildi: etkin çalışmanın değerlendirme kuyruğu yeniden bakar."""
+    run = active()
+    if run:
+        _dirty[_key(run["id"])] = True
+
+
+async def collect_stop(run_id: int) -> dict:
+    """Toplamayı durdurur (sunucu toplayıcıları kesilir, telefon beklemesi biter, phone_status
+    `stopped`); değerlendirme bu ana kadar toplanan ilanlarla sürer, bitince `done`."""
+    run = get(run_id)
+    if not run:
+        raise RunNotFound(run_id)
+    if run["status"] not in ACTIVE or not _is_live(run_id):
+        raise RunStateError("Bu arama sürmüyor.")
+    key = _key(run_id)
+    if key not in _collect_stop:
+        try:
+            jobs, _ = await _store().list(limit=1000000)
+            _collect_stop[key] = {j.id for j in jobs}
+        except Exception:  # noqa: BLE001
+            _collect_stop[key] = set()
+    _dirty[key] = True
+    known = _known_snap.get(key)
+    if known is None:
+        return {"ok": True, "to_evaluate": 0}
+    todo = await _new_candidates(known, set(), 100000)
+    return {"ok": True, "to_evaluate": len([j for j in todo if j.id in _collect_stop[key]])}
+
+
+def phone_progress(run_id: int, site: str, done: int, total: int) -> dict:
+    """Telefonun site başına ilerlemesi; telefon zamanlayıcısını tazeler. Bitmiş/telefonu
+    beklemeyen çalışmaya gelirse {"ok": True, "late": True}."""
+    run = get(run_id)
+    if not run:
+        raise RunNotFound(run_id)
+    if run["status"] != "waiting_phone" or run["phone"]["status"] != "pending":
+        return {"ok": True, "late": True}
+    set_progress(run_id, phone={"state": "running", "sites": {site: {"done": int(done), "total": int(total)}}})
+    _phone_seen[_key(run_id)] = _clock()
+    return {"ok": True}
 
 
 def phone_late_ingest(n: int) -> bool:
@@ -302,7 +415,7 @@ async def execute(run_id: int) -> dict:
     _live[_key(run_id)] = task
     try:
         await _saved_phase(run)
-        await _internet_phase(run)
+        await _parallel_phase(run)
         run.save(phase="done", status="done", finished_at=_now())
     except RunCancelled:
         _cancelled(run)
@@ -322,6 +435,15 @@ async def execute(run_id: int) -> dict:
         run.save(status="error", finished_at=_now(), error="Arama beklenmeyen bir hatayla yarıda kaldı.")
     finally:
         _live.pop(_key(run_id), None)
+        _dirty.pop(_key(run_id), None)
+        _phone_seen.pop(_key(run_id), None)
+        _collect_stop.pop(_key(run_id), None)
+        try:
+            _flush_progress(run_id)
+        except Exception:  # noqa: BLE001
+            log.exception("İlerleme yazılamadı (çalışma %s)", run_id)
+        _progress_mem.pop(_key(run_id), None)
+        _known_snap.pop(_key(run_id), None)
         evaluate._stopping.discard(task)
     return get(run_id)
 
@@ -351,10 +473,10 @@ def stop_user() -> dict:
     return {"stopped": bool(what), "what": what}
 
 
-async def _evaluate(limit: int) -> dict:
+async def _evaluate(limit: int, on_progress=None) -> dict:
     from app.ai import evaluate
 
-    stats = await evaluate.evaluate_pending(_store(), limit=limit, notify=True)
+    stats = await evaluate.evaluate_pending(_store(), limit=limit, notify=True, on_progress=on_progress)
     if stats.get("skipped"):
         return {"evaluated": 0, "apply": [], "calls": 0, "skipped": stats["skipped"]}
     return stats
@@ -373,7 +495,11 @@ async def _saved_phase(run: _Run) -> None:
     await process_notifications(run)
     run.counts["saved_found"] = await count_unevaluated()
     run.save()
-    stats = await _evaluate(SAVED_EVAL_LIMIT)
+
+    def ai_progress(st):
+        set_progress(run.id, ai={"done": st.get("evaluated", 0) + len(st.get("errors", [])),
+                                 "total": st.get("candidates", 0)})
+    stats = await _evaluate(SAVED_EVAL_LIMIT, ai_progress)
     if stats.get("skipped"):
         run.notes.append(stats["skipped"])
     run.counts["saved_evaluated"] = stats.get("evaluated", 0)
@@ -387,42 +513,189 @@ async def _saved_phase(run: _Run) -> None:
                     else f"{_who()} kayıtlı ilanlara baktı, değerlendirilecek ilan yoktu")
 
 
-async def _internet_phase(run: _Run) -> None:
+async def _new_candidates(known: set, attempted: set, limit: int) -> list:
+    """Bu çalışmada yeni gelen (aşama başındaki ilanlarda olmayan), eşik üstü, değerlendirilmemiş
+    ve henüz kuyruğa alınmamış ilanlar."""
+    from app.ai.evaluate import eval_threshold
+
+    if limit <= 0:
+        return []
+    try:
+        jobs, _ = await _store().list(min_score=eval_threshold(), limit=100000)
+    except Exception:  # noqa: BLE001  jobs tablosu yok
+        return []
+    return [j for j in jobs if j.id not in known and j.id not in attempted
+            and not (j.ai_eval or {}).get("decision")][:limit]
+
+
+async def _known_job_ids() -> set:
+    from app.jobs.service import _known_ids
+
+    try:
+        return await _known_ids(_store())
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+async def _server_collect(run: _Run) -> int:
+    """Arka plan görevi: sunucu kaynakları; ilerleme `progress.server`."""
+    def on_running(names):
+        set_progress(run.id, server={"state": "running", "detail": list(names)})
+
+    _collect_hooks.set({"on_running": on_running, "note": run.notes.append})
+    set_progress(run.id, server={"state": "running", "detail": []})
+    try:
+        n = int(await collect_public() or 0)
+    except asyncio.CancelledError:
+        raise
+    except Exception:  # noqa: BLE001  sunucu kaynakları toplanamasa da telefon ve değerlendirme sürer
+        log.exception("Sunucu kaynakları toplanamadı (çalışma %s)", run.id)
+        run.notes.append("Sunucu kaynakları toplanamadı; bu aramada atlandı.")
+        n = 0
+    set_progress(run.id, server={"state": "done", "detail": []})
+    return n
+
+
+async def _eval_batch(todo: list, stats: dict, on_progress) -> dict:
+    """Kuyruktan bir parti: kullanıcının değerlendirme kilidiyle, durdurulabilir."""
+    from app.ai import evaluate
+
+    async def work(st):
+        done = await evaluate.evaluate_jobs(todo, _store(), st, on_progress)
+        applied = [job for job, result in done if result["decision"] == "apply"]
+        if applied:
+            try:
+                evaluate.notify_apply(applied)
+            except Exception:  # noqa: BLE001
+                log.exception("Bildirim gönderilemedi")
+        return st
+
+    async with evaluate._lock:
+        return await evaluate._stoppable(work, stats)
+
+
+async def _parallel_phase(run: _Run) -> None:
+    from app.ai import evaluate
     from app.platform import activity
 
-    run.save(phase="internet", status="running")
-    found = await collect_public()
-    run.counts["internet_found"] += found
-    run.save(status="waiting_phone", waiting_since=_now())
+    key = _key(run.id)
+    known = await _known_job_ids()
+    _known_snap[key] = known
+    await _asave(run, phase="internet", status="waiting_phone", waiting_since=_now())
+    set_progress(run.id, phone={"state": "running"})
     started = _clock()
-    _phone_seen[_key(run.id)] = started
-    while True:
-        r = get(run.id)
-        if r["phone"]["status"] == "done":
-            run.counts["internet_found"] += int(r["phone"]["found"] or 0)
-            break
-        now = _clock()
-        last = _phone_seen.get(_key(run.id), started)
-        if now - last >= PHONE_TIMEOUT or now - started >= PHONE_MAX:
-            _phone_seen.pop(_key(run.id), None)
-            _update(run.id, phone_status="skipped")
-            run.notes.append("Telefon 20 dakika içinde LinkedIn/Indeed toplamasını bildirmedi; "
-                             "bu aramada telefon kaynakları atlandı.")
-            break
-        await asyncio.sleep(PHONE_POLL)
-    _phone_seen.pop(_key(run.id), None)
-    run.save(status="running")
-    activity.record("run_internet", f"İnternette {run.counts['internet_found']} yeni ilan buldu")
-    stats = await _evaluate(INTERNET_EVAL_LIMIT)
-    if stats.get("skipped"):
-        run.notes.append(stats["skipped"])
-    run.counts["internet_evaluated"] = stats.get("evaluated", 0)
-    run.counts["evaluated_calls"] += stats.get("calls", 0)
+    _phone_seen[key] = started
+    server = asyncio.create_task(_server_collect(run))
+    calls0, rec0 = run.counts["evaluated_calls"], run.counts["recommended"]
+    ai0 = get(run.id)["progress"]["ai"]
+    stats: dict = {"calls": 0, "errors": [], "evaluated": 0, "apply": []}
+    attempted: set = set()
+    eval_task: asyncio.Task | None = None
+    server_found: int | None = None
+    phone_final = False
+    announced = False
+
+    def ai_progress(st):
+        set_progress(run.id, ai={"done": ai0["done"] + st.get("evaluated", 0) + len(st.get("errors", [])),
+                                 "total": ai0["total"] + len(attempted)})
+
+    async def take_stats():
+        run.counts["internet_evaluated"] = stats.get("evaluated", 0)
+        run.counts["evaluated_calls"] = calls0 + stats.get("calls", 0)
+        run.counts["recommended"] = rec0 + len(stats.get("apply", []))
+        await _asave(run)
+
+    stopped = False
+
+    async def refresh_collected():
+        todo = await _new_candidates(known, set(), 100000)
+        if stopped:
+            todo = [j for j in todo if j.id in _collect_stop.get(key, set())]
+        set_progress(run.id, collected_new=len(todo))
+
+    try:
+        while True:
+            if not stopped and key in _collect_stop:
+                stopped = True
+                if not server.done():
+                    server.cancel()
+                    try:
+                        await server
+                    except BaseException:  # noqa: BLE001
+                        pass
+                    server_found = 0
+                    set_progress(run.id, server={"state": "stopped", "detail": []})
+                if not phone_final:
+                    await asyncio.to_thread(_update, run.id, phone_status="stopped")
+                    phone_final = True
+                    set_progress(run.id, phone={"state": "stopped"})
+                    _phone_seen.pop(key, None)
+                    await _asave(run, status="running")
+                run.notes.append("Toplama durduruldu")
+                await _asave(run)
+                _dirty[key] = True
+            if not phone_final:
+                r = get(run.id)
+                now = _clock()
+                last = _phone_seen.get(key, started)
+                if r["phone"]["status"] == "done":
+                    run.counts["internet_found"] += int(r["phone"]["found"] or 0)
+                    phone_final = True
+                    set_progress(run.id, phone={"state": "done"})
+                elif now - last >= PHONE_TIMEOUT or now - started >= PHONE_MAX:
+                    await asyncio.to_thread(_update, run.id, phone_status="skipped")
+                    run.notes.append("Telefon 20 dakika içinde LinkedIn/Indeed toplamasını bildirmedi; "
+                                     "bu aramada telefon kaynakları atlandı.")
+                    phone_final = True
+                    set_progress(run.id, phone={"state": "skipped"})
+                if phone_final:
+                    _phone_seen.pop(key, None)
+                    _dirty[key] = True
+                    await _asave(run, status="running")
+            if server_found is None and server.done():
+                server_found = server.result()
+                run.counts["internet_found"] += server_found
+                await _asave(run)
+                _dirty[key] = True
+            if phone_final and server_found is not None and not announced:
+                announced = True
+                activity.record("run_internet", f"İnternette {run.counts['internet_found']} yeni ilan buldu")
+            if eval_task is not None and eval_task.done():
+                await take_stats()
+                res = eval_task.result()  # ProviderLimited / NotConfigured yukarı fırlar
+                eval_task = None
+                await refresh_collected()
+                if res.get("stopped"):
+                    raise RunCancelled
+            if eval_task is None and _dirty.pop(key, False):
+                todo = await _new_candidates(known, attempted, 100000)
+                if stopped:
+                    todo = [j for j in todo if j.id in _collect_stop.get(key, set())]
+                todo = todo[:max(0, INTERNET_EVAL_LIMIT - len(attempted))]
+                if todo and evaluate._lock.locked():
+                    _dirty[key] = True  # başka değerlendirme bitince yeniden denenir
+                    todo = []
+                await refresh_collected()
+                if todo and eval_task is None and not evaluate._lock.locked():
+                    attempted.update(j.id for j in todo)
+                    ai_progress(stats)
+                    eval_task = asyncio.create_task(_eval_batch(todo, stats, ai_progress))
+            if phone_final and server_found is not None and eval_task is None and not _dirty.get(key):
+                break
+            await asyncio.to_thread(_flush_progress, run.id)
+            await asyncio.sleep(PHONE_POLL)
+    finally:
+        for t in (server, eval_task):
+            if t is not None and not t.done():
+                t.cancel()
+                try:
+                    await t
+                except BaseException:  # noqa: BLE001
+                    pass
+        _phone_seen.pop(key, None)
+        _dirty.pop(key, None)
+    await take_stats()
     k = len(stats.get("apply", []))
-    run.counts["recommended"] += k
-    run.save()
-    if stats.get("stopped"):
-        raise RunCancelled
     if run.counts["internet_evaluated"]:
         activity.record("run_internet_eval",
                         f"{_who()} yeni {run.counts['internet_evaluated']} ilana baktı, {k}'sini önerdi")
@@ -542,11 +815,21 @@ async def collect_public() -> int:
     """Sunucunun herkese açık kaynakları (Gmail ve telefon kaynakları hariç); yeni ilan sayısı."""
     from app.jobs.service import collect_and_score
 
+    from app.jobs.sources import load_sources
+
     ids = public_source_ids()
     if not ids:
         return 0
+    hooks = _collect_hooks.get() or {}
     s = _settings()
-    res = await collect_and_score(s.DATA_DIR, s.CV_INVENTORY_PATH, _store(), only=ids)
+    res = await collect_and_score(s.DATA_DIR, s.CV_INVENTORY_PATH, _store(), only=ids,
+                                  recent=last_done_recent(), on_running=hooks.get("on_running"))
+    partial = [sid for sid, rep in (res.get("sources") or {}).items() if rep.get("partial")]
+    if partial and hooks.get("note"):
+        names = {x["id"]: x.get("name") or x["id"] for x in load_sources(s.DATA_DIR).get("sources", [])}
+        for sid in partial:
+            hooks["note"](f"{names.get(sid, sid)} süre sınırında bitmedi; o ana kadar bulunan "
+                          f"{res['sources'][sid].get('found', 0)} ilan alındı.")
     return int(res.get("new", 0))
 
 

@@ -86,7 +86,7 @@ def _phone_done_when_waiting(runs, rid, found):
         for _ in range(200):
             r = runs.get(rid)
             if r["status"] == "waiting_phone":
-                return runs.phone_done(rid, found)
+                return await asyncio.to_thread(runs.phone_done, rid, found)
             await asyncio.sleep(0.01)
         raise AssertionError("waiting_phone olmadı")
     return go()
@@ -210,7 +210,7 @@ def test_eval_limit_leaves_rest_for_next_run(rs, monkeypatch):
     run(rs.store.upsert([_job(i) for i in range(1, 6)]))
     res = run(runs.execute(runs.create()["id"]))
     assert res["counts"]["saved_found"] == 5 and res["counts"]["saved_evaluated"] == 2
-    assert run(runs.count_unevaluated()) == 2  # 5 - 2 - 1
+    assert run(runs.count_unevaluated()) == 3  # internet aşaması yalnız bu çalışmada yeni gelenlere bakar
 
 
 def test_orphan_run_closed_after_restart(rs):

@@ -71,8 +71,12 @@ def score_posting(ctx: CvContext, job: JobPosting) -> JobPosting:
 
 
 async def collect_and_score(data_dir: str, inventory_path: str, store: JobStore,
-                            only: list[str] | None = None) -> dict:
-    jobs, report = await collect_all(data_dir, only)
+                            only: list[str] | None = None, *, recent: bool = False,
+                            on_running=None) -> dict:
+    stored = await _stored_details(store)
+    jobs, report = await collect_all(data_dir, only, skip_detail=set(stored), recent=recent,
+                                     on_running=on_running)
+    jobs = [_with_stored(j, stored.get(j.id)) for j in jobs]
     try:
         ctx = cv_context(inventory_path)
     except InventoryError:
@@ -86,6 +90,37 @@ async def collect_and_score(data_dir: str, inventory_path: str, store: JobStore,
     new = await store.upsert(scored)
     _record_collect(data_dir, scored, known, report)
     return {"collected": len(scored), "new": new, "sources": report.per_source}
+
+
+async def _stored_details(store: JobStore) -> dict[str, tuple]:
+    """Açıklaması kayıtlı ilanlar: {id: (description, apply_type, apply_url)}. Toplayıcı bunların
+    ayrıntı sayfasını yeniden açmaz; puanlama kayıtlı açıklamayla yapılır."""
+    import aiosqlite
+
+    try:
+        async with aiosqlite.connect(store.db_path) as db:
+            cur = await db.execute("SELECT id, description, apply_type, apply_url FROM jobs "
+                                   "WHERE length(COALESCE(description,'')) >= 80")
+            return {r[0]: (r[1], r[2], r[3]) for r in await cur.fetchall()}
+    except Exception:  # noqa: BLE001  tablo yoksa hiçbiri
+        return {}
+
+
+def _with_stored(job: JobPosting, stored: tuple | None) -> JobPosting:
+    if not stored or len(job.description or "") >= len(stored[0] or ""):
+        return job
+    upd = {"description": stored[0]}
+    from app.jobs.models import ApplyType
+
+    try:
+        kind = ApplyType(stored[1])
+    except ValueError:
+        kind = ApplyType.UNKNOWN
+    if kind != ApplyType.UNKNOWN:
+        upd["apply_type"] = kind
+    if stored[2]:
+        upd["apply_url"] = stored[2]
+    return job.model_copy(update=upd)
 
 
 async def _known_ids(store: JobStore) -> set[str]:

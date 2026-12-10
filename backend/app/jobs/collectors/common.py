@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import html as html_lib
 import json
+from contextvars import ContextVar
 import re
 from dataclasses import dataclass
 from typing import Callable
@@ -28,6 +29,12 @@ logger = get_logger(__name__)
 DEFAULT_MAX_PAGES = 2       # sorgu başına en çok sayfa
 DEFAULT_MAX_DETAILS = 15    # kaynak başına en çok ilan detayı
 DEFAULT_MAX_QUERIES = 6     # sorgu x konum kombinasyonu üst sınırı
+RECENT_MAX_PAGES = 1        # son arama 24 saatten yeniyse sorgu başına yalnız ilk sayfa
+IDLE_WAIT_MS = 4000         # sayfa yüklendikten sonra ağ sessizliği için en çok bekleme
+
+# collect_all kaynak başına bir sözlük verir; toplayıcı bulduğu ilanları buraya da yazar.
+# Kaynak süre bütçesi aşılıp görev iptal edilince o ana kadarki ilanlar buradan alınır.
+partial_sink: ContextVar[dict | None] = ContextVar("partial_sink", default=None)
 
 
 class NeedsLogin(Exception):
@@ -141,7 +148,7 @@ class SiteSpec:
 async def _goto(page, url: str) -> str:
     await page.goto(url, wait_until="domcontentloaded", timeout=30000)
     try:
-        await page.wait_for_load_state("networkidle", timeout=8000)
+        await page.wait_for_load_state("networkidle", timeout=IDLE_WAIT_MS)
     except Exception:
         pass
     html = await page.content()
@@ -160,8 +167,12 @@ async def run_browser_source(src: dict, cfg: dict, spec: SiteSpec) -> list[JobPo
         raise NeedsLogin(f"{src.get('name', spec.site)} için oturum yok. "
                          f"Önce: uv run python -m scripts.browser_login {spec.site}")
     max_pages = int(src.get("max_pages", DEFAULT_MAX_PAGES))
+    if src.get("_recent"):
+        max_pages = min(max_pages, RECENT_MAX_PAGES)
     max_details = int(src.get("max_details", DEFAULT_MAX_DETAILS))
-    found: dict[str, JobPosting] = {}
+    skip_detail = src.get("_skip_detail") or set()  # açıklaması kayıtlı bilinen ilanlar (job.id)
+    sink = partial_sink.get()
+    found: dict[str, JobPosting] = sink if sink is not None else {}
 
     async with browser_session(headless=None) as context:
         page = await context.new_page()
@@ -178,16 +189,19 @@ async def run_browser_source(src: dict, cfg: dict, spec: SiteSpec) -> list[JobPo
                     found[c.external_id] = c
                 if not cards:
                     break
-                await human_pause(2.5, 6.0)
+                await human_pause(2.0, 4.0)
         jobs = [j for j in found.values() if title_allowed(j.title, cfg)]
-        for i, job in enumerate(jobs[:max_details]):
+        need = [i for i, j in enumerate(jobs) if j.id not in skip_detail][:max_details]
+        for i in need:
+            job = jobs[i]
             try:
                 html = await _goto(page, job.url)
-                jobs[i] = spec.parse_detail(html, job)
+                jobs[i] = found[job.external_id] = spec.parse_detail(html, job)
             except SourceBlocked:
                 raise
             except Exception as exc:  # tek ilan hatası akışı bozmaz
                 logger.warning(f"{spec.site} detay alınamadı ({job.url}): {exc}")
-            await human_pause(3.0, 7.0)
+            if i != need[-1]:
+                await human_pause(2.0, 4.5)
         await page.close()
     return jobs

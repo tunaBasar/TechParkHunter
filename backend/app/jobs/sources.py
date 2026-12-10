@@ -325,31 +325,47 @@ class CollectReport:
     per_source: dict[str, dict] = field(default_factory=dict)
 
 
-async def collect_all(data_dir: str, only: list[str] | None = None) -> tuple[list[JobPosting], CollectReport]:
+SOURCE_BUDGET = 90.0  # sn: kaynak başına süre bütçesi (sabit); aşılırsa o ana kadarki ilanlar alınır
+
+
+async def collect_all(data_dir: str, only: list[str] | None = None, *, skip_detail: set[str] | None = None,
+                      recent: bool = False, on_running=None) -> tuple[list[JobPosting], CollectReport]:
+    """Kaynakları AYNI ANDA toplar. Her kaynak en çok SOURCE_BUDGET sn; aşılırsa toplayıcı
+    durdurulur ve o ana kadar bulduğu ilanlar alınır (rapor `partial: true`).
+    `skip_detail`: açıklaması kayıtlı bilinen ilanların id'leri (ayrıntısı yeniden çekilmez);
+    `recent`: son arama 24 saatten yeni, tarayıcı kaynakları yalnız ilk sayfaya bakar.
+    `on_running(names)`: o an çalışan kaynak adları değişince çağrılır."""
+    from app.jobs.collectors.common import partial_sink
+
     cfg = load_sources(data_dir)
     state = load_state(data_dir)
     report = CollectReport()
     jobs: list[JobPosting] = []
-    for src in cfg.get("sources", []):
-        if only and src["id"] not in only:
-            continue
-        if not src.get("enabled") and not only:
-            continue
-        collector = COLLECTORS.get(src["type"])
-        if src["type"] in PHONE_ONLY_TYPES:
-            # Sunucuda oturum yok: LinkedIn yalnız telefondan toplanır (açıkça açılsa bile).
-            report.per_source[src["id"]] = {"status": "phone_only",
-                                            "reason": "LinkedIn ilanları telefondan toplanır."}
-            state[src["id"]] = {**report.per_source[src["id"]], "at": datetime.now(timezone.utc).isoformat()}
-            continue
-        if not collector:
-            report.per_source[src["id"]] = {"status": "skipped",
-                                            "reason": "Bu kaynak türü henüz desteklenmiyor (Faz 2)."}
-            continue
+    running: dict[str, str] = {}
+
+    def announce():
+        if on_running is not None:
+            try:
+                on_running(list(running.values()))
+            except Exception:  # noqa: BLE001
+                pass
+
+    async def one(src: dict) -> list[JobPosting]:
+        collector = COLLECTORS[src["type"]]
+        run_src = {**src, "_skip_detail": skip_detail or set(), "_recent": recent}
+        sink: dict = {}
+        partial_sink.set(sink)
+        running[src["id"]] = src.get("name") or src["id"]
+        announce()
         try:
-            found = await collector(src, cfg)
-            jobs.extend(found)
+            found = await asyncio.wait_for(collector(run_src, cfg), timeout=SOURCE_BUDGET)
             report.per_source[src["id"]] = {"status": "ok", "found": len(found)}
+            return found
+        except asyncio.TimeoutError:
+            found = [j for j in sink.values() if isinstance(j, JobPosting) and title_allowed(j.title, cfg)]
+            report.per_source[src["id"]] = {"status": "ok", "found": len(found), "partial": True}
+            logger.info(f"{src['id']} süre bütçesini aştı; {len(found)} ilan alındı")
+            return found
         except NeedsLogin as exc:
             report.per_source[src["id"]] = {"status": "needs_login", "error": str(exc)[:300]}
         except SourceBlocked as exc:
@@ -357,8 +373,32 @@ async def collect_all(data_dir: str, only: list[str] | None = None) -> tuple[lis
         except Exception as exc:  # ağ hatası, format değişikliği
             logger.warning(f"{src['id']} toplanamadı: {exc}")
             report.per_source[src["id"]] = {"status": "error", "error": str(exc)[:300]}
-        state[src["id"]] = {**report.per_source[src["id"]],
-                            "at": datetime.now(timezone.utc).isoformat()}
+        finally:
+            running.pop(src["id"], None)
+            announce()
+            state[src["id"]] = {**report.per_source.get(src["id"], {"status": "error"}),
+                                "at": datetime.now(timezone.utc).isoformat()}
+        return []
+
+    todo = []
+    for src in cfg.get("sources", []):
+        if only and src["id"] not in only:
+            continue
+        if not src.get("enabled") and not only:
+            continue
+        if src["type"] in PHONE_ONLY_TYPES:
+            # Sunucuda oturum yok: LinkedIn yalnız telefondan toplanır (açıkça açılsa bile).
+            report.per_source[src["id"]] = {"status": "phone_only",
+                                            "reason": "LinkedIn ilanları telefondan toplanır."}
+            state[src["id"]] = {**report.per_source[src["id"]], "at": datetime.now(timezone.utc).isoformat()}
+            continue
+        if not COLLECTORS.get(src["type"]):
+            report.per_source[src["id"]] = {"status": "skipped",
+                                            "reason": "Bu kaynak türü henüz desteklenmiyor (Faz 2)."}
+            continue
+        todo.append(src)
+    for found in await asyncio.gather(*(one(src) for src in todo)):
+        jobs.extend(found)
     save_state(data_dir, state)
     try:
         publish_shared_jobs(jobs, cfg)

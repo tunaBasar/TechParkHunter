@@ -30,6 +30,8 @@ PAGE_MAX_BYTES = 1_500_000
 BOARD_MAX_BYTES = 8_000_000
 DEFAULT_DELAY = 1.0
 PER_RUN_CAP = 25
+RESOLVE_CONCURRENCY = 4  # aynı anda en çok 4 ilan çözülür
+RESOLVE_BUDGET = 60.0  # resolve_many toplam süre bütçesi (sn); aşılırsa o ana kadar çözülenler
 
 AGGREGATORS = {"weworkremotely.com": "wwr", "remoteok.com": "remoteok", "remoteok.io": "remoteok",
                "jobgether.com": "jobgether"}
@@ -244,6 +246,27 @@ async def _sleep(delay: float) -> None:
         await asyncio.sleep(delay)
 
 
+# Aynı host'a ardışık istekler arasında en az `delay` sn (eşzamanlı çözümde de nazik).
+_host_locks: dict[tuple, asyncio.Lock] = {}
+_host_last: dict[tuple, float] = {}
+
+
+async def _polite(url: str, delay: float) -> None:
+    if delay <= 0:
+        return
+    import time
+
+    host = (id(asyncio.get_running_loop()), _host(url))
+    lock = _host_locks.get(host)
+    if lock is None:
+        lock = _host_locks[host] = asyncio.Lock()
+    async with lock:
+        wait = _host_last.get(host, 0.0) + delay - time.monotonic()
+        if wait > 0:
+            await asyncio.sleep(wait)
+        _host_last[host] = time.monotonic()
+
+
 async def board_lookup(company: str, title: str, cache: dict, delay: float = 0) -> dict | None:
     """Şirketin KENDİ Greenhouse/Lever/Ashby panosunda tam başlık eşleşmesi.
 
@@ -263,7 +286,7 @@ async def board_lookup(company: str, title: str, cache: dict, delay: float = 0) 
             else:
                 url = f"https://api.ashbyhq.com/posting-api/job-board/{slug}"
             if url not in cache:
-                await _sleep(delay)
+                await _polite(url, delay)
             data = await asyncio.to_thread(_json, url, cache)
             if not data:
                 continue
@@ -299,7 +322,7 @@ async def resolve_detailed(job, *, delay: float = DEFAULT_DELAY, cache: dict | N
         return {"url": job.apply_url, "source": getattr(job, "apply_url_source", "") or "page"}
     page_key = "page:" + job.url
     if page_key not in cache:
-        await _sleep(delay)
+        await _polite(job.url, delay)
         body = await asyncio.to_thread(fetch, job.url)
         cache[page_key] = body.decode("utf-8", "replace") if body else ""
     page = cache[page_key]
@@ -320,15 +343,30 @@ async def resolve_apply_url(job, *, delay: float = DEFAULT_DELAY, cache: dict | 
     return r["url"] if r else None
 
 
-async def resolve_many(jobs: list, *, delay: float = DEFAULT_DELAY, cap: int = PER_RUN_CAP) -> dict[str, dict]:
-    """{job_id: sonuç sözlüğü}; yalnız çözülenler. En çok `cap` ilan denenir."""
+async def resolve_many(jobs: list, *, delay: float = DEFAULT_DELAY, cap: int = PER_RUN_CAP,
+                       concurrency: int | None = None, budget: float | None = None) -> dict[str, dict]:
+    """{job_id: sonuç sözlüğü}; yalnız çözülenler. En çok `cap` ilan denenir, en çok
+    RESOLVE_CONCURRENCY eşzamanlı; toplam RESOLVE_BUDGET sn dolunca kalanlar bırakılır."""
     out, cache = {}, {}
-    for job in [j for j in jobs if eligible(j)][:cap]:
-        try:
-            r = await resolve_detailed(job, delay=delay, cache=cache)
-        except Exception:  # noqa: BLE001
-            log.exception("Başvuru adresi çözülemedi: %s", job.id)
-            continue
-        if r and is_resolved(r["url"]):
-            out[job.id] = r
+    sem = asyncio.Semaphore(concurrency or RESOLVE_CONCURRENCY)
+
+    async def one(job):
+        async with sem:
+            try:
+                r = await resolve_detailed(job, delay=delay, cache=cache)
+            except Exception:  # noqa: BLE001
+                log.exception("Başvuru adresi çözülemedi: %s", job.id)
+                return
+            if r and is_resolved(r["url"]):
+                out[job.id] = r
+
+    tasks = [asyncio.ensure_future(one(j)) for j in [j for j in jobs if eligible(j)][:cap]]
+    if not tasks:
+        return out
+    _, pending = await asyncio.wait(tasks, timeout=RESOLVE_BUDGET if budget is None else budget)
+    for t in pending:
+        t.cancel()
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
+        log.info("Başvuru adresi çözümü süre bütçesinde bitmedi; %d ilan bırakıldı", len(pending))
     return out

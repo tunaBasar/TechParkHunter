@@ -272,6 +272,7 @@ async def ingest_jobs(
             created += 1
     if postings:
         await store.upsert(postings)
+        search_runs.phone_ingested()  # süren aramanın değerlendirme kuyruğu yeni ilanlara bakar
     try:
         search_runs.phone_late_ingest(len(postings))
     except Exception:  # noqa: BLE001

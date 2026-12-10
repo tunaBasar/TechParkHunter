@@ -335,7 +335,7 @@ def test_stop_evaluation_no_further_provider_calls(le, monkeypatch):
         return res, stats
     res, stats = run(go())
     assert res == {"stopped": True, "what": ["evaluate"]}
-    assert stats["stopped"] and stats["evaluated"] == 0 and calls == [5]  # yeniden çağrılmadı
+    assert stats["stopped"] and stats["evaluated"] == 0 and calls == [5, 5]  # 2 eşzamanlı grup, yeniden çağrılmadı
     assert not evaluate.evaluating() and runs.stop_user() == {"stopped": False, "what": []}
 
 

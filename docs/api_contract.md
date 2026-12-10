@@ -602,8 +602,18 @@ Yeni çalışma başlatır, hemen döner (arka planda sürer). Yanıt (ve `GET /
  "evaluating": false,
  "notes": ["Gmail alarmlarından 3 yeni ilan kaydedildi."], "extra_queries": ["Mavi Bulut Go geliştirici"],
  "phone": {"status": "pending", "found": null},
+ "progress": {"server": {"state": "running", "detail": ["Kariyer.net", "RemoteOK"]},
+              "phone": {"state": "running", "detail": null,
+                        "sites": {"linkedin": {"done": 4, "total": 12}, "indeed": null}},
+              "ai": {"done": 15, "total": 72}, "collected_new": 9},
+ "collected_new": 9,
  "started_at": "2026-12-09T09:00:00+00:00", "finished_at": null, "error": null}
 ```
+- `progress` (2026-12-10, hızlı arama): canlı ilerleme. `state`: `pending` | `running` | `done` | `skipped` | `stopped`.
+  `server.detail`: o an çalışan sunucu kaynaklarının adları (bitince `[]`). `phone.sites`: telefonun son
+  `phone-progress` bildirimi (yoksa `null`). `ai`: bu çalışmada değerlendirmeye alınan (`total`) ve biten (`done`) ilan
+  sayısı (kayıtlı + yeni). `collected_new` (üst düzeyde de): bu çalışmada yeni gelen, ön süzgeçten geçmiş, henüz
+  değerlendirilmemiş ilan sayısı.
 - `evaluated_calls`: çalışmada yapılan değerlendirme çağrısı sayısı (toplu çağrı 5 ilana kadar). `evaluating` yalnız
   `GET /api/search/runs/latest` yanıtında: bu kullanıcı için süren toplu değerlendirme var mı.
 - `phase`: `saved` | `internet` | `done`. `status`: `running` | `waiting_phone` | `done` | `error` | `cancelled`. `trigger`: `manual` | `schedule`.
@@ -612,8 +622,13 @@ Yeni çalışma başlatır, hemen döner (arka planda sürer). Yanıt (ve `GET /
   birebir geçen ilan kaydedilir, diğerleri `extra_queries`'e en çok 5 sorgu), sonra eşik üstü değerlendirilmemiş kayıtlı
   ilanlar değerlendirilir (en çok 50; eşik ve ön süzgeç değerlendirme ile aynı). `saved_found` değerlendirilmeyi bekleyen
   kayıtlı ilan sayısı.
-- Aşama `internet`: sunucunun herkese açık kaynakları toplanır (Gmail ve telefon kaynakları hariç), `status` `waiting_phone`
-  olur. Telefon `GET /api/jobs/phone-sources` ile LinkedIn/Indeed toplar, `POST /api/jobs/ingest` ile yollar, sonra
+- Aşama `internet` (2026-12-10'dan beri paralel): kayıtlı aşama biter bitmez `status` `waiting_phone` olur ve AYNI
+  ANDA sunucunun herkese açık kaynakları (Gmail ve telefon kaynakları hariç) arka planda toplanır: kaynaklar birbirine
+  paralel, kaynak başına 90 sn bütçe (aşılırsa o ana kadarki ilanlar alınır, not "Kariyer.net süre sınırında bitmedi;
+  ..."), başvuru adresi çözümü en çok 4 eşzamanlı, aynı host'a istekler arası bekleme, toplam 60 sn. Değerlendirme boru
+  hattı yalnız bu aşamada yeni gelen ve değerlendirilmemiş ilanları alır: sunucu toplaması bitince ve her
+  `POST /api/jobs/ingest`'ten sonra kuyruğa ekler (toplu 5'li, en çok 2 eşzamanlı çağrı, toplam en çok 50). Telefon
+  bitince (phone-done, zaman aşımı) `status` `running` olur; `done` için sunucu toplaması + telefon + kuyruk bitmeli. Telefon `GET /api/jobs/phone-sources` ile LinkedIn/Indeed toplar, `POST /api/jobs/ingest` ile yollar, sonra
   `phone-done` çağırır. Telefonun son etkinliğinden (phone-sources çekmesi, `POST /api/jobs/ingest`, phone-done) itibaren 20 dakika, her durumda en çok 40 dakika içinde `phone-done` gelmezse `phone.status` `skipped` ve `notes`'a not düşülür. Çalışma `done` olduktan sonra 15 dakika içinde aynı kullanıcıdan `POST /api/jobs/ingest` gelirse (telefon site bitince yollar), ilan sayısı çalışmanın `phone.found` ve `counts.internet_found` değerine eklenir, not "Telefon geç bildirdi" olur; değerlendirme sonraki Ara'nın kayıtlı ilanlar aşamasına kalır. Sonra yeni ilanlar
   değerlendirilir (en çok 50), `phase`/`status` `done`. `internet_found` = sunucunun yeni ilanları + telefonun `found`'u.
 - Değerlendirme sınırına takılan ilanlar değerlendirilmemiş kalır, sonraki çalışmaya kalır.
@@ -638,6 +653,19 @@ Son çalışma (yukarıdaki biçim) ya da hiç çalışma yoksa `null` (200).
 
 ### `POST /api/search/runs/{id}/phone-done` `{"found": 12}`
 `found` 0-10000. Güncel çalışmayı döner. Çalışma yoksa 404; telefonu beklemiyorsa (bitti, zaman aşımı, iptal, zaten bildirildi) hata değil: 200 `{"ok": true, "late": true}`.
+
+### `POST /api/search/runs/{id}/phone-progress` `{"site": "linkedin", "done": 4, "total": 12}`
+`site` `linkedin` | `indeed`, `done`/`total` 0-1000 (aksi 422). Kaydeder (`progress.phone.sites`) ve telefon zaman
+aşımı sayacını tazeler. Yanıt 200 `{"ok": true}`; çalışma telefonu beklemiyorsa (bitti, atlandı, durduruldu) 200
+`{"ok": true, "late": true}`; kullanıcının böyle bir çalışması yoksa 404.
+
+### `POST /api/search/runs/{id}/collect-stop` (gövdesiz)
+Toplamayı durdurur, değerlendirmeyi sürdürür ("Claude puanlasın mı?" akışı): sunucu toplayıcıları kesilir
+(`progress.server.state` `stopped`), telefon beklemesi biter (`phone.status` `stopped`, not "Toplama durduruldu"),
+`status` `running`; değerlendirme yalnız bu çalışmada o ana kadar toplanmış ilanlarla sürer ve bitince `done`. Sonradan
+gelen ingest kaydedilir ama bu çalışmada değerlendirilmez; phone-done/phone-progress `late`. Yanıt 200
+`{"ok": true, "to_evaluate": 9}`; çalışma sürmüyorsa 409 `{"detail": "Bu arama sürmüyor."}`; yoksa 404. Her şeyi
+kesmek için `POST /api/ai/stop`.
 
 ### `GET /api/jobs/phone-sources` (değişti)
 Yalnız `status` `waiting_phone` olan bir çalışma varken dolu döner; her öğede `"run_id": 12` bulunur, plan anahtar
