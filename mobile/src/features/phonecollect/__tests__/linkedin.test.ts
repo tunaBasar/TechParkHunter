@@ -124,7 +124,7 @@ function deps(handler: (url: string) => Record<string, unknown> | null, over: Pa
 }
 
 describe('runPhoneCollect LinkedIn', () => {
-  it('sorgu başına 2 sayfa, toplam 30 ayrıntı, her istek arası bekleme, tek ingest', async () => {
+  it('sorgu başına 2 sayfa, toplam 20 ayrıntı, her istek arası bekleme, tek ingest', async () => {
     const { d, ingest, sleep, load } = deps((url) => {
       if (url.includes('/jobPosting/')) return { url, title: '', html: DETAIL };
       const base = url.includes('java') ? 2000000 : 1000000;
@@ -135,13 +135,13 @@ describe('runPhoneCollect LinkedIn', () => {
     const lists = urls.filter((u) => u.includes('seeMoreJobPostings'));
     const details = urls.filter((u) => u.includes('/jobPosting/'));
     expect(lists).toEqual([Q1, Q1.replace('start=0', 'start=10'), Q2, Q2.replace('start=0', 'start=10')]);
-    expect(details).toHaveLength(30);
+    expect(details).toHaveLength(20);
     expect(sleep).toHaveBeenCalledTimes(urls.length - 1);
     expect(ingest).toHaveBeenCalledTimes(1);
     expect(ingest.mock.calls[0][0]).toBe('linkedin');
     const jobs = ingest.mock.calls[0][1] as { description?: string; url: string }[];
     expect(jobs).toHaveLength(40);
-    expect(jobs.filter((j) => j.description)).toHaveLength(30);
+    expect(jobs.filter((j) => j.description)).toHaveLength(20);
     expect(s.bySite.linkedin).toEqual({ found: 40, created: 40, updated: 0 });
     expect(s.linkedinStop).toBeUndefined();
   });
@@ -166,7 +166,7 @@ describe('runPhoneCollect LinkedIn', () => {
     expect(jobs.filter((j) => !known.includes(j.external_id) && j.description)).toHaveLength(20);
   });
 
-  it('known_ids yok ya da null: eski davranış, ilk 30 ilana ayrıntı', async () => {
+  it('known_ids yok ya da null: eski davranış, ilk 20 ilana ayrıntı', async () => {
     const page = (url: string) => {
       if (url.includes('/jobPosting/')) return { url, title: '', html: DETAIL };
       const base = url.includes('java') ? 2000000 : 1000000;
@@ -177,7 +177,7 @@ describe('runPhoneCollect LinkedIn', () => {
     });
     await runPhoneCollect(d);
     const details = load.mock.calls.map((c) => c[0]).filter((u) => u.includes('/jobPosting/'));
-    expect(details).toHaveLength(30);
+    expect(details).toHaveLength(20);
     expect(details[0]).toContain('/1000000');
   });
 

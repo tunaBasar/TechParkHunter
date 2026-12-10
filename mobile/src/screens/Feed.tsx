@@ -3,7 +3,7 @@ import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useNavigation, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchRun } from '@/features/search/SearchRun';
-import { STOPPED_TEXT, savedWaitingText, searchLine } from '@/features/search/machine';
+import { STOPPED_TEXT, savedWaitingText, searchLine, stopMode } from '@/features/search/machine';
 import { api } from '@/api';
 import type { Job } from '@/api/schemas';
 import { useAction, useRefresh } from '@/lib/hooks';
@@ -186,6 +186,11 @@ export default function Feed() {
   const refresh = useRefresh(() => Promise.all([jobs.refetch(), activity.refetch()]));
 
   const search = useSearchRun();
+  const [askStop, setAskStop] = useState(0);
+  const onSearchStop = () => {
+    if (stopMode(search.run) === 'ask') setAskStop(search.run?.collected_new ?? 0);
+    else void search.stopAi();
+  };
   const [outMsg, setOutMsg] = useState('');
   const rescore = useAction(() => api.jobs.evaluateOutdated(30), {
     ok: (r) => (r.skipped ? null : `${r.evaluated ?? 0} ilan yeniden puanlandı`),
@@ -311,9 +316,28 @@ export default function Feed() {
           <Txt variant="small" color={line.failed ? 'danger' : 'muted'} numberOfLines={2} style={{ flex: 1 }}>
             {line.text}
           </Txt>
-          {search.running && search.stopSupported ? <StopLink busy={search.stopping} onPress={() => void search.stopAi()} /> : null}
+          {search.running && search.stopSupported ? <StopLink busy={search.stopping} onPress={onSearchStop} /> : null}
         </Row>
       ) : null}
+      <Sheet visible={askStop > 0} title={`${askStop} ilan toplandı`} onClose={() => setAskStop(0)}>
+        <Button
+          title="Puanla"
+          kind="primary"
+          onPress={() => {
+            setAskStop(0);
+            void search.scoreCollected();
+          }}
+        />
+        <Button
+          title="Durdur"
+          kind="danger"
+          onPress={() => {
+            setAskStop(0);
+            void search.stopAi();
+          }}
+        />
+        <Button title="Vazgeç" kind="ghost" onPress={() => setAskStop(0)} />
+      </Sheet>
       {saved && !search.running ? <Txt variant="small" muted numberOfLines={1}>{saved}</Txt> : null}
     </View>
   );

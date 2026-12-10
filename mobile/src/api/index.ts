@@ -145,6 +145,9 @@ export const api = {
     start: () => send('POST', '/search/runs', S.SearchRun),
     latest: () => get('/search/runs/latest', S.SearchRunMaybe),
     phoneDone: (id: string, found: number) => send('POST', `/search/runs/${encodeURIComponent(id)}/phone-done`, S.SearchRun, { found }),
+    collectStop: (id: string) => send('POST', `/search/runs/${encodeURIComponent(id)}/collect-stop`, z.object({ to_evaluate: z.number().nullish() }).loose()),
+    phoneProgress: (id: string, site: string, done: number, total: number) =>
+      send('POST', `/search/runs/${encodeURIComponent(id)}/phone-progress`, z.unknown(), { site, done, total }),
   },
   phone: {
     sources: () => get('/jobs/phone-sources', S.PhoneSources),

@@ -1,6 +1,6 @@
 /**
  * Gizli WebView: bir adresi telefonun kendi oturumu ve IP'siyle açar, enjekte edilen betiğin
- * mesajını bekler. Kullanıcıya görünmez (1x1, saydam), aynı anda tek sayfa.
+ * mesajını bekler. Kullanıcıya görünmez (1x1, saydam), sayfa başına tek adres; site başına bir örnek.
  */
 import { useCallback, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';

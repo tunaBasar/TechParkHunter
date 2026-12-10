@@ -8,7 +8,21 @@ import { decodeEntities, stripTags } from './extract';
 export const GUEST_LIST = 'https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search';
 export const DEFAULT_DETAIL_TEMPLATE = 'https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{id}';
 export const MAX_PAGES_PER_QUERY = 2;
-export const MAX_DETAILS = 30;
+export const MAX_DETAILS = 20;
+
+/** Bekleme aralıkları (ms): sorgu (liste sayfası) arası 2-4 sn, ayrıntı arası 1,5-3 sn. 429 kuralı ayrı (5-12 sn). */
+export const QUERY_DELAY: [number, number] = [2000, 4000];
+export const DETAIL_DELAY: [number, number] = [1500, 3000];
+export const between = ([a, b]: [number, number], rand = Math.random) => a + Math.floor(rand() * (b - a));
+
+/** Adresteki zaman penceresi (f_TPR=rN, saniye); yoksa sınırsız. */
+export function windowSeconds(url: string): number {
+  const m = /[?&]f_TPR=r(\d+)/.exec(url);
+  return m ? Number(m[1]) : Infinity;
+}
+
+/** 2. sayfa yalnız pencere 24 saatten uzunsa. */
+export const allowsSecondPage = (url: string) => windowSeconds(url) > 86400;
 
 export const viewUrl = (id: string) => `https://www.linkedin.com/jobs/view/${id}`;
 

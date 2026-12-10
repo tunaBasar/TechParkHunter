@@ -12,7 +12,7 @@ import { useAuth } from '@/lib/auth';
 import { errMsg } from '@/lib/format';
 import { usePhoneCollect } from '@/features/phonecollect/PhoneCollect';
 import { uploadCapturedNotifications } from '@/features/notify';
-import { driveRun } from './machine';
+import { driveRun, scoreCollected } from './machine';
 
 export const NOT_SUPPORTED = 'Sunucu aramayı desteklemiyor.';
 
@@ -26,8 +26,10 @@ type Ctx = {
   stopSupported: boolean;
   stopping: boolean;
   stopAi: () => Promise<boolean>;
+  /** Durdur > Puanla: toplama kesilir, toplananlar değerlendirilir. */
+  scoreCollected: () => Promise<void>;
 };
-const SearchRunCtx = createContext<Ctx>({ run: null, running: false, error: '', lost: false, start: () => {}, stopSupported: false, stopping: false, stopAi: async () => false });
+const SearchRunCtx = createContext<Ctx>({ run: null, running: false, error: '', lost: false, start: () => {}, stopSupported: false, stopping: false, stopAi: async () => false, scoreCollected: async () => {} });
 export const useSearchRun = () => useContext(SearchRunCtx);
 
 const is = (e: unknown, status: number) => e instanceof ApiError && e.status === status;
@@ -64,7 +66,7 @@ export function SearchRunProvider({ children }: { children: ReactNode }) {
             start: api.search.start,
             latest: () => api.search.latest().catch((e) => (is(e, 404) ? null : Promise.reject(e))),
             phoneDone: api.search.phoneDone,
-            collectPhone: async () => (await phoneRun.current(false))?.found ?? 0,
+            collectPhone: async (id) => (await phoneRun.current(false, id))?.found ?? 0,
             sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
             stopped: () => stopped.current,
             onUpdate: (r) => {
@@ -113,6 +115,19 @@ export function SearchRunProvider({ children }: { children: ReactNode }) {
     }
   }, [qc, stopping]);
 
+  const runRef = useRef(run);
+  runRef.current = run;
+  const cancelPhone = phone.cancel;
+  const score = useCallback(async () => {
+    const id = runRef.current?.id;
+    if (!id) return;
+    try {
+      await scoreCollected(id, { collectStop: api.search.collectStop, aiStop: stopAi, cancelPhone, isGone: (e) => is(e, 404) || is(e, 405) || is(e, 409) });
+    } catch (e) {
+      setError(errMsg(e));
+    }
+  }, [stopAi, cancelPhone]);
+
   const driveRef = useRef(drive);
   driveRef.current = drive;
   useEffect(() => {
@@ -131,8 +146,8 @@ export function SearchRunProvider({ children }: { children: ReactNode }) {
   }, [token]);
 
   const value = useMemo<Ctx>(
-    () => ({ run, running: driving, error, lost, start: () => void drive(true), stopSupported, stopping, stopAi }),
-    [run, driving, error, lost, drive, stopSupported, stopping, stopAi],
+    () => ({ run, running: driving, error, lost, start: () => void drive(true), stopSupported, stopping, stopAi, scoreCollected: score }),
+    [run, driving, error, lost, drive, stopSupported, stopping, stopAi, score],
   );
   return <SearchRunCtx.Provider value={value}>{children}</SearchRunCtx.Provider>;
 }

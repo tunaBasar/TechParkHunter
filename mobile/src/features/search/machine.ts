@@ -18,7 +18,7 @@ export type DriveDeps = {
   latest: () => Promise<SearchRun | null>;
   phoneDone: (id: string, found: number) => Promise<SearchRun>;
   /** Telefon toplaması; bulunan ilan sayısı. */
-  collectPhone: () => Promise<number>;
+  collectPhone: (runId: string) => Promise<number>;
   sleep: (ms: number) => Promise<void>;
   /** Arka plana geçildi ya da ekran kapandı: yoklama durur. */
   stopped: () => boolean;
@@ -86,7 +86,7 @@ export async function driveRun(d: DriveDeps, start: boolean): Promise<SearchRun 
       phoneSent.add(run.id);
       let found = 0;
       try {
-        found = await d.collectPhone();
+        found = await d.collectPhone(run.id);
       } catch {
         found = 0;
       }
@@ -123,12 +123,76 @@ function savedLine(r: SearchRun, ai: string): string {
   return c.recommended ? `${ai} ${c.saved_found} kayıtlı ilandan ${c.recommended}${accSuffix(c.recommended)} önerdi` : `${ai} ${c.saved_found} kayıtlı ilana baktı, öneri yok`;
 }
 
+const SITE_LABEL: Record<string, string> = { linkedin: 'LinkedIn', indeed: 'Indeed' };
+const siteLabel = (s: string) => SITE_LABEL[s.toLowerCase()] ?? s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * Veriyle ilerleme: "Kariyer.net · LinkedIn 4/12 · Indeed 7/12 · Claude 15/72". Biten parça kalkar.
+ * `progress` yoksa ya da gösterecek parça kalmadıysa null.
+ */
+export function progressParts(r: SearchRun, ai = 'Claude'): string | null {
+  const p = r.progress;
+  if (!p) return null;
+  const parts: string[] = [];
+  if (p.server?.state === 'running') {
+    const det = p.server.detail;
+    const names = Array.isArray(det) ? det.filter(Boolean) : det ? [det] : [];
+    parts.push(names.length ? names.join(', ') : 'İnternet');
+  }
+  if (p.phone && (p.phone.state === 'running' || p.phone.state === 'pending')) {
+    for (const [site, v] of Object.entries(p.phone.sites ?? {})) {
+      if (v && !(v.total > 0 && v.done >= v.total)) parts.push(`${siteLabel(site)} ${v.done}/${v.total}`);
+    }
+  }
+  if (p.ai && p.ai.total > p.ai.done) parts.push(`${ai} ${p.ai.done}/${p.ai.total}`);
+  return parts.length ? parts.join(' · ') : null;
+}
+
+const ACTIVE = ['running', 'pending'];
+
+/** Toplama sürüyor mu (sunucu ya da telefon bitmemiş). */
+export function collecting(r: SearchRun | null | undefined): boolean {
+  if (!r || !isActive(r)) return false;
+  const p = r.progress;
+  if (!p) return r.status === 'waiting_phone';
+  return ACTIVE.includes(p.server?.state ?? '') || ACTIVE.includes(p.phone?.state ?? '');
+}
+
+/** Durdur'a basınca: toplananlar varsa ve toplama sürüyorsa sor ('ask'), yoksa doğrudan durdur ('stop'). */
+export function stopMode(r: SearchRun | null | undefined): 'ask' | 'stop' {
+  return collecting(r) && (r?.collected_new ?? 0) > 0 ? 'ask' : 'stop';
+}
+
+export type StopDeps = {
+  collectStop: (id: string) => Promise<unknown>;
+  aiStop: () => Promise<boolean>;
+  cancelPhone: () => void;
+  /** 404/405: eski sunucu. */
+  isGone: (e: unknown) => boolean;
+};
+
+/** "Puanla": toplamayı kes, toplananlar değerlendirilsin. Eski sunucuda her şeyi durdurur. 'score' | 'stopped'. */
+export async function scoreCollected(id: string, d: StopDeps): Promise<'score' | 'stopped'> {
+  try {
+    await d.collectStop(id);
+    d.cancelPhone();
+    return 'score';
+  } catch (e) {
+    if (!d.isGone(e)) throw e;
+    d.cancelPhone();
+    await d.aiStop();
+    return 'stopped';
+  }
+}
+
 /** Tek satır ilerleme metni. Hata metni (kullanım sınırı dahil) olduğu gibi. */
 export function progressText(r: SearchRun, ai = 'Claude'): string {
   const c = r.counts;
   if (r.status === 'error') return r.error || 'Arama durdu.';
   if (r.status === 'cancelled') return STOPPED_TEXT;
   if (r.status === 'done') return c.recommended ? `Bitti: ${c.recommended} yeni öneri` : 'Bitti: yeni öneri yok';
+  const parts = progressParts(r, ai);
+  if (parts) return parts;
   if (r.status === 'waiting_phone') return 'Telefondan LinkedIn ve Indeed toplanıyor';
   if (r.phase === 'saved') return 'Kayıtlı ilanlara bakılıyor';
   if (r.phase === 'internet' && !c.internet_found && !c.internet_evaluated && c.saved_found) return `${savedLine(r, ai)}. İnternette aranıyor`;

@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as S from '@/api/schemas';
-import { accSuffix, driveRun, lastRunText, progressText, savedWaitingText, searchLine, RETRY_TEXT, type DriveDeps } from '../machine';
+import { accSuffix, driveRun, lastRunText, progressText, scoreCollected, stopMode, savedWaitingText, searchLine, RETRY_TEXT, type DriveDeps } from '../machine';
 
 type R = S.SearchRun;
 const mk = (phase: string, status: string, counts: Partial<R['counts']> = {}, extra: Partial<R> = {}): R =>
@@ -255,4 +255,77 @@ test('AiStop ve EvalStats.evaluating şeması; alan yoksa eski davranış', () =
   expect(S.AiStop.parse({ stopped: false }).what).toEqual([]);
   expect(S.EvalStats.parse({ outdated_evals: 3, evaluating: true }).evaluating).toBe(true);
   expect(S.EvalStats.parse({ outdated_evals: 3 }).evaluating).toBeUndefined();
+});
+
+describe('progress ile ilerleme satırı', () => {
+  const withP = (progress: unknown, status = 'waiting_phone') => S.SearchRun.parse({ id: 1, phase: 'internet', status, started_at: '', progress });
+  it('veriyle parçalar', () => {
+    const r = withP({
+      server: { state: 'running', detail: ['Kariyer.net'] },
+      phone: { state: 'running', detail: null, sites: { linkedin: { done: 4, total: 12 }, indeed: { done: 7, total: 12 } } },
+      ai: { done: 15, total: 72 },
+    });
+    expect(progressText(r)).toBe('Kariyer.net · LinkedIn 4/12 · Indeed 7/12 · Claude 15/72');
+  });
+  it('biten parça kalkar', () => {
+    const r = withP(
+      {
+        server: { state: 'done', detail: [] },
+        phone: { state: 'running', sites: { linkedin: { done: 12, total: 12 }, indeed: null } },
+        ai: { done: 3, total: 9 },
+      },
+      'running',
+    );
+    expect(progressText(r)).toBe('Claude 3/9');
+    expect(progressText(withP({ server: { state: 'running', detail: ['Kariyer.net', 'RemoteOK'] }, phone: { state: 'done', sites: { indeed: { done: 1, total: 5 } } }, ai: { done: 0, total: 0 } }))).toBe('Kariyer.net, RemoteOK');
+  });
+  it('progress yoksa ya da boşsa eski metin', () => {
+    expect(progressText(withP(undefined))).toBe('Telefondan LinkedIn ve Indeed toplanıyor');
+    expect(progressText(withP({ server: { state: 'done' }, phone: { state: 'done' }, ai: { done: 2, total: 2 } }))).toBe('Telefondan LinkedIn ve Indeed toplanıyor');
+    expect(progressText(withP({ server: { state: 'done' } }, 'done'))).toBe('Bitti: yeni öneri yok');
+  });
+});
+
+describe('Durdur > Puanla', () => {
+  const run = (progress: unknown, collected_new = 5, status = 'waiting_phone') => S.SearchRun.parse({ id: 'r9', phase: 'internet', status, started_at: '', progress, collected_new });
+  const P = { server: { state: 'running', detail: ['Kariyer.net'] }, phone: { state: 'running', sites: {} }, ai: { done: 3, total: 72 } };
+  const d = (collectStop: () => Promise<unknown>) => {
+    const calls: string[] = [];
+    return {
+      calls,
+      deps: {
+        collectStop: async (id: string) => {
+          calls.push(`collect-stop ${id}`);
+          return collectStop();
+        },
+        aiStop: async () => (calls.push('ai-stop'), true),
+        cancelPhone: () => void calls.push('cancel-phone'),
+        isGone: (e: unknown) => [404, 405].includes((e as { status: number }).status),
+      },
+    };
+  };
+  it('toplama sürerken ve ilan varken sorar', () => {
+    expect(stopMode(run(P))).toBe('ask');
+    expect(stopMode(run(undefined))).toBe('ask');
+  });
+  it('0 ilan ya da yalnız değerlendirme: doğrudan durdur', () => {
+    expect(stopMode(run(P, 0))).toBe('stop');
+    expect(stopMode(run({ server: { state: 'done' }, phone: { state: 'stopped' }, ai: { done: 3, total: 72 } }, 9, 'running'))).toBe('stop');
+    expect(stopMode(null)).toBe('stop');
+  });
+  it('Puanla: collect-stop ve telefon iptali, ilerleme Claude 3/72', async () => {
+    const { calls, deps } = d(async () => ({ ok: true, to_evaluate: 5 }));
+    expect(await scoreCollected('r9', deps)).toBe('score');
+    expect(calls).toEqual(['collect-stop r9', 'cancel-phone']);
+    expect(progressText(run({ server: { state: 'stopped' }, phone: { state: 'stopped', sites: {} }, ai: { done: 3, total: 72 } }, 5, 'running'), 'Claude')).toBe('Claude 3/72');
+  });
+  it('eski sunucu 404: her şeyi durdurur', async () => {
+    const { calls, deps } = d(() => Promise.reject({ status: 404 }));
+    expect(await scoreCollected('r9', deps)).toBe('stopped');
+    expect(calls).toEqual(['collect-stop r9', 'cancel-phone', 'ai-stop']);
+  });
+  it('başka hata fırlatılır', async () => {
+    const { deps } = d(() => Promise.reject({ status: 500 }));
+    await expect(scoreCollected('r9', deps)).rejects.toEqual({ status: 500 });
+  });
 });

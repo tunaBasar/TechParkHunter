@@ -14,7 +14,8 @@ import { hiddenQueue } from '@/features/refresh/schedule';
 import { ShareBridge } from '@/features/share/ShareBridge';
 import { SessionRefresh } from '@/features/refresh/SessionRefresh';
 import { SearchRunProvider } from '@/features/search/SearchRun';
-import { runPhoneCollect, summaryText, type CollectSummary } from './run';
+import { progressReporter, runPhoneCollect, summaryText, type CollectSummary } from './run';
+import { ApiError } from '@/api/client';
 import { dayKey } from './linkedin';
 import { mergeLast, stoppedToday, type LastMap, type LinkedinStop } from './lastCollect';
 
@@ -35,21 +36,27 @@ type Ctx = {
   running: boolean;
   last: { at: number; summary: CollectSummary; text: string } | null;
   /** Toplar; özet ya da (desteklenmiyor, meşgul, hata) null. `manual` hatayı ve özeti bildirir. */
-  run: (manual: boolean) => Promise<CollectSummary | null>;
+  run: (manual: boolean, runId?: string) => Promise<CollectSummary | null>;
   supported: boolean;
   /** Telefonun site başına son toplama kaydı. */
   sites: LastMap;
   /** LinkedIn bugün durduysa nedeni. */
   linkedinStop: LinkedinStop | null;
+  /** Süren toplamayı keser (o ana kadarki ilanlar gönderilir). */
+  cancel: () => void;
 };
-const PhoneCollectCtx = createContext<Ctx>({ running: false, last: null, run: async () => null, supported: false, sites: {}, linkedinStop: null });
+const PhoneCollectCtx = createContext<Ctx>({ running: false, last: null, run: async () => null, supported: false, sites: {}, linkedinStop: null, cancel: () => {} });
 export const usePhoneCollect = () => useContext(PhoneCollectCtx);
 
 export function PhoneCollectProvider({ children }: { children: ReactNode }) {
   const { token } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
-  const { element, load } = useHiddenPage();
+  // Site başına ayrı gizli sayfa: LinkedIn ve Indeed aynı anda.
+  const liPage = useHiddenPage();
+  const inPage = useHiddenPage();
+  const liLoad = liPage.load;
+  const inLoad = inPage.load;
   const [running, setRunning] = useState(false);
   const [last, setLast] = useState<Ctx['last']>(null);
   const [sites, setSites] = useState<LastMap>({});
@@ -60,28 +67,41 @@ export function PhoneCollectProvider({ children }: { children: ReactNode }) {
   }, []);
   const busy = useRef(false);
   const alive = useRef(true);
+  const cancelled = useRef(false);
+  const cancel = useCallback(() => void (cancelled.current = true), []);
   useEffect(() => () => void (alive.current = false), []);
 
   const run = useCallback(
-    async (manual: boolean): Promise<CollectSummary | null> => {
+    async (manual: boolean, runId?: string): Promise<CollectSummary | null> => {
       if (!hiddenSupported || !token || busy.current) return null;
       busy.current = true;
+      cancelled.current = false;
       setRunning(true);
       try {
-        const summary = await runPhoneCollect({
+        const progress = runId
+          ? progressReporter(
+              (site, done, total) => api.search.phoneProgress(runId, site, done, total),
+              Date.now,
+              5000,
+              (e) => e instanceof ApiError && (e.status === 404 || e.status === 405),
+            )
+          : undefined;
+        // Gizli sayfa kilidi toplamanın tamamı boyunca tutulur (tazeleme araya girmez); içeride siteler paralel.
+        const summary = await hiddenQueue.run(() => runPhoneCollect({
           sites: api.live.sites,
           sources: api.phone.sources,
-          load: (url) => hiddenQueue.run(() => load(url, INJECT_HARVEST, 30_000)),
+          load: (url, site) => (site.toLowerCase() === 'linkedin' ? liLoad : inLoad)(url, INJECT_HARVEST, 30_000),
+          progress,
           ingest: api.phone.ingest,
           sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-          cancelled: () => !alive.current,
+          cancelled: () => !alive.current || cancelled.current,
           linkedinStopped: async () => stoppedToday(await readJson<LinkedinStop>(LI_STOP_KEY), Date.now()),
           stopLinkedin: async (reason) => {
             const v: LinkedinStop = { day: dayKey(Date.now()), reason, at: Date.now() };
             setLiStop(v);
             await setItem(LI_STOP_KEY, JSON.stringify(v));
           },
-        });
+        }));
         const merged = mergeLast((await readJson<LastMap>(SITES_KEY)) ?? {}, summary, Date.now());
         setSites(merged);
         await setItem(SITES_KEY, JSON.stringify(merged)).catch(() => {});
@@ -104,17 +124,18 @@ export function PhoneCollectProvider({ children }: { children: ReactNode }) {
         setRunning(false);
       }
     },
-    [token, load, qc, toast],
+    [token, liLoad, inLoad, qc, toast],
   );
 
-  const value = useMemo(() => ({ running, last, run, supported: hiddenSupported, sites, linkedinStop: liStop }), [running, last, run, sites, liStop]);
+  const value = useMemo(() => ({ running, last, run, supported: hiddenSupported, sites, linkedinStop: liStop, cancel }), [running, last, run, sites, liStop, cancel]);
   return (
     <PhoneCollectCtx.Provider value={value}>
       <SessionRefresh>
         <SearchRunProvider>{children}</SearchRunProvider>
       </SessionRefresh>
       <ShareBridge />
-      {element}
+      {liPage.element}
+      {inPage.element}
     </PhoneCollectCtx.Provider>
   );
 }

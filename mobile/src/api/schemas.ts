@@ -468,6 +468,24 @@ export const SearchRun = z
     started_at: str(),
     finished_at: z.string().nullish(),
     error: z.string().nullish(),
+    /** Bu çalışmada toplanıp henüz değerlendirilmemiş ilan; eski sunucuda yok. */
+    collected_new: count(),
+    /** Parça parça ilerleme; eski sunucuda yok. */
+    progress: z
+      .object({
+        server: z.object({ state: str(), detail: z.union([z.array(z.string()), z.string()]).nullish() }).loose().nullish(),
+        phone: z
+          .object({
+            state: str(),
+            sites: z.record(z.string(), z.object({ done: count(), total: count() }).loose().nullish()).nullish(),
+          })
+          .loose()
+          .nullish(),
+        ai: z.object({ done: count(), total: count() }).loose().nullish(),
+      })
+      .loose()
+      .nullish()
+      .catch(null),
   })
   .loose();
 export type SearchRun = z.infer<typeof SearchRun>;
