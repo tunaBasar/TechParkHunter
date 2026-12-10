@@ -178,7 +178,7 @@ def test_phone_timeout_skips_phone_and_notes(rs):
     r = runs.create()
     res = run(runs.execute(r["id"]))
     assert res["status"] == "done" and res["phone"]["status"] == "skipped"
-    assert any("Telefon 10 dakika" in n for n in res["notes"])
+    assert any("Telefon 20 dakika" in n for n in res["notes"])
     with pytest.raises(runs.RunStateError):
         runs.phone_done(r["id"], 3)  # zaman aşımından sonra gelen bildirim kabul edilmez
 
@@ -430,8 +430,8 @@ def _drive(rs, monkeypatch, script, total):
     runs = rs.runs
     t = [1000.0]
     monkeypatch.setattr(runs, "_clock", lambda: t[0])
-    monkeypatch.setattr(runs, "PHONE_TIMEOUT", 600.0)
-    monkeypatch.setattr(runs, "PHONE_MAX", 1800.0)
+    monkeypatch.setattr(runs, "PHONE_TIMEOUT", 1200.0)
+    monkeypatch.setattr(runs, "PHONE_MAX", 2400.0)
     monkeypatch.setattr(runs, "PHONE_POLL", 0.001)
     assign_all(rs)
     r = runs.create()
@@ -459,30 +459,55 @@ def _drive(rs, monkeypatch, script, total):
 
 def test_ingest_activity_extends_phone_wait(rs, monkeypatch):
     runs = rs.runs
-    script = {i: runs.phone_touch for i in range(300, 1500, 300)}  # her 5 dk ingest
-    script[1530] = lambda: runs.phone_done(runs.latest()["id"], 5)
-    res, rid = _drive(rs, monkeypatch, script, 1700)
+    script = {i: runs.phone_touch for i in range(300, 2100, 300)}  # her 5 dk ingest
+    script[2130] = lambda: runs.phone_done(runs.latest()["id"], 5)
+    res, rid = _drive(rs, monkeypatch, script, 2300)
     assert res["phone"]["status"] == "done" and res["counts"]["internet_found"] >= 5
 
 
-def test_phone_wait_hard_cap_30_min(rs, monkeypatch):
+def test_phone_wait_hard_cap_40_min(rs, monkeypatch):
     runs = rs.runs
-    script = {i: runs.phone_touch for i in range(300, 2400, 300)}  # sürekli etkin
-    res, _ = _drive(rs, monkeypatch, script, 2400)
+    script = {i: runs.phone_touch for i in range(300, 3300, 300)}  # sürekli etkin
+    res, _ = _drive(rs, monkeypatch, script, 3300)
     assert res["phone"]["status"] == "skipped"
     assert any("Telefon" in n and "atlandı" in n for n in res["notes"])
 
 
-def test_phone_idle_10_min_skips(rs, monkeypatch):
-    res, _ = _drive(rs, monkeypatch, {}, 900)
+def test_phone_idle_19_min_still_waits(rs, monkeypatch):
+    runs = rs.runs
+    seen = {}
+
+    def check():
+        seen["status"] = runs.latest()["status"]
+        runs.phone_done(runs.latest()["id"], 2)
+    res, _ = _drive(rs, monkeypatch, {19 * 60 // 30 * 30 + 0: check}, 20 * 60)
+    assert seen["status"] == "waiting_phone" and res["phone"]["status"] == "done"
+
+
+def test_phone_idle_21_min_skips(rs, monkeypatch):
+    res, _ = _drive(rs, monkeypatch, {}, 21 * 60)
     assert res["status"] == "done" and res["phone"]["status"] == "skipped"
-    assert any("Telefon 10 dakika" in n for n in res["notes"])
+    assert any("Telefon 20 dakika" in n for n in res["notes"])
+
+
+def test_late_ingest_counts_into_run(rs, monkeypatch):
+    runs = rs.runs
+    res, rid = _drive(rs, monkeypatch, {}, 21 * 60)
+    before = res["counts"]["internet_found"]
+    assert runs.phone_late_ingest(16) is True
+    r = runs.get(rid)
+    assert r["phone"]["found"] == 16 and r["counts"]["internet_found"] == before + 16
+    assert any("Telefon geç bildirdi" in n for n in r["notes"]) and not any("atlandı" in n for n in r["notes"])
+    old = (datetime.now(timezone.utc) - timedelta(minutes=16)).isoformat()
+    runs._update(rid, finished_at=old)
+    assert runs.phone_late_ingest(3) is False
+    assert runs.get(rid)["phone"]["found"] == 16
 
 
 def test_late_phone_done_endpoint_not_error(api, monkeypatch):
     c = api
     runs = c.rs.runs
-    res, rid = _drive(c.rs, monkeypatch, {}, 900)
+    res, rid = _drive(c.rs, monkeypatch, {}, 21 * 60)
     r = c.post(f"/api/search/runs/{rid}/phone-done", json={"found": 3})
     assert r.status_code == 200 and r.json() == {"ok": True, "late": True}
 

@@ -614,7 +614,7 @@ Yeni çalışma başlatır, hemen döner (arka planda sürer). Yanıt (ve `GET /
   kayıtlı ilan sayısı.
 - Aşama `internet`: sunucunun herkese açık kaynakları toplanır (Gmail ve telefon kaynakları hariç), `status` `waiting_phone`
   olur. Telefon `GET /api/jobs/phone-sources` ile LinkedIn/Indeed toplar, `POST /api/jobs/ingest` ile yollar, sonra
-  `phone-done` çağırır. Telefonun son etkinliğinden (phone-sources çekmesi, `POST /api/jobs/ingest`, phone-done) itibaren 10 dakika, her durumda en çok 30 dakika içinde `phone-done` gelmezse `phone.status` `skipped` ve `notes`'a not düşülür. Sonra yeni ilanlar
+  `phone-done` çağırır. Telefonun son etkinliğinden (phone-sources çekmesi, `POST /api/jobs/ingest`, phone-done) itibaren 20 dakika, her durumda en çok 40 dakika içinde `phone-done` gelmezse `phone.status` `skipped` ve `notes`'a not düşülür. Çalışma `done` olduktan sonra 15 dakika içinde aynı kullanıcıdan `POST /api/jobs/ingest` gelirse (telefon site bitince yollar), ilan sayısı çalışmanın `phone.found` ve `counts.internet_found` değerine eklenir, not "Telefon geç bildirdi" olur; değerlendirme sonraki Ara'nın kayıtlı ilanlar aşamasına kalır. Sonra yeni ilanlar
   değerlendirilir (en çok 50), `phase`/`status` `done`. `internet_found` = sunucunun yeni ilanları + telefonun `found`'u.
 - Değerlendirme sınırına takılan ilanlar değerlendirilmemiş kalır, sonraki çalışmaya kalır.
 - Aynı kullanıcıda etkin (running/waiting_phone) çalışma varken 409 `{"detail": "Bir arama zaten sürüyor.", "run": {...}}`.
@@ -643,7 +643,7 @@ Son çalışma (yukarıdaki biçim) ya da hiç çalışma yoksa `null` (200).
 Yalnız `status` `waiting_phone` olan bir çalışma varken dolu döner; her öğede `"run_id": 12` bulunur, plan anahtar
 kelimelerine çalışmanın `extra_queries`'i eklenir. Çalışma yokken `[]`. **Geriye uyum:** eski uygulamalar açılışta
 phone-sources çağırıp boş liste aldığı için kendiliğinden toplama yapmaz; yeni uygulama `latest` `waiting_phone` iken
-çağırır, toplar ve `phone-done` yollar. Zamanlanmış çalışmanın telefon aşaması uygulama açılınca tamamlanır (son telefon etkinliğinden 10 dakika, en çok 30 dakika).
+çağırır, toplar ve `phone-done` yollar. Zamanlanmış çalışmanın telefon aşaması uygulama açılınca tamamlanır (son telefon etkinliğinden 20 dakika, en çok 40 dakika).
 
 ### Zamanlanmış arama: ayar `search_schedule`
 `GET/PUT /api/settings` içinde `{"enabled": false, "times": ["09:00"]}` (varsayılan KAPALI). Doğrulama (400): nesne, yalnız

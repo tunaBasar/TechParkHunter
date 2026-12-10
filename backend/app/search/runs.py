@@ -32,8 +32,9 @@ from app.platform.db import connect, default_db_path
 log = logging.getLogger(__name__)
 TZ = ZoneInfo("Europe/Istanbul")
 
-PHONE_TIMEOUT = 600.0  # saniye: telefonun SON etkinliğinden (phone-sources, ingest, phone-done) sonra
-PHONE_MAX = 1800.0  # saniye: bekleme için mutlak üst sınır
+PHONE_TIMEOUT = 1200.0  # saniye (20 dk): telefonun SON etkinliğinden (phone-sources, ingest, phone-done) sonra
+PHONE_MAX = 2400.0  # saniye (40 dk): bekleme için mutlak üst sınır
+PHONE_LATE = 900.0  # saniye (15 dk): atlanan telefonun `done` sonrası geç ingest'i sayıma eklenir
 _phone_seen: dict = {}  # _key(run_id) -> son telefon etkinliği (_clock)
 PHONE_POLL = 2.0
 ENRICH_MAX = 20  # capture_gmail çağrısı başına en çok Kariyer.net ilan sayfası
@@ -185,6 +186,27 @@ def phone_touch() -> None:
     run = active()
     if run and run["status"] == "waiting_phone":
         _phone_seen[_key(run["id"])] = _clock()
+
+
+def phone_late_ingest(n: int) -> bool:
+    """Telefon atlandığı için bitmiş çalışmaya, bitişten PHONE_LATE sn içinde gelen ingest'i sayar."""
+    n = int(n)
+    run = latest()
+    if n <= 0 or not run or run["status"] != "done" or run["phone"]["status"] != "skipped" or not run["finished_at"]:
+        return False
+    try:
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(run["finished_at"])).total_seconds()
+    except ValueError:
+        return False
+    if age > PHONE_LATE:
+        return False
+    counts = dict(run["counts"])
+    counts["internet_found"] = counts.get("internet_found", 0) + n
+    notes = [x for x in run["notes"] if not (x.startswith("Telefon") and "atlandı" in x)]
+    notes = [x for x in notes if not x.startswith("Telefon geç bildirdi")]
+    notes.append(f"Telefon geç bildirdi: {n + (run['phone']['found'] or 0)} ilan sonraki aramada değerlendirilecek.")
+    _update(run["id"], counts=counts, notes=notes, phone_found=(run["phone"]["found"] or 0) + n)
+    return True
 
 
 def waiting_phone_run() -> dict | None:
@@ -384,7 +406,7 @@ async def _internet_phase(run: _Run) -> None:
         if now - last >= PHONE_TIMEOUT or now - started >= PHONE_MAX:
             _phone_seen.pop(_key(run.id), None)
             _update(run.id, phone_status="skipped")
-            run.notes.append("Telefon 10 dakika içinde LinkedIn/Indeed toplamasını bildirmedi; "
+            run.notes.append("Telefon 20 dakika içinde LinkedIn/Indeed toplamasını bildirmedi; "
                              "bu aramada telefon kaynakları atlandı.")
             break
         await asyncio.sleep(PHONE_POLL)

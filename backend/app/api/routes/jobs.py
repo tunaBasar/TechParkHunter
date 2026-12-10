@@ -273,6 +273,10 @@ async def ingest_jobs(
     if postings:
         await store.upsert(postings)
     try:
+        search_runs.phone_late_ingest(len(postings))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         activity.record_collect({info["label"]: created},
                                 {body.site: {"found": len(postings), "new": created}})
     except Exception:  # noqa: BLE001  günlük yazılamasa da ilanlar kaydedildi
