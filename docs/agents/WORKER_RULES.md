@@ -596,3 +596,15 @@ hiçbir yerden çağrılmayan modüller, uygulanmış tek seferlik betikler, kul
 fonksiyonları. Claude bağlayıcısı, kayıtlı cevaplar, gelen kutusu takibi, Easy Apply KALIR. Silme grep ile
 "hiçbir yerden çağrılmıyor" kanıtıyla yapılır; şüpheli olan silinmez, rapora yazılır. Kullanıcı verisi (DB tabloları,
 dosyalar) silinmez.
+
+## Toplu başvuruda Claude kullanımı (2026-12-10 14:05)
+
+Kullanıcı 13 ilanlık partiyi "tokenimi yemesin" diye 14 sn sonra durdurdu: parti başlar başlamaz bütün ilanlar için
+CV + ön yazı (kalite görevleri, en güçlü model, yüksek düşünme) en çok 2 eşzamanlı üretilmeye başlıyordu.
+Sözleşme:
+- Paket üretimi tembel: yalnız sıradaki ilan ve ondan sonraki bir ilan hazırlanır (ileri bakış 1). Kullanıcı durdurursa
+  boşa üretim en çok 2 ilan.
+- Partide ön yazı peşin üretilmez. Formda ön yazı alanı yoksa ya da isteğe bağlıysa hiç üretilmez. Zorunlu ön yazı
+  alanı varsa öğe needs_user olur, engel "Ön yazı" ve tek dokunuşla "Ön yazı yaz" (o ilan için yalnız cover_letter
+  görevi), bitince form yeniden doldurulur. Tekil Başvur akışı (parti dışı) bugünkü gibi kalır.
+- Parti kartında başlamadan önce tek satır veri: "13 ilan · 13 CV" (ön yazı sayılmaz).
