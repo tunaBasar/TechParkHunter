@@ -32,6 +32,19 @@ export const FillResultMsg = z.object({
   missing: z.array(FieldInfo),
   skipped: z.array(z.object({ key: z.string(), label: z.string().catch(''), reason: z.string().catch('unknown') }).loose()).catch([]),
   files: z.array(z.object({ key: z.string(), kind: z.enum(['cv', 'cover_letter']), ok: z.boolean() }).loose()).catch([]),
+  /** Toplu başvuru: form gönderilmeye hazır mı; değilse engeller ("Ülke", "KVKK onayı"). Eski motorda yok. */
+  complete: z
+    .object({
+      ok: z.boolean(),
+      /** Kısa Türkçe etiketler: "Ülke", "2 soru", "KVKK onayı", "Doğrulama", "Giriş", "CV dosyası". */
+      blockers: z
+        .array(z.string())
+        .catch([])
+        .transform((l) => l.map((x) => x.trim()).filter(Boolean)),
+    })
+    .loose()
+    .optional()
+    .catch(undefined),
 });
 
 export const QuestionsMsg = z.object({ ...Base, type: z.literal('questions'), items: z.array(FieldInfo) });
@@ -63,6 +76,19 @@ export const EasyApplyReadyMsg = z.object({
 });
 
 export const EasyApplyResultMsg = z.object({ ...Base, type: z.literal('easy_apply_result'), ok: z.boolean(), reason: z.string().nullable().optional() });
+export const BATCH_SUBMIT_REASONS = [
+  'token', 'already_submitted', 'linkedin_easy_apply_only', 'no_batch', 'bad_request', 'batch_mismatch', 'auto_submit_off', 'expired',
+  'changed', 'not_final_step', 'incomplete', 'not_ready', 'no_form', 'no_submit_button', 'ambiguous_submit', 'invalid_form',
+] as const;
+export type BatchSubmitReason = (typeof BATCH_SUBMIT_REASONS)[number];
+
+/** Motorun toplu gönderim sonucu. Başarıda ardından submit_observed gelir; kayıt onunla yapılır. Bilinmeyen neden dizge kalır. */
+export const BatchSubmitResultMsg = z.object({
+  ...Base,
+  type: z.literal('batch_submit_result'),
+  ok: z.boolean(),
+  reason: z.string().nullable().optional().catch(null),
+});
 export const ErrorMsg = z.object({ ...Base, type: z.literal('error'), message: z.string().catch('') });
 
 /** Motorun easy_apply_ready'den sonra sayfada değişiklik gördüğünü bildirmesi (isteğe bağlı, kartı geçersiz kılar). */
@@ -82,6 +108,7 @@ export const EngineMsg = z.discriminatedUnion('type', [
   EasyApplyResultMsg,
   ErrorMsg,
   EasyApplyInvalidatedMsg,
+  BatchSubmitResultMsg,
 ]);
 export type EngineMsg = z.infer<typeof EngineMsg>;
 
@@ -107,11 +134,14 @@ export type FillCmd = {
   packet: FillPacket | null;
   files: FileBlob[];
   saved_answers: { question: string; value: string }[];
-  options: { easy_apply: boolean };
+  options: { easy_apply: boolean; batch?: BatchFillOption };
 };
+/** Toplu başvuru bilgisi (fill-context.batch, olduğu gibi). token: öğe başına tek kullanımlık; yalnız fill-context verir. */
+export type BatchFillOption = { id: string; auto_submit: boolean; expires_at: string | null; token: string | null };
+export type BatchSubmitCmd = { v: 1; type: 'batch_submit'; batch_id: string; job_id: string; token: string };
 export type AnswersCmd = { v: 1; type: 'answers'; items: { key: string; value: string | null }[] };
 export type EasyApplySubmitCmd = { v: 1; type: 'easy_apply_submit'; approval_id: string; snapshot_hash: string; expires_at: string };
-export type HostCmd = FillCmd | AnswersCmd | EasyApplySubmitCmd;
+export type HostCmd = FillCmd | AnswersCmd | EasyApplySubmitCmd | BatchSubmitCmd;
 
 export const encodeCmd = (c: HostCmd): string => JSON.stringify(c);
 
@@ -147,6 +177,18 @@ export const FillContext = z
       .object({ enabled: z.boolean(), remaining_today: z.number().nullable().catch(null), min_interval_sec: z.number().nullable().catch(null) })
       .loose()
       .catch({ enabled: false, remaining_today: null, min_interval_sec: null }),
+    /** İlan açık bir toplu başvuru partisindeyse. Eski sunucuda yok. */
+    batch: z
+      .object({
+        id: z.union([z.string(), z.number()]).transform(String),
+        auto_submit: z.boolean().catch(false),
+        expires_at: z.string().nullable().catch(null),
+        token: z.string().nullable().optional().catch(null),
+      })
+      .loose()
+      .nullable()
+      .optional()
+      .catch(null),
   })
   .loose();
 export type FillContext = z.infer<typeof FillContext>;

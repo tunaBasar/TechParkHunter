@@ -27,11 +27,23 @@ import { useAiName } from '@/lib/ai';
 import { ENGINE_SOURCE } from './engine.generated';
 import { encodeCmd, parseEngineMsg, type FieldInfo, type FileBlob, type FillCmd, type FillContext } from './protocol';
 import { kbLayout, useKeyboardInset } from './keyboardInset';
-import { kbStep, markFillSent, pendingFills, resetFills, route, statusLine, totals, type Frames, type KbArm, type RouteAction, type Status } from './bridge';
+import { batchOption, batchSubmitCmd, kbStep, markFillSent, pendingFills, resetFills, route, statusLine, totals, type Frames, type KbArm, type RouteAction, type Status } from './bridge';
 import { eaReduce, type EaState } from './easyApply';
 import { browserApi, cvFileName, downloadCv } from './api';
 
-export type BrowserParams = { jobId?: string; url?: string };
+/** Toplu başvuru partisinde tarayıcının ebeveyne bildirdikleri. */
+export type BatchBrowserEvent =
+  /** submitting: batch_submit motora gitti mi (fill-context.batch + otomatik + token). */
+  | { t: 'complete'; ok: boolean; blockers: string[]; submitting: boolean }
+  | { t: 'submit_result'; ok: boolean; reason: string | null }
+  | { t: 'submitted' };
+
+/** Parti kipi. Parti bilgisi ve token fill-context.batch'ten gelir; burada yalnız olay geri çağrısı. */
+export type BatchMode = {
+  onEvent: (e: BatchBrowserEvent) => void;
+};
+
+export type BrowserParams = { jobId?: string; url?: string; batch?: BatchMode };
 
 type Payload = Omit<FillCmd, 'v' | 'type'>;
 type Done = { duplicate: boolean; via: 'in_app' | 'easy_apply'; error?: string };
@@ -41,7 +53,7 @@ export const NO_FORM_DELAY_MS = 3000;
 
 export const TOP_ONLY_TEXT = 'WebView eski, iframe içindeki formlar doldurulmaz.';
 
-export default function BrowserScreen({ jobId, url }: BrowserParams) {
+export default function BrowserScreen({ jobId, url, batch }: BrowserParams) {
   if (!tphBrowserAvailable) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', padding: space.xl }}>
@@ -52,10 +64,10 @@ export default function BrowserScreen({ jobId, url }: BrowserParams) {
     );
   }
   // Aynı rota yeni parametrelerle açılırsa (bildirim/derin bağlantı) baştan kurulur.
-  return <Browser key={`${jobId ?? ''}|${url ?? ''}`} jobId={jobId} url={url} />;
+  return <Browser key={`${jobId ?? ''}|${url ?? ''}`} jobId={jobId} url={url} batch={batch} />;
 }
 
-function Browser({ jobId, url }: BrowserParams) {
+function Browser({ jobId, url, batch }: BrowserParams) {
   const { c } = useTheme();
   const toast = useToast();
   const insets = useSafeAreaInsets();
@@ -89,6 +101,9 @@ function Browser({ jobId, url }: BrowserParams) {
   const observedRef = useRef(false);
   const loadingRef = useRef(false);
   const ctxRef = useRef<FillContext | null>(null);
+  const batchRef = useRef<BatchMode | undefined>(batch);
+  batchRef.current = batch;
+  const batchSentRef = useRef(false);
 
   const setFramesBoth = (f: Frames) => {
     framesRef.current = f;
@@ -143,7 +158,7 @@ function Browser({ jobId, url }: BrowserParams) {
         packet: context?.packet ?? null,
         files,
         saved_answers: (context?.saved_answers ?? []).map((s) => ({ question: s.question, value: s.value })),
-        options: { easy_apply: !!context?.easy_apply.enabled },
+        options: { easy_apply: !!context?.easy_apply.enabled, ...(batchRef.current ? batchOption(context) : {}) },
       };
       setPrepNote(notes.length ? notes.join(' ') : null);
       if (jobId && !context?.packet?.cv_url) setPacketWait('waiting');
@@ -261,6 +276,7 @@ function Browser({ jobId, url }: BrowserParams) {
             const s = await browserApi.saveAnswers(m.edited);
             if (s.ok) toast(`${m.edited.length} cevap kayıtlı cevaplara eklendi.`);
           }
+          batchRef.current?.onEvent({ t: 'submitted' });
           setDone(r.ok ? { duplicate: r.data.duplicate, via: 'in_app' } : { duplicate: false, via: 'in_app', error: r.status === 404 ? 'Sunucu başvuruyu kaydetmeyi desteklemiyor. İlanda "Başvurdum" ile işaretle.' : 'Başvuru sunucuya kaydedilemedi. İlanda "Başvurdum" ile işaretle.' });
           return;
         }
@@ -277,11 +293,27 @@ function Browser({ jobId, url }: BrowserParams) {
             await browserApi.approvalResult(s.approvalId, { snapshot_hash: s.hash, ok: a.ok, ...(a.reason ? { reason: a.reason } : {}) });
             if (a.ok) {
               observedRef.current = true;
+              batchRef.current?.onEvent({ t: 'submitted' });
               setDone({ duplicate: false, via: 'easy_apply' });
             }
           }
           return;
         }
+        case 'fill_complete': {
+          const b = batchRef.current;
+          if (!b) return;
+          const cmd = batchSentRef.current || observedRef.current ? null : batchSubmitCmd(ctxRef.current, jobId, a.ok);
+          if (cmd) {
+            batchSentRef.current = true;
+            post(a.frameId, cmd);
+          }
+          b.onEvent({ t: 'complete', ok: a.ok, blockers: a.blockers, submitting: !!cmd || (a.ok && batchSentRef.current) });
+          return;
+        }
+        case 'batch_submit_result':
+          // Başarıda motor ardından submit_observed yollar; kayıt (/applications/observed) orada yapılır.
+          batchRef.current?.onEvent({ t: 'submit_result', ok: a.ok, reason: a.reason });
+          return;
         case 'error':
           setEngineErr(a.message || 'Doldurma motoru bir hata bildirdi.');
           return;
@@ -417,7 +449,7 @@ function Browser({ jobId, url }: BrowserParams) {
         {ea.k !== 'idle' ? <EaCard ea={ea} onApprove={approve} onCancel={() => eaDispatch({ t: 'cancel' })} /> : null}
       </View>
 
-      {kb.panelHidden ? null : <Panel
+      {kb.panelHidden || (batch && done) ? null : <Panel
         open={open}
         setOpen={setOpen}
         totals={t}

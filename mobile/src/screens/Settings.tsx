@@ -136,6 +136,40 @@ function EasyApplyCard({ data }: { data: SettingsT }) {
   );
 }
 
+export const AUTO_SUBMIT_LABEL = 'Form tamamsa kendisi göndersin';
+export const AUTO_SUBMIT_CONFIRM = 'Eksiksiz formlar sen bakmadan gönderilir.';
+
+/** Açarken onay ister, kapatırken istemez. Sunucu ayarı tanımıyorsa (alan yok) anahtar kapalı ve pasif. */
+export function AutoSubmitCard({ data }: { data: SettingsT }) {
+  const qc = useQueryClient();
+  const supported = data.batch_auto_submit !== undefined;
+  const [on, setOn] = useState(data.batch_auto_submit === true);
+  const [ask, setAsk] = useState(false);
+  useEffect(() => setOn(data.batch_auto_submit === true), [data.batch_auto_submit]);
+  const save = useAction((p: Partial<SettingsT>) => api.settings.put(p), { ok: 'Kaydedildi.', onSuccess: (r) => qc.setQueryData(['settings'], r) });
+  const put = (v: boolean) => {
+    setOn(v);
+    save.mutate({ batch_auto_submit: v }, { onError: () => setOn(!v) });
+  };
+  return (
+    <Card>
+      {!supported ? <Txt variant="small" muted>Sunucu bu ayarı desteklemiyor.</Txt> : null}
+      <Toggle label={AUTO_SUBMIT_LABEL} value={on} disabled={!supported || save.isPending} onChange={(v) => (v ? setAsk(true) : put(false))} />
+      <ConfirmSheet
+        visible={ask}
+        title={AUTO_SUBMIT_LABEL}
+        text={AUTO_SUBMIT_CONFIRM}
+        confirmLabel="Aç"
+        onClose={() => setAsk(false)}
+        onConfirm={() => {
+          setAsk(false);
+          put(true);
+        }}
+      />
+    </Card>
+  );
+}
+
 function GmailCard() {
   const toast = useToast();
   const secrets = useQuery({ queryKey: ['secrets'], queryFn: api.secrets.list });
@@ -260,6 +294,13 @@ export default function Settings() {
         <>
           <SectionTitle>LinkedIn Easy Apply</SectionTitle>
           <EasyApplyCard data={q.data} />
+        </>
+      ) : null}
+
+      {q.data ? (
+        <>
+          <SectionTitle>Başvuru</SectionTitle>
+          <AutoSubmitCard data={q.data} />
         </>
       ) : null}
 

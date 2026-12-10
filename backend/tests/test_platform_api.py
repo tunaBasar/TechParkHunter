@@ -102,6 +102,10 @@ def test_secrets_never_returned_or_exported(client):
 def test_export_import_roundtrip(client):
     h = _login(client)
     apps.insert_records([{"company": "Acme", "position": "Dev", "source_ref": "k:1"}])
+    # Başka testlerin yüklediği modüller (Arama Profili, başvuran bilgileri...) bölüm kaydedebilir:
+    # bu test yalnız kendi bölümüyle çalışsın, sonra eski kayıtlar geri gelsin.
+    saved = dict(portability._sections)
+    portability._sections.clear()
     portability.register_section("profile", lambda: {"prompt.txt": b"merhaba"},
                                  lambda files: len(files))
     try:
@@ -112,6 +116,7 @@ def test_export_import_roundtrip(client):
         assert r.json()["applications"] == 0  # tekrar eklenmez
     finally:
         portability._sections.clear()
+        portability._sections.update(saved)
     assert client.post("/api/import", files={"file": ("e.zip", b"x")}, headers=h).status_code == 400
 
 

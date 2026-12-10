@@ -9,10 +9,12 @@
  * - Açılır liste yolu (`openCombo`, `pickOption`, `closeCombo`): yalnız role=combobox / role=option ya da react-select
  *   yapısı; gönderim kelimesi yok, form gönderici yok, tıklama sırasında form gönderimi engellenir.
  * - Buton grubu yolu (`pressChoice`): Evet/Hayır gibi 2-4 butonluk grup; gönderim/ileri kelimesi yok.
- * - Tek istisna `easyApplySubmit`: LinkedIn Easy Apply, onay nesnesi + hash + süre + değişmemişlik + tek kullanım.
+ * - İki istisna: `easyApplySubmit` (LinkedIn Easy Apply, onay nesnesi + hash + süre + değişmemişlik + tek kullanım)
+ *   ve `batchSubmit` (toplu başvuru: parti onayı + auto_submit + süre + form tamam + karma + tek kullanım,
+ *   yalnız formun kendi gönder butonu; LinkedIn dışı).
  */
 import { buttonText } from "./dom";
-import { classifyButton, isMarketing } from "./rules";
+import { classifyButton, isMarketing, isOpenButton } from "./rules";
 
 export class UnsafeAction extends Error {}
 
@@ -173,5 +175,72 @@ export function easyApplySubmit(approval: EasyApplyApproval, gate: EasyApplyGate
   if (classifyButton(buttonText(btn)) !== "submit") return "no_submit_button";
   gate.used = true;
   btn.click();
+  return null;
+}
+
+export interface BatchOptions { id: string; auto_submit: boolean; expires_at: string | number; token: string; approved_at?: string }
+export interface BatchRequest { batch_id: string; job_id: string | number; token: string }
+export interface BatchGate {
+  /** fill.options.batch; yoksa toplu gönderim yok. */
+  batch: BatchOptions | null;
+  /** LinkedIn: yalnız Easy Apply yolu. */
+  linkedin: boolean;
+  /** Son adımda mı (gönderim butonu görünür, ileri yok). */
+  final: boolean;
+  /** Son doldurmada form tamamken alınan sayfa karması. */
+  readyHash: string | null;
+  /** Son fill'den sonra motor dışı input/change oldu. */
+  dirty: boolean;
+  used: boolean;
+  recompute(): string;
+  complete(): { ok: boolean; blockers: string[] };
+  /** Formun kendisi (<form>) ya da kapsamlı form kutusu (modal); kapsam yoksa null. */
+  container(): Element | null;
+  /** Taramadaki gönderim kelimeli butonlar. */
+  submitButtons(): HTMLElement[];
+}
+
+/**
+ * Toplu başvuruda gönderim: tek fonksiyon. Kullanıcının parti onayı (batch) + auto_submit + süre + form tamam +
+ * son fill'den sonra değişmemişlik (karma) + tek kullanım. Yalnız formun kendi tek gönder butonuna basar
+ * (form gönderici ise formun yerel gönderimi ile, doğrulama dahil); başka hiçbir buton yok.
+ * Dönüş: null = gönderildi, aksi neden.
+ */
+export function batchSubmit(req: BatchRequest, gate: BatchGate, now = Date.now()): string | null {
+  if (gate.linkedin) return "linkedin_easy_apply_only";
+  if (!gate.batch) return "no_batch";
+  if (gate.used) return "token"; // tek kullanım
+  if (!req || !req.batch_id || req.job_id === undefined || req.job_id === null || req.job_id === "" || !req.token) return "bad_request";
+  if (String(req.batch_id) !== String(gate.batch.id)) return "batch_mismatch";
+  if (!gate.batch.token || String(req.token) !== String(gate.batch.token)) return "token";
+  if (gate.batch.auto_submit !== true) return "auto_submit_off";
+  const exp = expiresMs(gate.batch.expires_at);
+  if (!isFinite(exp) || exp <= now) return "expired";
+  if (gate.dirty) return "changed";
+  if (!gate.final) return "not_final_step";
+  if (!gate.complete().ok) return "incomplete";
+  if (!gate.readyHash) return "not_ready";
+  if (gate.recompute() !== gate.readyHash) return "changed";
+  const box = gate.container();
+  if (!box) return "no_form";
+  const own = (b: HTMLElement) => {
+    if (!b.isConnected || (b as HTMLButtonElement).disabled || b.tagName === "A") return false;
+    const f = (b as HTMLButtonElement).form;
+    if (box.tagName === "FORM") return f ? f === box : box.contains(b);
+    return box.contains(b);
+  };
+  const cands = gate.submitButtons().filter((b) => {
+    const t = buttonText(b);
+    return own(b) && classifyButton(t) === "submit" && !isOpenButton(t);
+  });
+  if (cands.length === 0) return "no_submit_button";
+  if (cands.length > 1) return "ambiguous_submit";
+  const btn = cands[0];
+  const form = (btn as HTMLButtonElement).form || (box.tagName === "FORM" ? (box as HTMLFormElement) : null);
+  const native = !!form && isFormSubmitter(btn) && (btn as HTMLButtonElement).form === form;
+  if (native && typeof form!.checkValidity === "function" && !form!.checkValidity()) return "invalid_form";
+  gate.used = true;
+  if (native && typeof form!.requestSubmit === "function") form!.requestSubmit(btn);
+  else btn.click();
   return null;
 }

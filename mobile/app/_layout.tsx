@@ -79,6 +79,7 @@ function RootStack() {
           <Stack.Screen name="web-giris/[site]" options={{ title: 'Giriş', gestureEnabled: false }} />
           <Stack.Screen name="bildirimler" options={{ title: 'Bildirimler' }} />
           <Stack.Screen name="onay" options={{ title: 'Onay bekleyenler' }} />
+          <Stack.Screen name="toplu" options={{ title: 'Toplu başvuru', gestureEnabled: false }} />
         </Stack.Protected>
       </Stack>
       </View>

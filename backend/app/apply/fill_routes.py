@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.api.deps import get_job_store, get_settings
+from app.apply import batches
 from app.apply import easy_apply as ea
 from app.apply import fill
 from app.apply import packets as pk
@@ -39,7 +40,8 @@ async def fill_context(job_id: str):
                   "cv_url": p.get("cv_url") or ""}
     return {"job": {"id": job.id, "title": job.title, "company": job.company, "url": job.url,
                     "apply_url": job.apply_url or job.url, "source": job.source},
-            "packet": packet, "saved_answers": fill.list_saved(), "easy_apply": ea.status()}
+            "packet": packet, "saved_answers": fill.list_saved(), "easy_apply": ea.status(),
+            "batch": batches.fill_batch_info(job.id)}
 
 
 class Question(BaseModel):

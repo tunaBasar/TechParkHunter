@@ -21,6 +21,8 @@ DEFAULTS: dict[str, Any] = {
     "easy_apply_daily_limit": 10,
     "easy_apply_min_interval_sec": 180,
     "app_variant": "standard",
+    # Toplu başvuruda motor, form TAMAM ise kendisi gönderebilir (yalnız parti onayıyla).
+    "batch_auto_submit": False,
 }
 
 # Kaldırılan ayarlar: uca gelirse yok sayılır, GET'te dönmez.

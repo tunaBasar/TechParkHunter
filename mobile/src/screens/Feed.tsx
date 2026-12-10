@@ -19,6 +19,7 @@ import Intro from './Intro';
 import { useWide } from '@/lib/layout';
 import { useTheme } from '@/theme';
 import JobDetail from './JobDetail';
+import BatchCard from '@/features/batch/BatchCard';
 
 /** Liste puana göre: sunucu `sort=fit` tanımıyorsa (eski sürüm) parametresiz ister; sıra istemcide de kurulur. */
 export async function listByFit(limit: number) {
@@ -374,6 +375,7 @@ export default function Feed() {
           <NoPlanLine />
         </View>
       )}
+      <BatchCard />
       {searchBar}
       {providers.data && providers.data.length === 0 ? (
         <Notice kind="warn" action={<Button small title="Bağla" onPress={() => router.push('/saglayicilar')} />}>

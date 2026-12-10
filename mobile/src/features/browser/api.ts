@@ -8,7 +8,7 @@ import { AnswersResp, ApprovalResp, FillContext, FillProfile, ObservedResp, OkRe
 
 export type Res<T> = { ok: true; data: T } | { ok: false; status: number; detail: string | null; retryAfter: number | null };
 
-async function call<S extends z.ZodType>(method: string, path: string, schema: S, body?: unknown): Promise<Res<z.output<S>>> {
+export async function call<S extends z.ZodType>(method: string, path: string, schema: S, body?: unknown): Promise<Res<z.output<S>>> {
   if (!getSession().server) return { ok: false, status: 0, detail: 'Sunucu adresi yok.', retryAfter: null };
   let res: Response;
   try {

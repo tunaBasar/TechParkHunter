@@ -29,10 +29,13 @@ describe("statik tarama", () => {
   });
   it("safe.ts'te tıklama/olay üretimi yalnız izinli fonksiyonlarda", () => {
     const code = readFileSync(join(SRC, "safe.ts"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
-    expect(code).not.toMatch(/requestSubmit|\.submit\(/);
-    const ALLOWED = new Set(["guardedClick", "mouse", "key", "clickNext", "toggleChoice", "easyApplySubmit"]);
+    expect(code).not.toMatch(/\.submit\(/);
+    const ALLOWED = new Set(["guardedClick", "mouse", "key", "clickNext", "toggleChoice", "easyApplySubmit", "batchSubmit"]);
     // Ham .click() yalnız bu fonksiyonlarda; olay kurucuları yalnız mouse/key yardımcılarında.
     const chunks = code.split(/\n(?=(?:export )?function )/);
+    // Form gönderimi (requestSubmit) yalnız batchSubmit'te.
+    const withSubmit = chunks.filter((c) => /requestSubmit/.test(c)).map((c) => /function (\w+)/.exec(c)?.[1]);
+    expect(withSubmit).toEqual(["batchSubmit"]);
     const bad: string[] = [];
     for (const c of chunks) {
       const name = /function (\w+)/.exec(c)?.[1] || "(üst düzey)";

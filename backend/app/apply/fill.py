@@ -325,6 +325,7 @@ async def observe_application(job_id: str | None, url: str, company: str | None,
     job = await _ensure_job(job_id, url, (company or "").strip(), (title or "").strip())
     if pk.already_applied_job(job.id, job):
         rec = _record_for_job(job.id)
+        _batch_submitted(job.id)
         return {"ok": True, "application_id": rec["id"] if rec else None, "duplicate": True}
     packet = pk.get_packet_for_job(job.id)
     if packet is None:
@@ -341,4 +342,15 @@ async def observe_application(job_id: str | None, url: str, company: str | None,
     notes = f"{via}; kanıt: {evidence}" + (f"; ats: {ats}" if ats else "")
     await pk.mark_applied(packet["id"], via=via, channel=via, notes=notes)
     rec = _record_for_job(job.id)
+    _batch_submitted(job.id)
     return {"ok": True, "application_id": rec["id"] if rec else None, "duplicate": False}
+
+
+def _batch_submitted(job_id: str) -> None:
+    """Açık toplu başvurudaki öğeyi `submitted` yapar; hata başvuru kaydını bozmaz."""
+    try:
+        from app.apply import batches
+
+        batches.mark_submitted(job_id)
+    except Exception:  # noqa: BLE001
+        log.exception("Toplu başvuru öğesi güncellenemedi")

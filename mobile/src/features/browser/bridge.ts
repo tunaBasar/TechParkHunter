@@ -2,7 +2,7 @@
  * Köprü yönlendirmesi (saf, birim testli): hangi çerçeve form buldu, hangisine `fill` gitti,
  * çerçeve başına doldurma sonucu ve toplamlar. Çerçeve kimliği yerel modülden gelir (frameId).
  */
-import type { EngineMsg, FieldInfo } from './protocol';
+import type { BatchFillOption, BatchSubmitCmd, EngineMsg, FieldInfo, FillContext } from './protocol';
 
 export type FrameState = {
   frameId: string;
@@ -33,6 +33,8 @@ export type RouteAction =
   | { kind: 'easy_apply_ready'; frameId: string; msg: Extract<EngineMsg, { type: 'easy_apply_ready' }> }
   | { kind: 'easy_apply_result'; frameId: string; ok: boolean; reason: string | null }
   | { kind: 'easy_apply_invalidated'; frameId: string }
+  | { kind: 'fill_complete'; frameId: string; ok: boolean; blockers: string[] }
+  | { kind: 'batch_submit_result'; frameId: string; ok: boolean; reason: string | null }
   | { kind: 'error'; frameId: string; message: string };
 
 function blank(m: Meta): FrameState {
@@ -58,6 +60,10 @@ export function route(frames: Frames, meta: Meta, msg: EngineMsg, canFill: boole
     }
     case 'fill_result':
       f = { ...prev, hasForm: true, fillSent: true, resulted: true, filled: msg.filled, missing: msg.missing, files: msg.files };
+      if (msg.complete) actions.push({ kind: 'fill_complete', frameId: meta.frameId, ok: msg.complete.ok, blockers: msg.complete.blockers });
+      break;
+    case 'batch_submit_result':
+      actions.push({ kind: 'batch_submit_result', frameId: meta.frameId, ok: msg.ok, reason: msg.reason ?? null });
       break;
     case 'questions':
       if (msg.items.length) actions.push({ kind: 'ask_answers', frameId: meta.frameId, items: msg.items.slice(0, 30) });
@@ -181,4 +187,20 @@ export function statusLine(s: StatusIn): Status {
   if (t.filling > 0) return { text: 'Dolduruluyor', busy: true, tone: 'neutral' };
   if (s.packetWait === 'waiting') return { text: `CV hazırlanıyor · ${counts(t)}`, busy: true, tone: 'neutral' };
   return { text: counts(t), busy: false, tone: t.missing ? 'warn' : 'ok' };
+}
+
+// --- toplu başvuru ---------------------------------------------------------------------------
+
+/** fill options'a giden parti bilgisi: fill-context.batch olduğu gibi; yoksa hiç (manuel kip). */
+export function batchOption(ctx: Pick<FillContext, 'batch'> | null): { batch?: BatchFillOption } {
+  const b = ctx?.batch;
+  if (!b) return {};
+  return { batch: { ...b, id: b.id, auto_submit: b.auto_submit, expires_at: b.expires_at, token: b.token ?? null } };
+}
+
+/** Form tamamsa motora gidecek batch_submit; fill-context.batch yoksa, otomatik kapalıysa ya da token yoksa null. */
+export function batchSubmitCmd(ctx: Pick<FillContext, 'batch'> | null, jobId: string | undefined, ok: boolean): BatchSubmitCmd | null {
+  const b = ctx?.batch;
+  if (!ok || !jobId || !b || !b.auto_submit || !b.token) return null;
+  return { v: 1, type: 'batch_submit', batch_id: b.id, job_id: jobId, token: b.token };
 }

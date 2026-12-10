@@ -52,6 +52,8 @@ export const Settings = z
     easy_apply_daily_limit: z.number().optional(),
     easy_apply_min_interval_sec: z.number().optional(),
     easy_apply_remaining_today: z.number().nullish(),
+    /** Toplu başvuru: form tamamsa motor kendisi gönderir. Eski sunucuda yok. */
+    batch_auto_submit: z.boolean().optional(),
   })
   .loose();
 export type Settings = z.infer<typeof Settings>;

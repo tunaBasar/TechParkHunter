@@ -23,6 +23,9 @@ def include(app) -> None:
     from app.apply.fill_routes import router as fill_router
 
     app.include_router(fill_router, prefix="/api", tags=["fill"])
+    from app.apply.batch_routes import router as batch_router
+
+    app.include_router(batch_router, prefix="/api", tags=["batch"])
     app.include_router(live_router, prefix="/api/live", tags=["live"])
 
 

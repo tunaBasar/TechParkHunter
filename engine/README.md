@@ -50,6 +50,27 @@ Mesajlar JSON `{v: 1, type, ...}`. Ayrıntı: `docs/agents/WORKER_RULES.md` "Mot
   `answers`, `easy_apply_submit`.
 - `hello.open_links: [{text, href}]` (en çok 3): yalnız sayfada form yokken; metni/aria-label'ı OPEN_WORDS'e uyan (ya da yalnız "Apply now"/"Apply"/"Başvur" yazan) görünür, başka sayfaya giden http(s) `<a href>`. Motor tıklamaz; host "Başvuru sayfasını aç" gösterir.
 - Alan anahtarları (`f12:name`) çerçeve ömrü boyunca sabittir.
+
+### Toplu başvuru (`complete`, `batch_submit`)
+Sözleşme: `docs/agents/WORKER_RULES.md` "Toplu başvuru". Kod: `src/complete.ts` (saf hesap), `safe.ts` `batchSubmit`.
+- Her `fill_result` ek alan taşır: `complete: {ok, blockers: string[]}`. Engeller kısa Türkçe: profil alanı adı
+  ("Ülke", "Telefon"...), `"N soru"` (cevapsız zorunlu sorular), "CV dosyası" / "Ön yazı dosyası", "KVKK onayı" /
+  "Şartlar onayı" / "Onay kutusu" (işaretlenmemiş, pazarlama değil; motor onayları işaretlemez), "Doğrulama"
+  (görünür reCAPTCHA kutusu/challenge, hCaptcha, Cloudflare Turnstile/ara sayfa; görünmez reCAPTCHA engel değil),
+  "Giriş" (görünür şifre alanı ya da giriş adresi), "Şifre" / "TC kimlik" / "Hassas alan" (zorunlu hassas alan),
+  "Dolduruluyor" (açılır liste işleri sürüyor), "Form yok".
+- `fill.options.batch = {id, approved_at, auto_submit, expires_at, token}` (fill-context.batch). Yeni `fill`
+  değişmemişliği yeniler; tek kullanım sayfa ömrü boyunca kalır.
+- Host -> motor: `batch_submit {batch_id, job_id, token}`. Motor -> host: `batch_submit_result {ok, reason}`
+  (`ok: true` iken `reason: null`). Başarıda ardından mevcut `submit_observed` gelir (form gönderiminde
+  `evidence: "form_submit"`, aksi başarı metni/URL değişimi).
+- Red nedenleri (sırayla): `already_submitted`, `linkedin_easy_apply_only` (LinkedIn yalnız Easy Apply yolu),
+  `no_batch`, `token` (daha önce kullanıldı ya da options.batch.token ile eşleşmiyor), `bad_request`, `batch_mismatch`,
+  `auto_submit_off`, `expired`, `changed` (son fill'den sonra motor dışı input/change ya da karma farkı),
+  `not_final_step`, `incomplete`, `not_ready`, `no_form`, `no_submit_button`, `ambiguous_submit`, `invalid_form`.
+- Basılan tek şey: kapsamdaki form/modalın kendi tek gönder butonu (SUBMIT_WORDS, açma butonu değil, bağlantı değil).
+  Form gönderici ise yerel doğrulamalı form gönderimi, değilse o butona tek tıklama. Çok adımlı formda yalnız son
+  adımda; ileri adımlar mevcut NEXT_WORDS kuralıyla. Karma = SHA-256({url, adım alanları, değerler}), hassas hariç.
 - `snapshot_hash` = SHA-256(kanonik JSON `{url, steps: [{"name|etiket": değer}, ...]}`), hassas alanlar hariç.
 
 ## Adaptör ekleme

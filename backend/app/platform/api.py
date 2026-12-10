@@ -55,6 +55,9 @@ def update_settings(body: dict[str, Any]):
         elif k == "app_variant":
             if v not in ("standard", "notify"):
                 raise HTTPException(400, "app_variant standard veya notify olmalı.")
+        elif k == "batch_auto_submit":
+            if not isinstance(v, bool):
+                raise HTTPException(400, "batch_auto_submit true ya da false olmalı.")
         elif k == "easy_apply_min_interval_sec":
             v = ea.clamp_interval(v)
         set_setting(k, v)

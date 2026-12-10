@@ -696,3 +696,91 @@ Europe/Istanbul. Açıkken sunucu kullanıcı başına o dakikada (günde saat b
 
 
 Sayım notu: ortak dizinden tohumlanan ilanlar (`updated_at='seed'`) kullanıcının ilk internet toplamasında "yeni" sayılır; `counts.internet_found` ve `collect_counts` bunu yansıtır.
+
+## Toplu başvuru (`batch-backend`, 2026-12-10)
+
+Kural metni: `docs/agents/WORKER_RULES.md` "Toplu başvuru". Kod: `backend/app/apply/batches.py` (durum geçiş tablosu
+`TRANSITIONS` tek yerde), uçlar `backend/app/apply/batch_routes.py`. Tablolar kullanıcının DB'sinde (`apply_batches`,
+`apply_batch_items`, idempotent göç). Kullanıcı başına tek açık parti (`running` ya da `paused`). Başka kullanıcının
+partisi 404.
+
+### `GET /api/apply/batch/suggested`
+Kararı `apply`, durumu açık (skipped/applied/interview/rejected değil), başvuru adresi olan, aynı firmaya daha önce
+başvurulmamış ilanlar. Puan (`ai_eval.score`) azalan, en çok 20. Aynı firmadan birden çok ilan varsa en yüksek puanlı
+seçilir. `skipped` yalnız kararı `apply` olan açık ilanları nedeniyle listeler.
+```json
+{"items": [{"job_id": "teknokent_1a2b3c4d5e6f", "title": "Backend Developer", "company": "Örnek Yazılım", "score": 88,
+            "reason": "Python ve FastAPI uyumlu", "apply_url": "https://boards.greenhouse.io/ornek/jobs/1",
+            "site": "boards.greenhouse.io"}],
+ "skipped": [{"job_id": "teknokent_9f8e7d6c5b4a", "reason": "Bu firmaya daha önce başvuruldu"},
+             {"job_id": "kariyernet_0a1b2c3d4e5f", "reason": "Giriş isteyen site"}]}
+```
+Nedenler: `Zaten başvuruldu`, `Bu firmaya daha önce başvuruldu`, `Aynı firmadan başka ilan seçildi`, `Başvuru adresi yok`,
+`E-postayla başvurulur`, `LinkedIn'de yalnız Easy Apply`, `Giriş isteyen site` (kariyer.net, indeed.com, youthall.com,
+secretcv.com, yenibiris.com, eleman.net). POST'ta ayrıca `İlan bulunamadı`, `Uygun değil` (kararı apply değil).
+
+### `POST /api/apply/batches` `{"job_ids": ["teknokent_1a2b3c4d5e6f", "..."]}`
+Kullanıcının toplu onayı (1-20 ilan). Kayıt: onaylayan kullanıcı id'si, zaman (`created_at` = onay anı), onaylanan
+ilan listesi. Sunucu süzgeci yeniden uygular; uymayanlar `skipped` ve nedenli yazılır, hiç uygun ilan yoksa 400
+`{"detail": "Başvurulacak uygun ilan yok."}`. Açık parti varsa 409 `{"detail": "Süren bir toplu başvuru var. Önce onu
+bitir ya da iptal et."}`. `auto_submit` onay anındaki `batch_auto_submit` ayarıdır. Yanıt `GET .../current` biçimi.
+Ardından paketler (`start_packet`) en çok 2 eşzamanlı üretilir: `queued -> preparing -> ready` (ya da `failed`).
+Sağlayıcı sınırı (ProviderLimited) gelirse o öğe ve kalan `queued` öğeler `waiting_ai` olur (`needs_user` değil),
+`reason` ve parti `message` Türkçe ("Claude'un kullanım sınırı doldu, 14:30'da devam edebilir. Kalan ilanlar
+bekliyor."). Sınır kalkınca `GET .../current` üretimi kendiliğinden sürdürür.
+
+### `GET /api/apply/batches/current`
+Açık parti; yoksa son parti (bitti/iptal görülsün diye); hiç parti yoksa `null` (200).
+```json
+{"id": "3f9a1c2b7d4e", "created_at": "2026-12-10T09:00:00+00:00", "status": "running", "auto_submit": false,
+ "message": "", "expires_at": "2026-12-11T09:00:00+00:00",
+ "items": [{"job_id": "teknokent_1a2b3c4d5e6f", "title": "Backend Developer", "company": "Örnek Yazılım",
+            "apply_url": "https://boards.greenhouse.io/ornek/jobs/1", "site": "boards.greenhouse.io",
+            "state": "ready", "reason": "", "packet_status": "ready", "updated_at": "2026-12-10T09:01:10+00:00"}]}
+```
+`status`: `running | paused | done | cancelled`. Bütün öğeler `submitted|skipped|failed` olunca `done`. `paused`:
+`POST /api/ai/stop` paket üretimini kesti (`preparing` öğeler `queued`, neden `Durduruldu`). `auto_submit` = onay
+anındaki tercih VE şu anki ayar (ayar kapatılırsa süren parti de gönderemez). `message`, `apply_url`, `site`,
+`expires_at` sözleşmeye eklenen alanlardır. `packet_status`: paket yoksa `null`.
+
+Öğe `state`: `queued | preparing | ready | filling | needs_user | submitted | skipped | failed | waiting_ai`.
+Geçiş tablosu:
+
+| from | to |
+|---|---|
+| queued | preparing, waiting_ai, skipped, failed, submitted |
+| waiting_ai | queued, preparing, skipped, failed, submitted |
+| preparing | ready, failed, waiting_ai, queued, skipped, submitted |
+| ready | filling, needs_user, skipped, failed, submitted |
+| filling | ready, needs_user, skipped, failed, submitted |
+| needs_user | filling, skipped, failed, submitted |
+| failed | queued, skipped |
+| skipped, submitted | (son) |
+
+### `POST /api/apply/batches/{id}/items/{job_id}` `{"state": "needs_user", "reason": "Ülke · KVKK onayı"}`
+Telefonun bildirdiği geçiş. Telefonun gönderebildiği durumlar: `filling`, `needs_user`, `skipped`, `failed`.
+`submitted` burada 400 (gönderim yalnız `POST /api/applications/observed` ile, başvuru geçmişine kayıt düşsün diye).
+Geçersiz geçiş ya da bilinmeyen durum 400 (`{"detail": "Geçersiz geçiş: skipped -> filling"}`), parti ya da öğe yoksa
+404, parti kapalıysa 409. Yanıt `GET .../current` biçimi.
+
+### `POST /api/apply/batches/{id}/cancel` (gövdesiz)
+Üretimi keser, bitmemiş öğeler `skipped` (`Parti iptal edildi`), parti `cancelled`. Kapalı partide 409. Yanıt
+`GET .../current` biçimi.
+
+### Gönderim kaydı ve fill-context
+- `POST /api/applications/observed` (mevcut) açık partideki ilanın öğesini `submitted` yapar (duplicate yanıtında da).
+- `GET /api/jobs/{job_id}/fill-context` yeni alan `batch`: ilan açık partide, öğesi bitmemiş ve onaydan beri 24 saat
+  geçmemişse `{"id": "3f9a1c2b7d4e", "approved_at": "2026-12-10T09:00:00+00:00", "auto_submit": false,
+  "expires_at": "2026-12-11T09:00:00+00:00", "token": "Zk3v9QxL2mTqR8bN1cWd4A"}`, değilse `null`. Motor yalnız `batch`
+  doluysa ve `auto_submit` true ise, WORKER_RULES'taki bütün koşullar sağlanınca gönderebilir.
+- `token`: parti oluşturulurken partideki HER öğe için ayrı üretilen rastgele tek kullanımlık dize
+  (`secrets.token_urlsafe(16)`). Öğe `submitted`, `skipped` ya da `failed` olunca (parti iptali dahil) silinir ve
+  `batch` `null` döner. `GET /api/apply/batches/current` öğelerinde token DÖNMEZ.
+
+### Ayar `batch_auto_submit`
+`GET/PUT /api/settings` içinde, kullanıcı başına, varsayılan `false`. PUT'ta yalnız JSON `true|false`; başka değer 400
+`{"detail": "batch_auto_submit true ya da false olmalı."}`.
+
+### Durdurma
+`POST /api/ai/stop` açık partinin paket üretimini de keser; yanıtta `what` içine `"batch"` eklenir
+(`{"stopped": true, "what": ["batch"]}`).

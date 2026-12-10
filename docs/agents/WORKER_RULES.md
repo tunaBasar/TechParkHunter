@@ -546,3 +546,42 @@ Sözleşme:
 Kullanıcı kararı: Android emülatörü, adb ile cihaz denemesi ve emülatörde test YASAK. Çalışanlar ve koordinatör
 emülatör açmaz. Doğrulama birim/uçtan uca testler ve Expo web duman testiyle yapılır; cihaz denemesini kullanıcı
 kendi telefonunda yapar.
+
+## Süreç yasağı (2026-12-10 08:55, 10:22'de kullanıcı kaldırdı)
+
+KALDIRILDI: testler ve derleme yeniden serbest (emülatör yasağı sürüyor). Eski metin: HİÇBİR SÜREÇ ÇALIŞTIRILMAZ. Test (pytest, jest, vitest, e2e, smoke),
+tip denetimi (tsc), derleme (npm run build, gradle, expo), paket yöneticisi (npm, uv), sunucu, emülatör, git yazma
+yok. Yalnız dosya okunur ve saf kod yazılır. Testler yazılır ama çalıştırılmaz. Raporda "çalıştırılmadı" yazılır.
+
+## Toplu başvuru (2026-12-10 08:55)
+
+Kullanıcı: "Tek tuşla kendi standartlarıma uyan bütün ilanlara başvurmak istiyorum. Asistan 'bu ilanlara başvurmanı
+öneriyor' desin, Başvur'a basayım, tak tak hepsine başvursun; benden bir şey beklerse o sayfayı açsın, doldurayım,
+devam etsin."
+
+Sözleşme:
+- `GET /api/apply/batch/suggested` -> `{items: [{job_id, title, company, score, reason, apply_url, site}],
+  skipped: [{job_id, reason}]}`: kararı `apply` olan, açık (skipped/applied değil), başvuru adresi olan, aynı firmaya
+  daha önce başvurulmamış ilanlar, puan azalan, en çok 20. Atlananlar nedeniyle (aynı firma, adres yok, giriş
+  isteyen site vb.).
+- `POST /api/apply/batches {job_ids}` -> `{id, items}`: kullanıcının toplu onayı; kayıt (kim, ne zaman, hangi ilanlar).
+  Kullanıcı başına tek açık parti (409). Her ilan için CV ve ön yazı paketi en çok 2 eşzamanlı üretilmeye başlar
+  (mevcut start_packet; ProviderLimited olursa kalanlar `needs_user` değil `waiting_ai` kalır ve mesaj).
+- `GET /api/apply/batches/current` -> `{id, created_at, status: running|paused|done|cancelled, auto_submit, items:
+  [{job_id, title, company, state, reason, packet_status, updated_at}]}`. state: queued | preparing | ready | filling |
+  needs_user | submitted | skipped | failed | waiting_ai.
+- `POST /api/apply/batches/{id}/items/{job_id} {state, reason?}` (telefonun bildirdiği geçişler; geçersiz geçiş 400),
+  `POST /api/apply/batches/{id}/cancel`. Gönderim kaydı mevcut `POST /api/applications/observed` ile.
+- Ayar `batch_auto_submit` (kullanıcı başına, varsayılan false). Kapalıyken her ilanda form doldurulur ve kullanıcı
+  Gönder'e kendisi basar; motor submit_observed ile bir sonrakine geçer. Açıkken: yalnız form TAMAM ise motor
+  gönderir (aşağıdaki koşullar), değilse `needs_user`.
+- Motorun kendisi gönderebilmesi için hepsi şart: parti onayı geçerli (parti açık, ilan partide, onaydan sonra 24
+  saat geçmemiş), zorunlu alanların hepsi dolu, cevapsız zorunlu soru yok, zorunlu dosya alanı CV ile dolu, görünür
+  captcha/doğrulama yok, giriş duvarı yok, şifre ya da TC isteyen zorunlu alan yok, işaretlenmemiş zorunlu onay
+  (KVKK, şartlar) kutusu yok. Gönderim yalnız safe.ts'teki tek fonksiyonda (easy_apply_submit gibi: tek kullanım,
+  sayfa karması, onaydan sonra değişiklik yok). Pazarlama kutuları kapalı kalır. LinkedIn yalnız Easy Apply.
+- needs_user: uygulama içi tarayıcı o ilanda açık kalır, üstte tek satır veri ("Ülke · KVKK onayı"), altta "Sonraki"
+  ve "Atla". Kullanıcı Gönder'e basınca (submit_observed) otomatik sonrakine geçer.
+- Bugün: önerilen ilan varsa kart "Claude 6 ilana başvurmanı öneriyor" (sağlayıcı adı useAiName), liste
+  işaretlenebilir, birincil düğme "6 ilana başvur". Parti sürerken ilerleme "2/6 · GitLab · Dolduruluyor".
+- Aynı firmaya ikinci başvuru, tekrarlı başvuru ve kural 2 (şifre/TC/onay kutusu) her yolda geçerli.
