@@ -540,3 +540,9 @@ Sözleşme:
 - Mobil ilerleme satırı veriyle: "Kariyer.net taranıyor · LinkedIn 4/12 · Claude 15/72". Anlatıcı cümle yok.
 - Telefon: LinkedIn ve Indeed aynı anda (ayrı gizli sayfalar), her adreste phone-progress; LinkedIn ayrıntısı yalnız
   bilinmeyen ilanlar için, en çok 20; bekleme aralıkları insan hızında ama gereksiz uzun değil.
+
+## Emülatör yasak (2026-12-10 08:45)
+
+Kullanıcı kararı: Android emülatörü, adb ile cihaz denemesi ve emülatörde test YASAK. Çalışanlar ve koordinatör
+emülatör açmaz. Doğrulama birim/uçtan uca testler ve Expo web duman testiyle yapılır; cihaz denemesini kullanıcı
+kendi telefonunda yapar.
