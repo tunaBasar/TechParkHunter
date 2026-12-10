@@ -585,3 +585,14 @@ Sözleşme:
 - Bugün: önerilen ilan varsa kart "Claude 6 ilana başvurmanı öneriyor" (sağlayıcı adı useAiName), liste
   işaretlenebilir, birincil düğme "6 ilana başvur". Parti sürerken ilerleme "2/6 · GitLab · Dolduruluyor".
 - Aynı firmaya ikinci başvuru, tekrarlı başvuru ve kural 2 (şifre/TC/onay kutusu) her yolda geçerli.
+
+## Temizlik (2026-12-10 13:25)
+
+Kullanıcı kararı: (1) Onay kuyruğu ve "İK'ya yaz" KALIR. (2) Teknokent firmaları EKRANI kalkar; firmalar verisi,
+eski başvuru kayıtları ve aynı firma kontrolü, MCP şirket arama aracı ve outreach'in firma e-postası kullanımı KALIR.
+(3) Kaynaklar ekranı Platformlar ile BİRLEŞİR (kaynak aç/kapa ve Gmail alarm önerileri Platformlar'a taşınır,
+/kaynaklar rotası Platformlar'a yönlendirir). (4) Kaldırılmış özelliklerin kalıntıları SİLİNİR: 410 dönen eski uçlar,
+hiçbir yerden çağrılmayan modüller, uygulanmış tek seferlik betikler, kullanılmayan mobil bileşen/şema/api
+fonksiyonları. Claude bağlayıcısı, kayıtlı cevaplar, gelen kutusu takibi, Easy Apply KALIR. Silme grep ile
+"hiçbir yerden çağrılmıyor" kanıtıyla yapılır; şüpheli olan silinmez, rapora yazılır. Kullanıcı verisi (DB tabloları,
+dosyalar) silinmez.
