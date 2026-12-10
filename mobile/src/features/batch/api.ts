@@ -70,5 +70,7 @@ export const batchApi = {
   current: () => call('GET', '/apply/batches/current', BatchOrNull),
   item: (id: string, jobId: string, state: ItemState, reason?: string) =>
     call('POST', `/apply/batches/${encodeURIComponent(id)}/items/${encodeURIComponent(jobId)}`, z.unknown(), reason ? { state, reason } : { state }),
+  /** Yalnız ön yazı (zorunlu ön yazı alanı, "Ön yazı yaz"). Bitince paketi döner. */
+  coverLetter: (jobId: string) => call('POST', `/jobs/${encodeURIComponent(jobId)}/packet/cover-letter`, z.unknown()),
   cancel: (id: string) => call('POST', `/apply/batches/${encodeURIComponent(id)}/cancel`, z.unknown()),
 };

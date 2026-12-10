@@ -489,3 +489,74 @@ def test_applicant_portability_roundtrip(env, monkeypatch):
     assert "password" not in stored and "tckn" not in stored
 
 
+
+
+# --- Toplu başvuruda ön yazı (WORKER_RULES "Toplu başvuruda Claude kullanımı") --------------------
+
+def test_batch_packet_without_cover_letter_then_cover_letter_endpoint(client, env):
+    from app.apply import packets as pk
+
+    client.put("/api/applicant", json={"values": APPLICANT})
+    job = client.jobs[0]
+    # ön yazı ucu: paket yokken 409
+    assert client.post(f"/api/jobs/{job.id}/packet/cover-letter").status_code == 409
+    client.portal.call(lambda: pk.start_packet(job.id, include_cover_letter=False))
+    p = _wait_packet(client, job.id)
+    assert p["status"] == "ready" and p["cover_letter"] == ""
+    assert "cover_letter" not in env.calls and env.calls.count("cv") == 1
+    r = client.post(f"/api/jobs/{job.id}/packet/cover-letter")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["id"] == p["id"] and "Hal Takip" in body["cover_letter"] and "NASA" not in body["cover_letter"]
+    assert env.calls.count("cover_letter") == 1 and env.calls.count("cv") == 1  # yalnız ön yazı görevi
+    assert any("NASA" in x["text"] for x in body["removed"])
+    # zaten varsa yeniden üretilmez
+    assert client.post(f"/api/jobs/{job.id}/packet/cover-letter").status_code == 200
+    assert env.calls.count("cover_letter") == 1
+    assert client.post("/api/jobs/yok/packet/cover-letter").status_code in (404, 409)
+
+
+def test_cover_letter_endpoint_limited_and_stop(client, env, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from app.ai.providers.base import ProviderLimited
+    from app.apply import generate
+    from app.apply import packets as pk
+
+    job = client.jobs[0]
+    client.portal.call(lambda: pk.start_packet(job.id, include_cover_letter=False))
+    _wait_packet(client, job.id)
+
+    async def limited(*a, **k):
+        raise ProviderLimited(datetime.now(timezone.utc) + timedelta(hours=1), "claude")
+
+    monkeypatch.setattr(generate, "generate_cover_letter", limited)
+    # ProviderLimited uçtan aynen çıkar; main.py'deki genel işleyici onu 409 yapar
+    with pytest.raises(ProviderLimited):
+        client.post(f"/api/jobs/{job.id}/packet/cover-letter")
+    from app.main import app as main_app
+
+    assert ProviderLimited in main_app.exception_handlers
+    assert pk.get_packet_for_job(job.id)["cover_letter"] == ""
+
+    started = []
+
+    async def hang(*a, **k):
+        started.append(1)
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(generate, "generate_cover_letter", hang)
+
+    async def go():
+        t = asyncio.create_task(pk.cover_letter_for_job(job.id))
+        for _ in range(100):
+            if started:
+                break
+            await asyncio.sleep(0.01)
+        assert pk.stop_cover_letters() is True
+        with pytest.raises(asyncio.CancelledError):
+            await t
+
+    client.portal.call(go)
+    assert pk.get_packet_for_job(job.id)["cover_letter"] == ""
+    assert pk.stop_cover_letters() is False

@@ -74,6 +74,25 @@ async def create_packet(job_id: str, body: Optional[PacketCreate] = None):
         raise HTTPException(409, str(exc))
 
 
+@router.post("/jobs/{job_id}/packet/cover-letter")
+async def packet_cover_letter(job_id: str):
+    """Yalnız ön yazı (toplu başvuruda zorunlu ön yazı alanı). Bitince paketi döner."""
+    import asyncio
+
+    from app.ai.providers.base import ProviderNotConfigured
+
+    try:  # ProviderLimited: genel işleyici (main.py) 409 döner
+        return await pk.cover_letter_for_job(job_id)
+    except ProviderNotConfigured as exc:
+        raise HTTPException(409, f"Yapay zeka sağlayıcısı atanmamış: {exc}")
+    except pk.NoPacket as exc:
+        raise HTTPException(409, str(exc))
+    except LookupError as exc:
+        raise HTTPException(404, str(exc))
+    except asyncio.CancelledError:
+        raise HTTPException(409, "Durduruldu.")
+
+
 @router.get("/jobs/{job_id}/packet")
 async def job_packet(job_id: str):
     p = pk.get_packet_for_job(job_id)

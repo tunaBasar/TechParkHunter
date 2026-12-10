@@ -2,7 +2,7 @@
  * Köprü yönlendirmesi (saf, birim testli): hangi çerçeve form buldu, hangisine `fill` gitti,
  * çerçeve başına doldurma sonucu ve toplamlar. Çerçeve kimliği yerel modülden gelir (frameId).
  */
-import type { BatchFillOption, BatchSubmitCmd, EngineMsg, FieldInfo, FillContext } from './protocol';
+import type { BatchFillOption, BatchSubmitCmd, EngineMsg, FieldInfo, FileBlob, FillContext } from './protocol';
 
 export type FrameState = {
   frameId: string;
@@ -196,6 +196,35 @@ export function batchOption(ctx: Pick<FillContext, 'batch'> | null): { batch?: B
   const b = ctx?.batch;
   if (!b) return {};
   return { batch: { ...b, id: b.id, auto_submit: b.auto_submit, expires_at: b.expires_at, token: b.token ?? null } };
+}
+
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+/** UTF-8 metin -> base64 (Hermes'te Buffer yok). */
+export function utf8Base64(text: string): string {
+  const bytes: number[] = [];
+  for (const ch of text) {
+    let c = ch.codePointAt(0) as number;
+    if (c < 0x80) bytes.push(c);
+    else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+    else if (c < 0x10000) bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    else bytes.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+  }
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const [a, b = 0, c = 0] = [bytes[i], bytes[i + 1], bytes[i + 2]];
+    const n = (a << 16) | (b << 8) | c;
+    out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + (i + 1 < bytes.length ? B64[(n >> 6) & 63] : '=') + (i + 2 < bytes.length ? B64[n & 63] : '=');
+  }
+  return out;
+}
+
+/** Paketteki ön yazı metni -> zorunlu ön yazı dosya alanı için düz metin dosyası. Metin yoksa null. */
+export function coverLetterFile(text: string | null | undefined, cvName: string): FileBlob | null {
+  const t = (text ?? '').trim();
+  if (!t) return null;
+  const base = cvName.replace(/\.pdf$/i, '').replace(/_?CV$/i, '') || 'On_Yazi';
+  return { kind: 'cover_letter', name: `${base}_On_Yazi.txt`.replace(/^_/, ''), mime: 'text/plain', base64: utf8Base64(t) };
 }
 
 /** Form tamamsa motora gidecek batch_submit; fill-context.batch yoksa, otomatik kapalıysa ya da token yoksa null. */

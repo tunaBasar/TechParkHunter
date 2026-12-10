@@ -42,7 +42,7 @@ def _seed(uid: int, jobs: list[JobPosting]) -> list[str]:
 def ab(app_client, monkeypatch):
     calls: list[str] = []
 
-    async def fake_start(job_id, *, force=False):
+    async def fake_start(job_id, *, force=False, include_cover_letter=True):
         calls.append(job_id)
         return {"id": f"p{len(calls)}", "status": "ready"}
 
@@ -246,10 +246,12 @@ def _insert(n: int) -> str:
 
 
 def test_generation_concurrency_limit(legacy_db, monkeypatch):
+    """İleri bakış 1: oluşturunca 2 paket, öğe bitince/needs_user olunca birer; hep ön yazısız."""
     bid = _insert(5)
-    active, peak, done = [0], [0], []
+    active, peak, done, cl = [0], [0], [], []
 
-    async def fake_start(job_id, *, force=False):
+    async def fake_start(job_id, *, force=False, include_cover_letter=True):
+        cl.append(include_cover_letter)
         active[0] += 1
         peak[0] = max(peak[0], active[0])
         await asyncio.sleep(0.02)
@@ -258,10 +260,33 @@ def test_generation_concurrency_limit(legacy_db, monkeypatch):
         return {"id": f"p_{job_id}", "status": "ready"}
 
     monkeypatch.setattr(pk, "start_packet", fake_start)
-    asyncio.run(bt.run_generation(bid))
+
+    async def settle():
+        for _ in range(100):
+            await asyncio.sleep(0.01)
+            if not bt.runner_alive():
+                return
+
+    async def go():
+        bt.start_runner(bid)
+        await settle()
+        assert done == ["j0", "j1"]  # yalnız sıradaki ve bir sonraki
+        bt.set_item_state(bid, "j0", "needs_user", "Ön yazı")
+        await settle()
+        assert done == ["j0", "j1", "j2"]
+        bt.mark_submitted("j1")
+        await settle()
+        bt.set_item_state(bid, "j2", "skipped", "x")
+        await settle()
+        assert done == ["j0", "j1", "j2", "j3", "j4"]
+        bt.set_item_state(bid, "j3", "filling")  # pencerede yer tutar: yeni paket yok
+        await settle()
+
+    asyncio.run(go())
     assert peak[0] == bt.MAX_PARALLEL == 2
-    assert len(done) == 5
-    assert {i["state"] for i in bt.get_batch(bid)["items"]} == {"ready"}
+    assert cl and not any(cl)  # partide ön yazı peşin üretilmez
+    states = {i["job_id"]: i["state"] for i in bt.get_batch(bid)["items"]}
+    assert states == {"j0": "needs_user", "j1": "submitted", "j2": "skipped", "j3": "filling", "j4": "ready"}
 
 
 def test_generation_provider_limited_waiting_ai(legacy_db, monkeypatch):
@@ -270,7 +295,7 @@ def test_generation_provider_limited_waiting_ai(legacy_db, monkeypatch):
     bid = _insert(4)
     n = [0]
 
-    async def fake_start(job_id, *, force=False):
+    async def fake_start(job_id, *, force=False, include_cover_letter=True):
         n[0] += 1
         if n[0] >= 2:
             raise ProviderLimited(datetime.now(timezone.utc) + timedelta(hours=1), "claude")
@@ -290,7 +315,7 @@ def test_stop_cuts_batch_generation(legacy_db, monkeypatch):
     bid = _insert(3)
     gate = []
 
-    async def hang(job_id, *, force=False):
+    async def hang(job_id, *, force=False, include_cover_letter=True):
         gate.append(job_id)
         await asyncio.sleep(3600)
 

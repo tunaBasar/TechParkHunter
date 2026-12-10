@@ -11,7 +11,31 @@ import BrowserScreen, { type BatchBrowserEvent, type BatchMode } from '@/feature
 import { Button, Empty, Loading, Row, Txt } from '@/ui';
 import { space, useTheme } from '@/theme';
 import { batchApi, type Batch } from './api';
-import { counter, needsLine, start, step, summaryText, type Report, type RunEvent, type RunState } from './machine';
+import { counter, needsCoverLetter, needsLine, start, step, summaryText, type Report, type RunEvent, type RunState } from './machine';
+
+/** "Ön yazı yaz": yalnız o ilanın cover_letter görevi. Hata metni ya da null (başarılı). */
+export async function writeCoverLetter(jobId: string): Promise<string | null> {
+  const r = await batchApi.coverLetter(jobId);
+  if (r.ok) return null;
+  if (r.status === 409 && r.detail) return r.detail;
+  if (r.status === 404) return 'Sunucu ön yazı yazmayı desteklemiyor';
+  return 'Ön yazı yazılamadı';
+}
+
+/** Bekleyen öğenin satırı: engeller ve zorunlu ön yazı engelinde "Ön yazı yaz". */
+export function NeedsUserLine({ text, cover, busy, error, onWrite }: { text: string; cover: boolean; busy?: boolean; error?: string | null; onWrite: () => void }) {
+  return (
+    <View style={{ gap: space.xs }} testID="batch-needs">
+      <Row>
+        <Txt variant="small" color="maybe" weight="600" numberOfLines={1} style={{ flex: 1 }}>
+          {text}
+        </Txt>
+        {cover ? <Button small kind="primary" title="Ön yazı yaz" busy={busy} disabled={busy} onPress={onWrite} /> : null}
+      </Row>
+      {error ? <Txt variant="small" color="danger" numberOfLines={2}>{error}</Txt> : null}
+    </View>
+  );
+}
 
 export const POLL_MS = 4000;
 
@@ -24,6 +48,8 @@ export default function BatchScreen() {
   const [load, setLoad] = useState<Load>({ k: 'loading' });
   const [run, setRun] = useState<RunState | null>(null);
   const runRef = useRef<RunState | null>(null);
+  const [refill, setRefill] = useState(0);
+  const [cl, setCl] = useState<{ job: string; busy: boolean; error: string | null } | null>(null);
 
   const report = useCallback((id: string, rs: Report[]) => {
     for (const r of rs) void batchApi.item(id, r.job_id, r.state, r.reason);
@@ -96,6 +122,16 @@ export default function BatchScreen() {
     await batchApi.cancel(s.batchId);
     void qc.invalidateQueries({ queryKey: ['batch'] });
   };
+  const writeCl = async () => {
+    const s = runRef.current;
+    const job = s?.items[s.idx]?.job_id;
+    if (!job) return;
+    setCl({ job, busy: true, error: null });
+    const err = await writeCoverLetter(job);
+    setCl({ job, busy: false, error: err });
+    // Form yeniden doldurulur; motor yeni fill_result.complete yollar (tamamsa ve otomatikse gönderim sürer).
+    if (!err && runRef.current?.items[runRef.current.idx]?.job_id === job) setRefill((n) => n + 1);
+  };
   const home = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   if (load.k === 'loading') return <Loading />;
@@ -120,7 +156,8 @@ export default function BatchScreen() {
   }
 
   const it = run.items[run.idx];
-  const batch: BatchMode = { onEvent };
+  const batch: BatchMode = { onEvent, refill };
+  const clHere = cl && cl.job === it.job_id ? cl : null;
   const top = (
     <View style={[styles.top, { borderColor: c.border, backgroundColor: c.bg }]} testID="batch-top">
       <Row>
@@ -130,9 +167,7 @@ export default function BatchScreen() {
       </Row>
       {load.batch.message ? <Txt variant="small" muted numberOfLines={2}>{load.batch.message}</Txt> : null}
       {run.phase === 'needs_user' ? (
-        <Txt variant="small" color="maybe" weight="600" numberOfLines={1}>
-          {needsLine(run)}
-        </Txt>
+        <NeedsUserLine text={needsLine(run)} cover={needsCoverLetter(run)} busy={clHere?.busy} error={clHere?.error} onWrite={() => void writeCl()} />
       ) : run.phase === 'submitting' ? (
         <Txt variant="small" muted>Gönderiliyor</Txt>
       ) : null}

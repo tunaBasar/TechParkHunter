@@ -135,6 +135,15 @@ export function submitReasonText(r: string | null): string {
   return (r && REASONS[r]) || 'Gönderilemedi';
 }
 
+/** Motorun zorunlu ön yazı engeli (engine/src/complete.ts). Partide ön yazı peşin üretilmez. */
+export const COVER_BLOCKER = 'Ön yazı';
+
+/** Bekleyen öğede "Ön yazı yaz" düğmesi gösterilsin mi. */
+export const needsCoverLetter = (s: Pick<RunState, 'phase' | 'blockers'>) => s.phase === 'needs_user' && s.blockers.includes(COVER_BLOCKER);
+
+/** Parti kartı, başlamadan önce: "13 ilan · 13 CV" (ön yazı sayılmaz, peşin üretilmez). */
+export const cardLine = (n: number) => `${n} ilan · ${n} CV`;
+
 /** Üst satır: "2/6". */
 export const counter = (s: RunState) => `${Math.min(s.idx + 1, s.items.length)}/${s.items.length}`;
 

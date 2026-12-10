@@ -11,7 +11,7 @@ import { Button, Notice, Row, Score, Txt } from '@/ui';
 import { space, useTheme } from '@/theme';
 import { useAiName } from '@/lib/ai';
 import { batchApi, type SuggestedItem } from './api';
-import { progressLine } from './machine';
+import { cardLine, progressLine } from './machine';
 
 export const BATCH_ROUTE = '/toplu';
 
@@ -73,6 +73,7 @@ export function BatchSuggestView({
   return (
     <View style={[styles.box, { borderColor: c.border }]} testID="batch-suggest">
       <Txt variant="title">{`${ai} ${items.length} ilana başvurmanı öneriyor`}</Txt>
+      <Txt variant="small" muted>{cardLine(chosen.length)}</Txt>
       <View>
         {items.map((it) => {
           const on = !off.has(it.job_id);

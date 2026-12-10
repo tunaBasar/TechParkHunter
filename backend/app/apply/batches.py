@@ -2,7 +2,7 @@
 
 Kullanıcı başına tek açık parti (kullanıcının kendi DB'sinde). Parti = kullanıcının toplu onay
 kaydı (kim, ne zaman, hangi ilanlar). Her ilanın paketi mevcut `packets.start_packet` ile en çok
-MAX_PARALLEL eşzamanlı üretilir. Gönderim burada yapılmaz: telefon/motor doldurur, gönderim
+MAX_PARALLEL eşzamanlı, ileri bakış 1 ile tembel ve ön yazısız üretilir. Gönderim burada yapılmaz: telefon/motor doldurur, gönderim
 `POST /api/applications/observed` ile kaydedilir ve öğe `submitted` olur.
 """
 
@@ -317,10 +317,15 @@ def _refresh_status(c, batch_id: str) -> None:
                   (now, now, batch_id))
 
 
+FREES_SLOT = frozenset({"submitted", "skipped", "failed", "needs_user"})
+
+
 def transition(batch_id: str, job_id: str, state: str, reason: str | None = None) -> None:
     with connect() as c:
         _set_state(c, batch_id, job_id, state, reason)
         _refresh_status(c, batch_id)
+    if state in FREES_SLOT:
+        _kick(batch_id)
 
 
 def insert_batch(items: list[dict], auto_submit: bool) -> dict:
@@ -454,7 +459,7 @@ def fill_batch_info(job_id: str) -> dict | None:
             "expires_at": expires, "token": it["token"] or None}
 
 
-# --- Paket üretimi (en çok MAX_PARALLEL eşzamanlı) ---------------------------------------------
+# --- Paket üretimi (ileri bakış 1: en çok MAX_PARALLEL öğe pencerede) ---------------------------------------------
 
 _runners: dict[str, asyncio.Task] = {}      # kullanıcı anahtarı (DB yolu) -> koşucu görev
 _packet_ids: dict[str, set[str]] = {}       # kullanıcı anahtarı -> bu partinin başlattığı paketler
@@ -482,14 +487,39 @@ def _limit_message(exc) -> str:
         return "Yapay zeka kullanım sınırı doldu. Kalan ilanlar bekliyor."
 
 
+ACTIVE = frozenset({"preparing", "ready", "filling"})  # ileri bakış penceresinde yer tutan durumlar
+_wakes: dict[str, asyncio.Event] = {}       # kullanıcı anahtarı -> koşucuyu uyandıran olay
+
+
+def _kick(batch_id: str) -> None:
+    """Öğe bitti ya da needs_user oldu: pencere boşaldı, sıradakinin paketi başlasın (ileri bakış 1)."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return  # döngü dışı (eşzamanlı test/betik): koşucu yok
+    if runner_alive():
+        ev = _wakes.get(_key())
+        if ev is not None:
+            ev.set()
+        return
+    row = _batch_row(batch_id)
+    if row is None or row["status"] != "running":
+        return
+    if any(i["state"] == "queued" for i in _items(batch_id)):
+        start_runner(batch_id)
+
+
 async def run_generation(batch_id: str) -> None:
-    """Kuyruktaki (ve waiting_ai) öğelerin paketlerini en çok MAX_PARALLEL eşzamanlı üretir."""
+    """Tembel paket üretimi (WORKER_RULES "Toplu başvuruda Claude kullanımı"): yalnız sıradaki ilan ve
+    ondan sonraki bir ilan hazırlanır. Pencere = preparing/ready/filling öğe sayısı, en çok MAX_PARALLEL.
+    Öğe submitted/skipped/needs_user/failed olunca `_kick` koşucuyu uyandırır ya da yeniden başlatır.
+    Partide paket ön yazısız üretilir (zorunlu ön yazı alanında "Ön yazı yaz" ile ayrıca)."""
     from app.ai.providers.base import ProviderLimited
 
     init()
     key = _key()
     started = _packet_ids.setdefault(key, set())
-    sem = asyncio.Semaphore(MAX_PARALLEL)
+    wake = _wakes[key] = asyncio.Event()
     limited: list = []
 
     def still_open() -> bool:
@@ -504,46 +534,63 @@ async def run_generation(batch_id: str) -> None:
             pass
 
     async def one(job_id: str) -> None:
-        async with sem:
-            if limited or not still_open():
-                return
-            it = _item(batch_id, job_id)
-            if it is None or it["state"] not in ("queued", "waiting_ai"):
-                return
-            transition(batch_id, job_id, "preparing", "")
-            try:
-                p = await pk.start_packet(job_id)
-            except ProviderLimited as exc:
-                limited.append(exc)
-                tr(job_id, "waiting_ai", _limit_message(exc))
-                return
-            except pk.AlreadyApplied:
-                tr(job_id, "skipped", R_APPLIED)
-                return
-            except LookupError:
-                tr(job_id, "skipped", R_NOT_FOUND)
-                return
-            except Exception as exc:  # noqa: BLE001
-                log.exception("Toplu paket başlatılamadı")
-                tr(job_id, "failed", str(exc)[:200] or "Paket üretilemedi")
-                return
-            pid = p["id"]
-            started.add(pid)
-            try:
-                if p["status"] not in ("ready", "failed"):
-                    p = await pk.wait_packet(pid)
-            except Exception as exc:  # noqa: BLE001  (zaman aşımı vb.)
-                tr(job_id, "failed", str(exc)[:200] or "Paket üretilemedi")
-                return
-            finally:
-                started.discard(pid)
-            if p and p["status"] == "ready":
-                tr(job_id, "ready", "")
-            else:
-                tr(job_id, "failed", ((p or {}).get("error") or "Paket üretilemedi")[:200])
+        try:
+            p = await pk.start_packet(job_id, include_cover_letter=False)
+        except ProviderLimited as exc:
+            limited.append(exc)
+            tr(job_id, "waiting_ai", _limit_message(exc))
+            return
+        except pk.AlreadyApplied:
+            tr(job_id, "skipped", R_APPLIED)
+            return
+        except LookupError:
+            tr(job_id, "skipped", R_NOT_FOUND)
+            return
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Toplu paket başlatılamadı")
+            tr(job_id, "failed", str(exc)[:200] or "Paket üretilemedi")
+            return
+        pid = p["id"]
+        started.add(pid)
+        try:
+            if p["status"] not in ("ready", "failed"):
+                p = await pk.wait_packet(pid)
+        except Exception as exc:  # noqa: BLE001  (zaman aşımı vb.)
+            tr(job_id, "failed", str(exc)[:200] or "Paket üretilemedi")
+            return
+        finally:
+            started.discard(pid)
+        if p and p["status"] == "ready":
+            tr(job_id, "ready", "")
+        else:
+            tr(job_id, "failed", ((p or {}).get("error") or "Paket üretilemedi")[:200])
 
-    todo = [i["job_id"] for i in _items(batch_id) if i["state"] in ("queued", "waiting_ai")]
-    await asyncio.gather(*(one(j) for j in todo))
+    pending: set[asyncio.Task] = set()
+    try:
+        while True:
+            wake.clear()
+            if not limited and still_open():
+                items = _items(batch_id)
+                active = sum(i["state"] in ACTIVE for i in items)
+                for i in items:
+                    if active >= MAX_PARALLEL:
+                        break
+                    if i["state"] not in ("queued", "waiting_ai"):
+                        continue
+                    tr(i["job_id"], "preparing", "")
+                    pending.add(asyncio.create_task(one(i["job_id"])))
+                    active += 1
+            if not pending:
+                break  # pencere dolu ya da kuyruk boş: _kick yeniden başlatır
+            w = asyncio.create_task(wake.wait())
+            done, _ = await asyncio.wait({*pending, w}, return_when=asyncio.FIRST_COMPLETED)
+            w.cancel()
+            pending -= done
+    finally:
+        for t in pending:
+            t.cancel()
+        if _wakes.get(key) is wake:
+            _wakes.pop(key, None)
     with connect() as c:
         if limited:
             msg = _limit_message(limited[0])

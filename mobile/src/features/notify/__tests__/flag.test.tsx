@@ -24,8 +24,8 @@ describe('app.config bayrağı', () => {
     const c = build();
     expect(c.plugins).not.toContain(PLUGIN);
     expect(c.extra.notifyListener).toBe(false);
-    expect(c.version).toBe('1.4.7');
-    expect(c.android.versionCode).toBe(13);
+    expect(c.version).toBe('1.4.8');
+    expect(c.android.versionCode).toBe(14);
   });
   it('açıkken eklenti var', () => {
     process.env.TPH_NOTIFY_LISTENER = '1';

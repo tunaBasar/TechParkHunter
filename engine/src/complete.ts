@@ -107,7 +107,9 @@ export function computeComplete(i: CompleteInput): Complete {
     if (f.type === "file") {
       const kind = i.fileKind(f);
       const empty = !fieldValue(f);
-      if ((f.required && empty) || i.fileFailed(f) || (kind === "cv" && empty)) add(kind === "cover_letter" ? "Ön yazı dosyası" : "CV dosyası");
+      // Ön yazı dosyası yalnız zorunluysa engeldir (partide ön yazı peşin üretilmez, isteğe bağlı alan boş kalır).
+      if (kind === "cover_letter") { if (f.required && (empty || i.fileFailed(f))) add("Ön yazı"); continue; }
+      if ((f.required && empty) || i.fileFailed(f) || (kind === "cv" && empty)) add("CV dosyası");
       continue;
     }
     if (!f.required || fieldValue(f).trim()) continue;

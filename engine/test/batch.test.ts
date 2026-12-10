@@ -79,6 +79,19 @@ describe("fill_result.complete", () => {
     expect(complete(c).blockers).toContain("Şartlar onayı");
   });
 
+  it("zorunlu ön yazı (metin ya da dosya) ayrı engel: Ön yazı; isteğe bağlı engel değil", async () => {
+    const noCl = { packet: { lang: "en", cover_letter: "", answers: [] } };
+    const t = await filled(`<label for="cl">Cover letter *</label><textarea id="cl" name="cover_letter" required></textarea>`, noCl);
+    expect(complete(t).blockers).toEqual(["Ön yazı"]);
+    const f = await filled(`<label for="clf">Cover letter *</label><input id="clf" name="cover_letter_file" type="file" required>`, { ...noCl, files: FILES.filter((x: any) => x.kind === "cv") });
+    expect(complete(f).blockers).toEqual(["Ön yazı"]);
+    const o = await filled(`<label for="cl">Cover letter</label><textarea id="cl" name="cover_letter"></textarea>
+      <label for="clf">Cover letter file</label><input id="clf" name="cover_letter_file" type="file">`, { ...noCl, files: FILES.filter((x: any) => x.kind === "cv") });
+    expect(complete(o)).toEqual({ ok: true, blockers: [] });
+    const filledCl = await filled(`<label for="cl">Cover letter *</label><textarea id="cl" name="cover_letter" required></textarea>`);
+    expect(complete(filledCl)).toEqual({ ok: true, blockers: [] });
+  });
+
   it("CV dosyası yok: CV dosyası", async () => {
     const c = await filled("", { files: [] });
     expect(complete(c).blockers).toContain("CV dosyası");

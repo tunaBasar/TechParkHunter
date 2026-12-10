@@ -27,7 +27,7 @@ import { useAiName } from '@/lib/ai';
 import { ENGINE_SOURCE } from './engine.generated';
 import { encodeCmd, parseEngineMsg, type FieldInfo, type FileBlob, type FillCmd, type FillContext } from './protocol';
 import { kbLayout, useKeyboardInset } from './keyboardInset';
-import { batchOption, batchSubmitCmd, kbStep, markFillSent, pendingFills, resetFills, route, statusLine, totals, type Frames, type KbArm, type RouteAction, type Status } from './bridge';
+import { batchOption, batchSubmitCmd, coverLetterFile, kbStep, markFillSent, pendingFills, resetFills, route, statusLine, totals, type Frames, type KbArm, type RouteAction, type Status } from './bridge';
 import { eaReduce, type EaState } from './easyApply';
 import { browserApi, cvFileName, downloadCv } from './api';
 
@@ -41,6 +41,8 @@ export type BatchBrowserEvent =
 /** Parti kipi. Parti bilgisi ve token fill-context.batch'ten gelir; burada yalnız olay geri çağrısı. */
 export type BatchMode = {
   onEvent: (e: BatchBrowserEvent) => void;
+  /** Artınca (ör. "Ön yazı yaz" bitti) bağlam yeniden alınır ve form yeniden doldurulur. */
+  refill?: number;
 };
 
 export type BrowserParams = { jobId?: string; url?: string; batch?: BatchMode };
@@ -221,6 +223,38 @@ function Browser({ jobId, url, batch }: BrowserParams) {
       clearInterval(id);
     };
   }, [packetWait, jobId, sendFill, toast]);
+
+  // --- parti: ön yazı üretildi, paketi yeniden al ve formu yeniden doldur ------------------------
+  const refill = batch?.refill ?? 0;
+  useEffect(() => {
+    if (!refill || !jobId) return;
+    let alive = true;
+    (async () => {
+      const cr = await browserApi.fillContext(jobId);
+      if (!alive || !cr.ok) return;
+      const context = cr.data;
+      ctxRef.current = context;
+      setCtx(context);
+      const prev = payloadRef.current;
+      const files: FileBlob[] = (prev?.files ?? []).filter((f) => f.kind !== 'cover_letter');
+      const cl = coverLetterFile(context.packet?.cover_letter, cvFileName(prev?.profile ?? {}));
+      if (cl) files.push(cl);
+      payloadRef.current = {
+        profile: prev?.profile ?? {},
+        packet: context.packet ?? null,
+        files,
+        saved_answers: prev?.saved_answers ?? [],
+        options: { ...(prev?.options ?? { easy_apply: false }), ...(batchRef.current ? batchOption(context) : {}) },
+      };
+      const next = resetFills(framesRef.current);
+      const ids = pendingFills(next);
+      setFramesBoth(markFillSent(next, ids));
+      ids.forEach(sendFill);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [refill, jobId, sendFill]);
 
   // --- geri tuşu WebView geçmişinde ---------------------------------------------------------
   const canBackRef = useRef(false);

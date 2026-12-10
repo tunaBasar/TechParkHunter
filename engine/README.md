@@ -54,7 +54,7 @@ Mesajlar JSON `{v: 1, type, ...}`. Ayrıntı: `docs/agents/WORKER_RULES.md` "Mot
 ### Toplu başvuru (`complete`, `batch_submit`)
 Sözleşme: `docs/agents/WORKER_RULES.md` "Toplu başvuru". Kod: `src/complete.ts` (saf hesap), `safe.ts` `batchSubmit`.
 - Her `fill_result` ek alan taşır: `complete: {ok, blockers: string[]}`. Engeller kısa Türkçe: profil alanı adı
-  ("Ülke", "Telefon"...), `"N soru"` (cevapsız zorunlu sorular), "CV dosyası" / "Ön yazı dosyası", "KVKK onayı" /
+  ("Ülke", "Telefon"...), `"N soru"` (cevapsız zorunlu sorular), "CV dosyası", "Ön yazı" (yalnız zorunlu ön yazı metin ya da dosya alanı boşsa; isteğe bağlıysa engel değil), "KVKK onayı" /
   "Şartlar onayı" / "Onay kutusu" (işaretlenmemiş, pazarlama değil; motor onayları işaretlemez), "Doğrulama"
   (görünür reCAPTCHA kutusu/challenge, hCaptcha, Cloudflare Turnstile/ara sayfa; görünmez reCAPTCHA engel değil),
   "Giriş" (görünür şifre alanı ya da giriş adresi), "Şifre" / "TC kimlik" / "Hassas alan" (zorunlu hassas alan),

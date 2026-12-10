@@ -212,7 +212,7 @@ def job_store():
 
 # --- Üretim ----------------------------------------------------------------------
 
-async def _generate(packet_id: str, job) -> None:
+async def _generate(packet_id: str, job, include_cover_letter: bool = True) -> None:
     from app.apply import generate
     from app.apply.applicant import full_name, get_applicant
     from app.apply.cvpdf import render_packet_pdf
@@ -221,8 +221,10 @@ async def _generate(packet_id: str, job) -> None:
         applicant = get_applicant()
         lang_hint = generate.detect_lang(f"{job.title}\n{job.description}")
         cv, lang, removed = await generate.generate_cv(job, lang_hint)
-        cover, r2 = await generate.generate_cover_letter(
-            job, lang, (applicant.get("cv_display_name") or "").strip() or full_name(applicant))
+        cover, r2 = "", []
+        if include_cover_letter:  # partide ön yazı peşin üretilmez (cover_letter_for_job ile ayrıca)
+            cover, r2 = await generate.generate_cover_letter(
+                job, lang, (applicant.get("cv_display_name") or "").strip() or full_name(applicant))
         answers, r3 = await generate.generate_answers(job, lang)
         out = packets_dir() / f"{packet_id}.pdf"
         info = await render_packet_pdf(cv, applicant, lang, out)
@@ -248,8 +250,9 @@ async def _generate(packet_id: str, job) -> None:
         _update(packet_id, status="failed", error=msg[:500])
 
 
-async def start_packet(job_id: str, *, force: bool = False) -> dict:
-    """Paket üretimini arka planda başlatır; hemen `generating` durumundaki paketi döner."""
+async def start_packet(job_id: str, *, force: bool = False, include_cover_letter: bool = True) -> dict:
+    """Paket üretimini arka planda başlatır; hemen `generating` durumundaki paketi döner.
+    include_cover_letter=False: toplu başvuru, ön yazı üretilmez (boş kalır)."""
     init()
     from app.ai.providers.registry import get_registry
 
@@ -278,8 +281,70 @@ async def start_packet(job_id: str, *, force: bool = False) -> dict:
                   "company_duplicate, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
                   (pid, job_id, "generating", job.company, job.title, job.apply_url or job.url,
                    json.dumps(warnings, ensure_ascii=False), json.dumps(dup, ensure_ascii=False), now, now))
-    _tasks[pid] = asyncio.create_task(_generate(pid, job))
+    _tasks[pid] = asyncio.create_task(
+        _generate(pid, job) if include_cover_letter else _generate(pid, job, include_cover_letter=False))
     return get_packet(pid)
+
+
+# --- Yalnız ön yazı (toplu başvuruda zorunlu ön yazı alanı: "Ön yazı yaz") ------------------------
+
+_cl_tasks: dict[str, dict[str, asyncio.Task]] = {}  # kullanıcı anahtarı -> {paket id: ön yazı görevi}
+
+
+class NoPacket(LookupError):
+    pass
+
+
+def _user_key() -> str:
+    return str(platform_db.default_db_path())
+
+
+async def cover_letter_for_job(job_id: str) -> dict:
+    """İlanın mevcut paketine yalnız cover_letter görevini çalıştırıp ön yazıyı ekler, paketi döner.
+    ProviderLimited / ProviderNotConfigured çağırana gider. stop_cover_letters ile kesilir."""
+    init()
+    from app.ai.providers.registry import get_registry
+    from app.apply import generate
+    from app.apply.applicant import full_name, get_applicant
+
+    limited = get_registry().limit_for_task("cover_letter")
+    if limited:
+        raise limited
+    job = await job_store().get(job_id)
+    if job is None:
+        raise LookupError("İlan bulunamadı.")
+    p = get_packet_for_job(job_id)
+    if p is None or p["status"] not in ("ready", "applied"):
+        raise NoPacket("Bu ilan için hazır paket yok.")
+    if p.get("cover_letter"):
+        return p
+    tasks = _cl_tasks.setdefault(_user_key(), {})
+    t = tasks.get(p["id"])
+    if t is None or t.done():
+        applicant = get_applicant()
+        lang = p.get("lang") or generate.detect_lang(f"{job.title}\n{job.description}")
+        name = (applicant.get("cv_display_name") or "").strip() or full_name(applicant)
+        t = tasks[p["id"]] = asyncio.create_task(generate.generate_cover_letter(job, lang, name))
+    try:
+        cover, r2 = await asyncio.shield(t)
+    finally:
+        if t.done() and tasks.get(p["id"]) is t:
+            tasks.pop(p["id"], None)
+    cur = get_packet(p["id"]) or p
+    _update(p["id"], cover_letter=cover,
+            removed=cur["removed"] + [x for x in r2 if x.get("kind") != "rewrite"],
+            rewrites=cur["rewrites"] + [x for x in r2 if x.get("kind") == "rewrite"])
+    return get_packet(p["id"])
+
+
+def stop_cover_letters() -> bool:
+    """POST /api/ai/stop kancası: bu kullanıcının süren ön yazı üretimlerini keser."""
+    stopped = False
+    for t in list(_cl_tasks.pop(_user_key(), {}).values()):
+        if not t.done():
+            t.cancel()
+            stopped = True
+    return stopped
 
 
 async def wait_packet(packet_id: str, timeout: float = 900) -> dict:

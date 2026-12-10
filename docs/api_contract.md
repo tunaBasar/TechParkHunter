@@ -262,6 +262,7 @@ eklenmiştir. İlan özetinde `ats.signals` (bilgi amaçlı işaretler) vardır;
 |---|---|---|
 | GET/PUT | `/api/applicant` | başvuran bilgileri `{"values": {first_name, middle_name, last_name, email, phone, city, district, postal_code, country, address, linkedin, github, portfolio, headline, current_company, university, degree, graduation_year, pronouns}, "fields": [{key,label}]}`; PUT `{"values": {...}}` (şifre/TC anahtarları 422) |
 | POST | `/api/jobs/{id}/packet` | `{force?}` arka planda üretimi başlatır, hemen paketi döner (`status: generating`). Başvurulmuş ilanda 409 |
+| POST | `/api/jobs/{id}/packet/cover-letter` | gövdesiz. Yalnız `cover_letter` görevini çalıştırır, ilanın mevcut (`ready\|applied`) paketine ekler, bitince paketi döner (200). Ön yazı zaten varsa yeniden üretmez. Hazır paket yok ya da sağlayıcı atanmamış: 409; kullanım sınırı (ProviderLimited): 409 (genel biçim); ilan yok: 404; `/api/ai/stop` keserse 409 `Durduruldu.` |
 | GET | `/api/jobs/{id}/packet` | ilanın son paketi (yoksa 404); `status` `generating\|ready\|failed\|applied` olana kadar yokla |
 | GET/PATCH | `/api/packets/{id}` | görüntüle / `{cover_letter?, answers?}` düzenle (doğrulayıcıdan geçmez; `edit_warnings` döner) |
 | GET | `/api/packets/{id}/cv.pdf` | ilana özel tek sayfa CV |
@@ -718,7 +719,11 @@ Kullanıcının toplu onayı (1-20 ilan). Kayıt: onaylayan kullanıcı id'si, z
 ilan listesi. Sunucu süzgeci yeniden uygular; uymayanlar `skipped` ve nedenli yazılır, hiç uygun ilan yoksa 400
 `{"detail": "Başvurulacak uygun ilan yok."}`. Açık parti varsa 409 `{"detail": "Süren bir toplu başvuru var. Önce onu
 bitir ya da iptal et."}`. `auto_submit` onay anındaki `batch_auto_submit` ayarıdır. Yanıt `GET .../current` biçimi.
-Ardından paketler (`start_packet`) en çok 2 eşzamanlı üretilir: `queued -> preparing -> ready` (ya da `failed`).
+Ardından paketler (`start_packet(include_cover_letter=False)`) tembel üretilir (2026-12-10 14:05, ileri bakış 1):
+pencere = `preparing|ready|filling` öğe sayısı, en çok 2. Parti oluşunca yalnız ilk iki öğenin paketi başlar; bir öğe
+`submitted|skipped|needs_user|failed` olunca sıradaki `queued` öğenin paketi başlar: `queued -> preparing -> ready`
+(ya da `failed`). Partide paket ön yazısız üretilir (`cover_letter: ""`, Claude çağrısı ilan başına `cv` + `answers`);
+zorunlu ön yazı alanı varsa motor engeli `"Ön yazı"` olur ve telefon `POST /api/jobs/{id}/packet/cover-letter` çağırır.
 Sağlayıcı sınırı (ProviderLimited) gelirse o öğe ve kalan `queued` öğeler `waiting_ai` olur (`needs_user` değil),
 `reason` ve parti `message` Türkçe ("Claude'un kullanım sınırı doldu, 14:30'da devam edebilir. Kalan ilanlar
 bekliyor."). Sınır kalkınca `GET .../current` üretimi kendiliğinden sürdürür.
@@ -777,4 +782,10 @@ Geçersiz geçiş ya da bilinmeyen durum 400 (`{"detail": "Geçersiz geçiş: sk
 
 ### Durdurma
 `POST /api/ai/stop` açık partinin paket üretimini de keser; yanıtta `what` içine `"batch"` eklenir
-(`{"stopped": true, "what": ["batch"]}`).
+(`{"stopped": true, "what": ["batch"]}`). Süren `packet/cover-letter` üretimini de keser (`what` içine `"cover_letter"`).
+
+### Ön yazı engeli (motor, `fill_result.complete.blockers`)
+Zorunlu ön yazı alanı boşsa (metin alanı ya da dosya alanı) engel tek ad `"Ön yazı"`. İsteğe bağlı ön yazı alanı boş
+kalır, engel sayılmaz. Telefon parti ekranında bu engelin yanında "Ön yazı yaz" gösterir: uç bitince bağlamı yeniden
+alır, formu yeniden doldurur (dosya alanına ön yazı düz metin `.txt` olarak), motor yeni `complete` yollar; tamamsa ve
+`auto_submit` açıksa `batch_submit` akışı sürer. Parti kartı başlamadan önce tek satır: `"13 ilan · 13 CV"`.

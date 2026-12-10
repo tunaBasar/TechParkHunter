@@ -249,4 +249,8 @@ async def stop_ai():
     out = runs.stop_user()
     if batches.stop_user():  # süren toplu başvurunun paket üretimi de kesilir
         out = {"stopped": True, "what": [*out.get("what", []), "batch"]}
+    from app.apply import packets
+
+    if packets.stop_cover_letters():  # "Ön yazı yaz" üretimi de kesilir
+        out = {"stopped": True, "what": [*out.get("what", []), "cover_letter"]}
     return out
