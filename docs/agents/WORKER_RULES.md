@@ -517,3 +517,26 @@ artı/eksi kalem puanı ve gerekçesiyle yazılır, toplamı kod hesaplar.
 - LinkedIn guest araması sonuç yoksa 200 ve boş gövde döner. Boş sonuç durdurma sebebi DEĞİLDİR; yalnız o sorgu
   atlanır. Durdurma yalnız 999, doğrulama/giriş sayfası ve art arda 429 kuralıyla. Cihazda kalmış `empty` kilidi yok
   sayılır.
+
+## Hızlı arama (2026-12-10 08:30)
+
+Kullanıcı: "Arama çok yavaş ya da takılı kalıyor." Ölçüm (çalışma 4): kayıtlı ilanlar 14 sn; internet aşaması 7,5 dk
+(Kariyer.net tarayıcı toplaması yaklaşık 5,5 dk, başvuru adresi çözümü 1,5 dk, toplayıcılar sırayla); telefon ancak
+internet aşaması bitince başladı ve LinkedIn + Indeed sırayla 10 dk+ sürdü; Claude bu sürede hiç çağrılmadı. Ekran
+7,5 dk boyunca yalnız "İnternette aranıyor" dedi.
+
+Sözleşme:
+- Çalışma başlar başlamaz kayıtlı ilanlar aşamasından hemen sonra `status: "waiting_phone"` olur (eski uygulamalar
+  bu durumu görünce telefon toplamasını başlatır, geriye uyumlu) ve sunucu toplayıcıları arka planda AYNI ANDA çalışır.
+  Çalışma `done` için hem sunucu toplaması hem telefon (phone-done ya da zaman aşımı) bitmiş olmalı.
+- Sunucu toplayıcıları birbirine paralel, kaynak başına süre bütçesi (varsayılan 90 sn; aşılırsa o kaynağın o ana
+  kadarki ilanları alınır, not düşülür). Başvuru adresi çözümü en çok 4 eşzamanlı, kaynak/host başına nazik.
+- Değerlendirme boru hattı: sunucu toplamasının ilanları gelir gelmez Claude değerlendirmeye başlar (telefonu beklemez);
+  telefonun ilanları ingest edildikçe kuyruğa eklenir. Toplu değerlendirme (5'li) en çok 2 eşzamanlı çağrı.
+  ProviderLimited ve Durdur aynen.
+- `GET /api/search/runs/latest` ek alan `progress: {server: {state, detail}, phone: {state, detail, sites: {linkedin:
+  {done, total}, indeed: {...}}}, ai: {done, total}}` (state: pending|running|done|skipped). Ek uç
+  `POST /api/search/runs/{id}/phone-progress {site, done, total}`: kaydeder ve telefon zamanlayıcısını tazeler.
+- Mobil ilerleme satırı veriyle: "Kariyer.net taranıyor · LinkedIn 4/12 · Claude 15/72". Anlatıcı cümle yok.
+- Telefon: LinkedIn ve Indeed aynı anda (ayrı gizli sayfalar), her adreste phone-progress; LinkedIn ayrıntısı yalnız
+  bilinmeyen ilanlar için, en çok 20; bekleme aralıkları insan hızında ama gereksiz uzun değil.
