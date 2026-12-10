@@ -12,7 +12,7 @@ Bir yapay zeka asistanıyla kuruyorsan asistana önce [AGENTS.md](AGENTS.md) dos
 2. Yapay zeka her ilanı Arama Profiline göre değerlendirir ve uygun olanları öne çıkarır.
 3. **Başvur** dediğin ilan için ilana özel CV ve ön yazı hazırlanır.
 4. Uygulama içi tarayıcı başvuru formunu doldurur, eksik alanları gösterir.
-5. **Gönder**'e sen basarsın.
+5. **Gönder**'e sen basarsın. İstersen Ayarlar'dan eksiksiz formları toplu başvuruda kendisi göndersin diye açabilirsin.
 
 Her kullanıcı kendi yapay zeka hesabını bağlar. Kullanıcıların verisi birbirinden ayrıdır.
 
@@ -65,7 +65,9 @@ Sihirbazı sonradan **Ben > Kurulum sihirbazı** ile yeniden açabilirsin.
 
 ## 4. Günlük kullanım
 
-- **Ara**: akış ekranındaki düğme. Arama sen basınca başlar. Kayıtlı ilanlar, internet, LinkedIn ve Indeed aşamalarının ilerlemesi tek satırda görünür.
+- **Ara**: akış ekranındaki düğme. Arama sen basınca başlar. Sunucu kaynakları ile Android uygulamasının LinkedIn ve Indeed araması aynı anda yürür, ilerleme tek satırda görünür. Aynı gün ikinci arama yalnız son 24 saate bakar.
+- **Durdur**: arama sürerken. O ana kadar ilan toplandıysa **Puanla** ile yalnız onları puanlatabilirsin.
+- **Toplu başvuru**: Bugün'de "N ilana başvurmanı öneriyor" kartı. İstemediklerinin işaretini kaldır, **N ilana başvur**'a bas. CV'ler hazırlanır, ilanlar sırayla açılıp doldurulur. Senden bir şey bekleyen formda sayfa açık kalır, üstte eksikler yazar; Gönder'e basınca sıradakine geçer.
 - **İlan kartları**: uygun ilanlar puana göre sıralanır, neden uygun olduğu tek satırda yazar.
 - **Başvur**: ilan sayfasında. CV ve ön yazı bu noktada hazırlanır, sonra uygulama içi tarayıcı başvuru sayfasını açar ve formu doldurur. Alttaki panel dolan ve eksik alanları, kopyalanabilir cevapları ve ön yazıyı gösterir.
 - **Başvurularım**: aşamalar başvuruldu, yanıt, mülakat, teklif, ret ve geri çekildi. Aşamayı elle değiştirebilirsin.
@@ -75,7 +77,9 @@ Sihirbazı sonradan **Ben > Kurulum sihirbazı** ile yeniden açabilirsin.
 
 Bunlar kodla ve testle korunur:
 
-- Doldurma motoru Gönder düğmesine basmaz. Tek istisna: Ayarlar'da açtığın LinkedIn Easy Apply'da her başvuru için ekrandaki onay kartına senin basman gerekir. Varsayılan kapalı, günlük sınırı vardır.
+- Doldurma motoru Gönder düğmesine kendiliğinden basmaz. İki istisna, ikisi de varsayılan kapalı ve senin onayınla:
+  - LinkedIn Easy Apply: her başvuru için ekrandaki onay kartına senin basman gerekir, günlük sınırı vardır.
+  - Toplu başvuru, Ayarlar > **Form tamamsa kendisi göndersin** açıksa: yalnız senin onayladığın listedeki ilanlarda, onaydan sonraki 24 saat içinde ve form eksiksizse gönderir. Captcha, giriş, KVKK ya da şartlar onayı, cevaplanmamış zorunlu soru, eksik CV ya da şifre/TC isteyen alan varsa göndermez, sayfayı sana açar.
 - Şifre ve TC numarası alanları doldurulmaz, kaydedilmez.
 - Pazarlama ve bülten kutuları işaretlenmez. KVKK ve onay kutuları sana bırakılır.
 - Aynı ilana ya da aynı firmaya daha önce başvurduysan uyarı çıkar.

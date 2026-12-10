@@ -33,7 +33,7 @@ Every change ends with the tests of the touched package green.
 
 These protect real people's job applications and accounts. They hold in code, tests, fixtures and in what you do on a user's machine.
 
-1. **Submit stays human.** The engine and you never press a submit or send button on a job form, email or message. The only exception is LinkedIn Easy Apply after the user taps the in-app approval card, enforced in code. Keep it that way.
+1. **Submit stays human.** The engine and you never press a submit or send button on a job form, email or message. Two exceptions exist, both off by default, both enforced in code: LinkedIn Easy Apply after the user taps the in-app approval card, and batch apply when the user has turned on `batch_auto_submit` and approved that batch (only complete forms, only within 24 hours of approval, single `batchSubmit` in `engine/src/safe.ts`). Never turn either on for a user, and add no other exception.
 2. **Sensitive fields stay empty.** Passwords and Turkish national ID (TC) fields are never filled, stored or sent. Marketing checkboxes stay unchecked. Consent checkboxes belong to the user.
 3. **Fake people only.** Examples, fixtures and docs use a fake person such as Deniz Yılmaz, `deniz@example.com`. Real CVs, life documents, application history, emails, phone numbers and addresses never enter the repo. `backend/data/**` and `.env` files are gitignored, keep them so.
 4. **Secrets stay in the vault.** API keys, tokens, passwords, `TPH_MASTER_KEY` and keystore details never go to an AI prompt, a log line, a commit or the chat transcript. Ask the user to type secrets into the app or into `.env` themselves.
