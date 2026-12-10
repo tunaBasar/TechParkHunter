@@ -122,9 +122,14 @@ export function pickOption(opt: HTMLElement): void {
   guardedClick(opt);
 }
 
-export function closeCombo(el: HTMLElement): void {
+export function closeCombo(el: HTMLElement, hard = false): void {
   if (el.getAttribute("role") !== "combobox" && !reactSelectControl(el)) return;
   key(el, "Escape");
+  // Aç/kapa butonlu ARIA combobox Escape'i yok sayabilir: açık kaldıysa aynı butona bir kez daha bas.
+  if (hard && el.tagName !== "INPUT" && el.getAttribute("role") === "combobox" && el.getAttribute("aria-expanded") === "true") {
+    assertNotSubmit(el, "Açılır liste");
+    guardedClick(el);
+  }
 }
 
 /** Evet/Hayır buton grubunda bir seçeneğe basar. Gönderim/ileri kelimeli ya da form gönderici olmayan, grup üyesi buton. */

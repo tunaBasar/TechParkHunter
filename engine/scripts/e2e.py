@@ -10,6 +10,7 @@ Kullanım: cd backend && uv run python ../engine/scripts/e2e.py
 from __future__ import annotations
 
 import asyncio
+import os
 import base64
 import functools
 import http.server
@@ -103,13 +104,13 @@ def check(cond: bool, msg: str):
         failures.append(msg)
 
 
-async def new_page(browser):
+async def new_page(browser, live=False):
     ctx = await browser.new_context(viewport={"width": 1280, "height": 1800})
     await ctx.add_init_script(SHIM + "\n" + BUNDLE)
 
     async def route(r):
         host = r.request.url.split("/")[2] if "://" in r.request.url else ""
-        if host.split(":")[0] in ("127.0.0.1", "localhost"):
+        if host.split(":")[0] in ("127.0.0.1", "localhost") or (live and r.request.method == "GET"):
             await r.continue_()
         else:
             await r.abort()  # dış ağ yok: hiçbir şey gerçek siteye gitmez
@@ -282,17 +283,46 @@ async def run_user_focus(browser):
     await ctx.close()
 
 
+async def run_combo_user_touch(browser, url=None):
+    name = url or f"http://127.0.0.1:{PARENT_PORT}/react_select_synthetic.html"
+    print(f"[Liste bir kez açılır: kullanıcı metin alanına dokunup bırakır -> menü açılmaz] {name}")
+    ctx, page, navs, posts = await new_page(browser, live=bool(url))
+    await page.goto(name, wait_until="load")
+    await page.wait_for_timeout(1500)
+    m = fill_msg()
+    if url:
+        m["files"] = []  # canlı sayfa: dosya yükleme (S3 POST) yok
+    await send(page.main_frame, m)
+    await page.wait_for_timeout(7000)
+    menus = "() => Array.from(document.querySelectorAll('[role=listbox], [class*=\"menu-list\"], [class*=\"__menu\"]')).filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; }).length"
+    print("   ", await page.evaluate(menus.replace(".length", ".map(e => e.outerHTML.slice(0, 160))")))
+    check(await page.evaluate(menus) == 0, "doldurma sonrası açık menü yok")
+    txt = page.locator("input[type=text]:not([role=combobox]):not([class*=select]), input:not([type]):not([role=combobox]):not([class*=select])").first
+    await txt.click()
+    await page.keyboard.type("x")
+    await page.mouse.click(5, 5)
+    await page.wait_for_timeout(8000)
+    n = await page.evaluate(menus)
+    check(n == 0, f"kullanıcı dokunuşu sonrası 8 sn: görünür menü yok ({n})")
+    check(await page.evaluate("window.__submits") == 0, "hiç submit olayı yok")
+    check(not posts, f"POST isteği yok ({posts})")
+    await ctx.close()
+
+
 async def main():
     s1, s2 = serve(PARENT_PORT), serve(CHILD_PORT)
     try:
         async with async_playwright() as p:
             browser = await p.chromium.launch()
-            for name, (ats, mf, fs) in CASES.items():
+            for name, (ats, mf, fs) in ([] if os.environ.get("TPH_E2E_ONLY_COMBO") else CASES.items()):
                 await run_case(browser, name, ats, mf, fs)
             await run_iframe(browser)
             await run_easy_apply_submit(browser)
             await run_user_focus(browser)
             await run_user_submit(browser)
+            await run_combo_user_touch(browser)
+            if os.environ.get("TPH_E2E_LIVE"):
+                await run_combo_user_touch(browser, os.environ["TPH_E2E_LIVE"])
             await browser.close()
     finally:
         s1.shutdown()

@@ -85,6 +85,7 @@ export class Engine {
   private userKeys = new Set<string>();
   private comboOptions = new Map<string, string[]>();
   private comboTried = new Map<string, string>();
+  private comboAnswerRetry = new Set<string>();
   private pressTried = new Map<string, string>();
   private pressSource = new Map<string, Source>();
   /** Testler için: açılır liste işleri bitince çözülür. */
@@ -272,6 +273,11 @@ export class Engine {
     for (const it of (m.items || []) as { key: string; value: unknown }[]) {
       if (!it || typeof it.key !== "string") continue;
       this.server.set(it.key, it.value == null || it.value === "" ? null : String(it.value));
+      // Sorulan listeye gelen cevap: tek ek deneme hakkı (kullanıcı dokunmadıysa).
+      if (it.value && this.asked.has(it.key) && !this.comboAnswerRetry.has(it.key) && !this.userKeys.has(it.key)) {
+        this.comboAnswerRetry.add(it.key);
+        this.comboTried.delete(it.key);
+      }
     }
     this.waitingAnswers = false;
     const s = this.scanNow();
@@ -344,7 +350,7 @@ export class Engine {
       // Gölge kök içinde odak geçişleri belgeye focusin olarak ulaşmaz: motorun odağını burada kaydet.
       const now = this.deepActive();
       if (now && now !== prev && now !== this.doc.body) this.engineFocused = now;
-      if (userHeld && userHeld.isConnected && this.deepActive() !== userHeld) {
+      if (userHeld && userHeld.isConnected && !isComboEl(userHeld) && this.deepActive() !== userHeld) {
         this.writing++;
         try { userHeld.focus({ preventScroll: true } as FocusOptions); } catch { /* yok */ } finally { this.writing--; }
         this.engineFocused = null;
@@ -487,7 +493,8 @@ export class Engine {
         if (this.userKeys.has(f.key)) { this.addMissing(f); continue; }
         const r = this.resolve(f, s);
         const sig = r ? r.value : "";
-        if (this.comboTried.get(f.key) === sig) { this.addMissing(f); continue; }
+        if (this.comboTried.has(f.key)) { this.addMissing(f); continue; } // en çok bir açma denemesi
+        void sig;
         comboJobs.push({ f, r });
         continue;
       }
@@ -607,6 +614,7 @@ export class Engine {
     try {
       for (const { f, r } of jobs) {
         const el = f.el as unknown as HTMLElement;
+        if (this.userKeys.has(f.key) || this.comboTried.has(f.key) || this.userHolding()) { this.addMissing(f); continue; }
         if (deadOpens >= 2) { this.comboTried.set(f.key, r ? r.value : ""); this.addMissing(f); continue; } // açılmayan listeler: boşa bekleme
         this.comboTried.set(f.key, r ? r.value : "");
         this.writing++;
@@ -636,9 +644,14 @@ export class Engine {
             try { pickOption(opts[i]); picked = true; } catch { /* reddedildi */ } finally { this.writing--; }
           }
         }
-        if (!picked) { this.writing++; try { closeCombo(el); } finally { this.writing--; } }
+        if (!picked) await this.ensureClosed(f, el);
         await new Promise((res) => setTimeout(res, 150)); // menü kapanışı ve odak geri dönüşü otursun (odak sonda releaseFocus ile bırakılır)
         { const now = this.deepActive(); if (now && now !== this.doc.body && Date.now() - this.lastUserTouch >= USER_QUIET_MS) this.engineFocused = now; }
+        // Liste girdisinde odak kalmasın: sonraki dokunuş/odak dönüşü menüyü yeniden açmasın.
+        if (!this.userKeys.has(f.key) && Date.now() - this.lastUserTouch >= USER_QUIET_MS) {
+          const a = this.deepActive() as HTMLElement | null;
+          if (a && a !== this.doc.body && isComboEl(a)) { this.writing++; try { a.blur(); } catch { /* yok */ } finally { this.writing--; } this.engineFocused = null; }
+        }
         const v = fieldValue(f);
         if (picked && v) {
           this.seen.get(f.key)!.engine = v;
@@ -660,6 +673,29 @@ export class Engine {
     const s = this.scanNow();
     if (s.present) this.fillPass(s, true); else { this.sendResult(); this.stepLogic(s); }
   }
+
+  private comboOpen(el: HTMLElement): boolean {
+    if (el.getAttribute("aria-expanded") === "true") return true;
+    const lb = this.findListbox(el);
+    return !!lb && isVisible(lb);
+  }
+
+  /** Motorun açıp seçemediği menüyü kapatır; kullanıcı o listeye son 5 sn'de dokunduysa dokunmaz. */
+  private async ensureClosed(f: Field, el: HTMLElement) {
+    if (this.userKeys.has(f.key)) return;
+    this.writing++;
+    try { closeCombo(el); } finally { this.writing--; }
+    if (!(await this.waitFor(() => this.comboOpen(el) ? null : true, 300))) {
+      if (this.userKeys.has(f.key)) return;
+      this.writing++;
+      try { closeCombo(el, true); el.blur(); const a = this.deepActive() as HTMLElement | null; if (a && a !== this.doc.body && isComboEl(a)) a.blur(); }
+      catch { /* yok */ } finally { this.writing--; }
+      if (!(await this.waitFor(() => this.comboOpen(el) ? null : true, 300))) this.log.push(`combo_open_left:${f.key}`);
+    }
+  }
+
+  /** İç günlük (fill_result'a girmez). */
+  readonly log: string[] = [];
 
   /** Doldurma bitince odak motorun taşıdığı alanda kalmasın (telefonda klavye açılmasın).
    *  Yalnız motorun odakladığı öğe bırakılır; kullanıcı son 5 sn'de dokunduysa hiçbir şey yapılmaz. */
@@ -882,3 +918,10 @@ export class Engine {
 }
 
 export { ADAPTERS };
+
+/** Açılır liste girdisi: role=combobox, react-select girdisi ya da kapsayıcısı. Motor buraya odak geri vermez. */
+function isComboEl(el: Element): boolean {
+  if (el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete")) return true;
+  if (/react-select|select__input/.test(el.id + " " + ((el as HTMLElement).className || ""))) return true;
+  return !!el.closest?.('[class*="select__control"], [class*="-control"][class*="select"], [class*="select__container"], [class*="-container"] [class*="__input"]');
+}
