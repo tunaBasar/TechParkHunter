@@ -196,7 +196,6 @@ export const Job = z.object({
 export type Job = z.infer<typeof Job>;
 export const JobList = z.object({ jobs: z.array(Job), total: z.number() });
 export const ManualJobResult = z.object({ id: z.string(), existing: bool() });
-export const CollectResult = z.object({ collected: num(), new: num(), sources: anyDict.nullish() }).loose();
 export const EvaluateOne = z.object({ job_id: z.string(), ai_eval: AiEval });
 export const EvaluateBatch = anyDict;
 /** POST /jobs/evaluate {outdated:true}: kilit doluysa `skipped` metni gelir. */
@@ -245,23 +244,6 @@ export const CapturedNotification = z.object({
 });
 export type CapturedNotification = z.infer<typeof CapturedNotification>;
 export const CapturedNotifications = z.object({ items: z.array(CapturedNotification) });
-
-export const Company = z
-  .object({
-    id: id,
-    name: str(),
-    sector: str(),
-    source: str(),
-    source_name: str(),
-    description: str(),
-    website: str(),
-    contact_email: str(),
-    application_status: str(),
-    notes: str(),
-  })
-  .loose();
-export type Company = z.infer<typeof Company>;
-export const Companies = z.object({ companies: z.array(Company), total: z.number(), page: num(), per_page: num(), total_pages: num() });
 
 // --- başvuru paketi, başvuran ----------------------------------------------------
 export const Applicant = z.object({

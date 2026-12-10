@@ -60,7 +60,7 @@ Sihirbazı sonradan **Ben > Kurulum sihirbazı** ile yeniden açabilirsin.
 5. **Arama planı**: aynı ekranda **Hazırla**. Android uygulaması LinkedIn ve Indeed'de bu plana göre arar. İstersen **Elle yaz**.
 6. **Platformlar**: **Ben > Platformlar**. LinkedIn ve Indeed araması Android uygulamasından yapılır, LinkedIn için giriş gerekmez. Kariyer.net, Youthall gibi siteler buradan bağlanır.
 7. **İsteğe bağlı**:
-   - **Ayarlar > Gmail**: Gmail adresi ve Google uygulama şifresi girersen iş alarmı e-postaları okunur. Önerilen alarmlar **Ben > Kaynaklar** ekranında.
+   - **Ayarlar > Gmail**: Gmail adresi ve Google uygulama şifresi girersen iş alarmı e-postaları okunur. Önerilen alarmlar **Ben > Platformlar** ekranında.
    - **Ayarlar > Otomatik arama**: varsayılan kapalı. Açarsan sunucu seçtiğin saatlerde aramayı başlatır, LinkedIn ve Indeed aşaması uygulama açılınca tamamlanır. Günde en çok 3 saat.
 
 ## 4. Günlük kullanım

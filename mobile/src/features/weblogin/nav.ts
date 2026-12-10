@@ -34,14 +34,6 @@ export function isLoginUrl(url: string): boolean {
   return LOGIN_MARKERS.some((m) => u.includes(m));
 }
 
-/** Telefonda oturum kontrolü: oturum isteyen sayfa. null: bu site için kontrol yok. */
-export const PHONE_CHECK_URL: Record<string, string | null> = {
-  linkedin: 'https://www.linkedin.com/feed/',
-  indeed: 'https://tr.indeed.com/account/view',
-  kariyernet: 'https://www.kariyer.net/tum-ozgecmisler',
-  youthall: null,
-};
-
 /** "a.b.linkedin.com" -> "linkedin.com" (iki parçalı Türk alan adları dahil). */
 export function baseDomain(host: string): string {
   const parts = host.toLowerCase().split('.').filter(Boolean);

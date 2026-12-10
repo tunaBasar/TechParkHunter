@@ -95,15 +95,6 @@ def use_legacy():
         _current.reset(tok)
 
 
-@contextmanager
-def no_user():
-    tok = _current.set(None)
-    try:
-        yield
-    finally:
-        _current.reset(tok)
-
-
 # --- yollar -------------------------------------------------------------------
 
 def _raw(name: str) -> Any:

@@ -70,8 +70,7 @@ function RootStack() {
           <Stack.Screen name="profil" options={{ title: 'Arama Profili' }} />
           <Stack.Screen name="saglayicilar" options={{ title: 'Sağlayıcılar' }} />
           <Stack.Screen name="platformlar" options={{ title: 'Platformlar' }} />
-          <Stack.Screen name="kaynaklar" options={{ title: 'Kaynaklar ve alarmlar' }} />
-          <Stack.Screen name="firmalar" options={{ title: 'Teknokent firmaları' }} />
+          <Stack.Screen name="kaynaklar" options={{ headerShown: false }} />
           <Stack.Screen name="claude" options={{ title: 'Claude bağlayıcısı' }} />
           <Stack.Screen name="ayarlar" options={{ title: 'Ayarlar' }} />
           <Stack.Screen name="hesap" options={{ title: 'Hesap' }} />

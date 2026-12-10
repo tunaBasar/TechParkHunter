@@ -1,4 +1,4 @@
-"""Kalkan uçlar (canlı ekran, uzaktan giriş, sunucuda doldurma): 410 ve yetki kontrolü."""
+"""Silinen uçlar (canlı ekran, uzaktan giriş, sunucuda doldurma) artık yok; kalan canlı uçlar yetkili çalışır."""
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -7,7 +7,6 @@ from app.platform import auth
 from app.platform import secrets as secrets_mod
 from app.platform.db import set_db_path
 
-GONE = {"detail": "Bu özellik kalktı. Uygulamayı güncelle."}
 
 
 @pytest.fixture
@@ -40,11 +39,11 @@ CALLS = [("get", "/api/live/sessions", None), ("post", "/api/live/login", {"site
 
 
 @pytest.mark.parametrize("method,url,body", CALLS)
-def test_removed_endpoints_return_410(client, method, url, body):
+def test_removed_endpoints_are_gone(client, method, url, body):
     kw = {"json": body} if body is not None else {}
     assert getattr(client, method)(url, **kw).status_code == 401  # yetkisiz önce 401
     r = getattr(client, method)(url, headers=client.h, **kw)
-    assert r.status_code == 410 and r.json() == GONE
+    assert r.status_code in (404, 405)
 
 
 def test_live_ws_removed_and_kept_endpoints(client):

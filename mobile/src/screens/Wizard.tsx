@@ -12,9 +12,9 @@ import { space, useTheme } from '@/theme';
 import { Button, Card, Field, ListRow, Notice, Screen, Txt } from '@/ui';
 import { useToast } from '@/ui/Toast';
 import ProviderForm from './ProviderForm';
-import { SourceRow } from './Sources';
+import { SourceRow } from '@/features/platforms/SourcesSection';
 
-export const STEPS = ['Yapay zeka', 'Hayat Belgesi', 'Arama Profili', 'Kaynaklar'];
+export const STEPS = ['Yapay zeka', 'Hayat Belgesi', 'Arama Profili', 'Platformlar'];
 
 function Steps({ step }: { step: number }) {
   const { c } = useTheme();
@@ -30,7 +30,7 @@ function Steps({ step }: { step: number }) {
   );
 }
 
-/** İlk kurulum sihirbazı (web Wizard.jsx karşılığı): sağlayıcı, belge, profil, kaynaklar. */
+/** İlk kurulum sihirbazı (web Wizard.jsx karşılığı): sağlayıcı, belge, profil, platformlar. */
 export default function Wizard() {
   const router = useRouter();
   const toast = useToast();
@@ -119,7 +119,7 @@ export default function Wizard() {
       ) : null}
       {step === 3 ? (
         <>
-          <Txt variant="h1">Kaynaklar</Txt>
+          <Txt variant="h1">Platformlar</Txt>
           <Card style={{ paddingVertical: 0 }}>
             {sources.isError ? <Notice kind="err">{errMsg(sources.error)}</Notice> : null}
             {(sources.data?.sources ?? []).map((s) => (

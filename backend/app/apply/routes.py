@@ -6,14 +6,13 @@ import logging
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.apply import applicant as applicant_mod
 from app.apply import packets as pk
 
 log = logging.getLogger(__name__)
-GONE_MESSAGE = "Bu özellik kalktı. Uygulamayı güncelle."
 router = APIRouter()
 live_router = APIRouter()
 
@@ -117,32 +116,13 @@ async def packet_cv(packet_id: str):
     return FileResponse(path, media_type="application/pdf", filename=f"CV_{packet_id}.pdf")
 
 
-@router.post("/packets/{packet_id}/fill")
-async def fill_packet_gone(packet_id: str):
-    return _gone()
-
-
 @router.post("/packets/{packet_id}/applied")
 async def packet_applied(packet_id: str):
     _packet_or_404(packet_id)
     return await pk.mark_applied(packet_id, via="manual")
 
 
-def _gone() -> JSONResponse:
-    return JSONResponse({"detail": GONE_MESSAGE}, status_code=410)
-
-
-# --- Canlı uçlar: ekran ve uzaktan giriş kalktı (410), çerez ve site uçları duruyor ---
-
-@live_router.get("/sessions")
-async def live_sessions_gone():
-    return _gone()
-
-
-@live_router.post("/login")
-async def live_login_gone():
-    return _gone()
-
+# --- Canlı uçlar: çerez ve site uçları ---
 
 @live_router.get("/sites")
 async def live_sites():
@@ -244,12 +224,3 @@ async def live_cookies(body: CookiesBody):
     return {"ok": True, "site": body.site, "added": res["added"], "stored": True, "logged_in": res["logged_in"],
             "reason": res.get("reason", "error"), "rejected": rejected}
 
-
-@live_router.get("/{session_id}")
-async def live_info_gone(session_id: str):
-    return _gone()
-
-
-@live_router.delete("/{session_id}")
-async def live_close_gone(session_id: str):
-    return _gone()

@@ -22,6 +22,7 @@ import { connectButton, phoneLine, serverLine, type Tone } from './status';
 import { lastCollectText, stopLine } from '@/features/phonecollect/lastCollect';
 import { linkedinAllEmpty } from '@/features/phonecollect/run';
 import { ALL_EMPTY_TEXT } from '@/features/phonecollect/linkedin';
+import { AlertsSection, SourcesSection } from './SourcesSection';
 
 const TONE_COLOR = { ok: 'apply', warn: 'maybe', err: 'danger', info: 'muted' } as const;
 const TONE_ICON = { ok: 'checkmark-circle', warn: 'alert-circle', err: 'close-circle', info: 'ellipse-outline' } as const;
@@ -58,7 +59,15 @@ export default function PlatformsScreen() {
     [load],
   );
 
-  const refresh = useRefresh(() => Promise.all([sites.refetch(), status.refetch(), qc.invalidateQueries({ queryKey: ['phone-check'] })]));
+  const refresh = useRefresh(() =>
+    Promise.all([
+      sites.refetch(),
+      status.refetch(),
+      qc.invalidateQueries({ queryKey: ['phone-check'] }),
+      qc.invalidateQueries({ queryKey: ['sources'] }),
+      qc.invalidateQueries({ queryKey: ['alerts'] }),
+    ]),
+  );
 
   // Giriş ekranından dönünce durumları tazele.
   useFocusEffect(
@@ -92,6 +101,8 @@ export default function PlatformsScreen() {
         ))
       )}
       {status.isError ? <ErrorBox error={status.error} onRetry={() => status.refetch()} /> : null}
+      <SourcesSection />
+      <AlertsSection />
       {element}
     </Screen>
   );

@@ -34,10 +34,6 @@ def _load() -> dict:
     return data
 
 
-def reload_catalog() -> None:
-    _load.cache_clear()
-
-
 def catalog() -> dict:
     """GET /api/ai/recommendations gövdesi (kopya)."""
     data = _load()

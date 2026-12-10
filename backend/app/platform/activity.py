@@ -110,14 +110,6 @@ def collected_text(totals: dict[str, int]) -> str:
     return (", ".join(parts) + " ilan geldi") if parts else ""
 
 
-def count_today(kind: str, now: datetime | None = None) -> int:
-    init()
-    _, start, end = day_bounds(now)
-    with connect() as c:
-        return c.execute("SELECT COUNT(*) FROM activity_log WHERE kind=? AND at>=? AND at<?",
-                         (kind, start, end)).fetchone()[0]
-
-
 def provider_info() -> dict | None:
     """Değerlendirmeyi yapan sağlayıcı: {label, ok}; atanmamışsa None."""
     from app.ai.providers.registry import get_registry

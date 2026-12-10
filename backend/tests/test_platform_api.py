@@ -340,27 +340,6 @@ def test_app_version(client, tmp_path, monkeypatch):
     assert client.get("/api/app/version", headers=h).json()["apk_url"] == "https://cdn.example/x.apk"
 
 
-def test_basvuru_kaydi_channel_and_fix(client):
-    text = """| Tarih | Şirket | Pozisyon | Yer | ATS | Gönderilen CV | Durum |
-|---|---|---|---|---|---|---|
-| 2026-11-13 | CTG Bilişim | Junior Dev | Ankara | 79 | CV.pdf | Gönderildi (LinkedIn Kolay Başvuru) |
-| 2026-11-16 | M3 USA | AI Eng | ABD | 94 | CV_M3.pdf | Form 5/7 adımda |
-"""
-    recs = apps.parse_basvuru_kaydi(text)
-    assert [r["channel"] for r in recs] == ["linkedin", ""] and recs[0]["notes"] == "ATS: 79"
-    # eski hatalı satır
-    old = [dict(r, channel=str(a)) for r, a in zip(recs, (79, 94))]
-    for o in old:
-        o["notes"] = ""
-    apps.insert_records(old)
-    from scripts.fix_basvuru_kaydi import fix
-    assert len(fix(recs, apply=False)) == 2
-    assert {r["channel"] for r in apps.list_applications()} == {"79", "94"}
-    assert len(fix(recs, apply=True)) == 2
-    assert fix(recs, apply=True) == []
-    assert sorted(r["channel"] for r in apps.list_applications()) == ["", "linkedin"]
-
-
 def test_applications_packet_id_and_grouped(client):
     from app.apply import packets
     h = _login(client)

@@ -265,7 +265,6 @@ eklenmiştir. İlan özetinde `ats.signals` (bilgi amaçlı işaretler) vardır;
 | GET | `/api/jobs/{id}/packet` | ilanın son paketi (yoksa 404); `status` `generating\|ready\|failed\|applied` olana kadar yokla |
 | GET/PATCH | `/api/packets/{id}` | görüntüle / `{cover_letter?, answers?}` düzenle (doğrulayıcıdan geçmez; `edit_warnings` döner) |
 | GET | `/api/packets/{id}/cv.pdf` | ilana özel tek sayfa CV |
-| POST | `/api/packets/{id}/fill` | **KALDIRILDI (410 `{"detail": "Bu özellik kalktı. Uygulamayı güncelle."}`)**: sunucu tarayıcısıyla form doldurma kalktı; doldurma eklentide |
 | POST | `/api/packets/{id}/applied` | kullanıcı başvurduğunu bildirir (otomatik algılama da var) |
 | GET | `/api/live/sites` | `[{"site":"linkedin","label":"LinkedIn","login_url":"https://www.linkedin.com/login","cookie_urls":["https://www.linkedin.com"],"remote_login":true,"note":""}, ...]` (linkedin, indeed, kariyernet, youthall, secretcv). Ek alanlar (Faz B1): `server_reachable` (indeed false), `phone_collect` (indeed true), `check`: `"server"` (sunucu tarayıcısı kontrol eder: linkedin `/feed`, youthall `/tr/youth/applications/`) \| `"phone"` (yalnız telefon: indeed) \| `"none"` (robots.txt'e uyan güvenilir kontrol adresi yok: kariyernet, secretcv). `remote_login:false` ise sunucu tarayıcısından giriş desteklenmez ve `note` nedenini söyler (indeed: güvenlik kontrolü, ilanlar iş alarmı e-postalarından gelir, başvuru telefondan); diğer sitelerde `remote_login:true`, `note:""`. Kaynak: `backend/app/live/sites.py` |
 | POST | `/api/live/cookies` | `{"site","cookies":[{"name","value","url"}],"user_agent"?}` → `{"ok":true,"site","added":N,"rejected":M,"logged_in":true\|false\|null,"reason":"verified\|not_logged_in\|blocked\|no_check\|error"}` (`blocked`: site 403 verdi ya da başlıkta Cloudflare/"Security Check"/"Bir dakika" var, `logged_in` null; `no_check`: sitenin kontrol adresi yok; kontrol başarısızsa `error`; Playwright hatası/zaman aşımı/5xx'te bir kez yeniden denenir). Açık `kind=login` oturumları işlemden önce otomatik kapatılır; açık bir başvuru (`kind=apply`) oturumu varsa 409 `Açık bir başvuru oturumu var`. Yerel WebView çerezleri kalıcı tarayıcı profiline `add_cookies` ile eklenir. `url` (https) sitenin `cookie_urls` listesindeki bir adres olmalı, aksi çerez reddedilir. Bilinmeyen site / boş liste / hiç geçerli çerez yok: 400. Tarayıcı meşgul: 409 `Tarayıcı şu an meşgul, birazdan tekrar dene`. `logged_in`: oturum sayfası giriş sayfasına yönlenirse false, kontrol edilemezse null (`check` "server" olmayan sitelerde null/`no_check`). Sonuç kullanıcı DB'sine `last_check` olarak yazılır. Değerler loglanmaz/dönmez/DB'ye yazılmaz. |
@@ -273,10 +272,6 @@ eklenmiştir. İlan özetinde `ats.signals` (bilgi amaçlı işaretler) vardır;
 | POST | `/api/live/sites/{site}/check` | `{"site","logged_in":true\|false\|null,"reason":"verified\|not_logged_in\|blocked\|no_check\|error"}`; sunucu tarayıcısıyla kontrol, geçici hatada bir kez yeniden dener, sonucu `last_check` olarak saklar. `check:"none"` → 200 `no_check`. `check:"phone"` / `server_reachable:false` (indeed) → 409 + Türkçe açıklama. Bilinmeyen site 404, tarayıcı meşgul 409. |
 | GET | `/api/jobs/phone-sources` | `[{"site":"indeed","urls":["https://tr.indeed.com/jobs?q=...&sort=date&l=..."],"max_per_url":30}]`; kullanıcının `indeed` kaynak ayarındaki sorgu x şehirlerden (en fazla 30 adres). Sorgu yoksa `[]`. |
 | POST | `/api/jobs/ingest` | `{"site":"indeed","jobs":[{"external_id","title","company"?,"location"?,"url","description"?,"posted_at"?}]}` → `{"received","created","updated","skipped"}`. Site bilinen ve `phone_collect:true` olmalı (aksi 400); en fazla 200 ilan, alan uzunluk sınırları aşılırsa 422. `url` https ve sitenin alan adında olmalı, değilse (boş başlık, aynı istekte tekrar eden `external_id` de) `skipped`. Kayıt kaynağı `indeed_phone`, kullanıcının DB'si, ATS puanlama hattı; aynı `external_id` günceller (kullanıcı alanları korunur). |
-| GET | `/api/live/sessions` | **KALDIRILDI (410 `{"detail": "Bu özellik kalktı. Uygulamayı güncelle."}`)** |
-| GET/DELETE | `/api/live/{session_id}` | **KALDIRILDI (410 `{"detail": "Bu özellik kalktı. Uygulamayı güncelle."}`)** |
-| POST | `/api/live/login` | **KALDIRILDI (410 `{"detail": "Bu özellik kalktı. Uygulamayı güncelle."}`)**: uzaktan giriş kalktı, giriş yalnız telefondaki Platformlar ekranından çerez aktarımıyla (`/api/live/cookies`) |
-| WS | `/api/live/{session_id}?token=...` | **KALDIRILDI**: canlı ekran akışı yok, bağlantı reddedilir |
 
 Paket biçimi: `{id, job_id, status, lang, cv_path, cv_url, cv, cv_info, cover_letter, answers: [{key, question, answer, source: life_doc|profile|user}], removed: [{section, text, reasons}], warnings[], edit_warnings[], company_duplicate[], company, title, apply_url, error, user_edited, created_at, applied_at}`.
 Canlı oturumda sayfa yeni pencere/sekme açarsa (ör. "Google ile giriş") ekran akışı ve girdiler ona geçer, kapanınca önceki sayfaya dönülür. Sunucu günlüklerinde WebSocket `?token=` değeri `token=***` olarak maskelenir.
@@ -459,9 +454,11 @@ Eşleşme yoksa, adres boşsa ya da geçersizse `{"job_id": null}` (hata dönmez
 
 Geçersiz `stage` 400, kayıt yok ya da başka kullanıcının 404. Değişiklik `status` metnini bozmaz, yeni `stage_*` kolonları eski veritabanlarında kendiliğinden eklenir.
 
-### Kaldırılanlar (eski APK'lar için 410)
+### Kaldırıldı (2026-12-10)
 
-`POST /api/packets/{id}/fill`, `GET /api/live/sessions`, `GET|DELETE /api/live/{session_id}`, `POST /api/live/login` hepsi 410 ve `{"detail": "Bu özellik kalktı. Uygulamayı güncelle."}` döner. WS `/api/live/{session_id}` kalktı. Kalanlar: `/api/live/cookies`, `/api/live/sites`, `/api/live/sites/status`, `/api/live/sites/{site}/check`.
+Kod ve uç olarak silindi (önce 410 dönüyordu, artık 404/405): `POST /api/packets/{id}/fill`, `GET /api/live/sessions`,
+`GET|DELETE /api/live/{session_id}`, `POST /api/live/login`, WS `/api/live/{session_id}`. Kalanlar: `/api/live/cookies`,
+`/api/live/sites`, `/api/live/sites/status`, `/api/live/sites/{site}/check`.
 
 ## Bugün özeti, otomatik paket, başvuru adresi (`backend-d`)
 
@@ -501,7 +498,6 @@ Mevcut kayıtlar için (sunucuda, `backend/` içinde): `uv run python -m scripts
 - Alarm ayrıştırıcısı (`app/alerts/parser.py`): bağlantı metni CTA ise ("İlanı görüntüle", "View job", "Başvur", "Detayları gör"...) başlık sayılmaz; başlık, şirket, konum ilan kartındaki metinden alınır. Başlığı bulunamayan alarm ilanı kaydedilmez.
 - Kariyer.net alarm ilanları (robots.txt `/is-ilani/` yoluna izin veriyor; alınamazsa çekilmez) ilan başına tek istekle JSON-LD'den zenginleştirilir (`app/alerts/enrich.py`). Indeed'e dokunulmaz.
 - Ön süzgeç (`app/jobs/prefilter.py`): "US Only", "must reside in ..." gibi açık bölge kısıtı olan yeni ilanlar yapay zekaya gitmeden `status=skipped`, `ai_eval={decision:"skip", prefilter:true, reason}` olur. Kabul edilen bölgeler `prefilter_allowed_regions` ayarından gelir (varsayılan Türkiye, Worldwide, Anywhere, Europe, EMEA). Belirsiz ilan süzülmez.
-- Onarım: `cd backend && uv run python -m scripts.repair_jobs [--apply] [--user ID] [--limit N]` (varsayılan kuru çalışma, idempotent, silme yok).
 
 ## LinkedIn yalnız telefonda, arama planı (`search-plan`, 2026-12-09)
 
@@ -525,8 +521,6 @@ satırlarını genişletir; çakışmada bu bölüm geçerlidir.
   Kuyruktaki `linkedin_invite` onaylanırsa `rejected[].reason` "LinkedIn davetleri şimdilik kapalı (sunucuda LinkedIn
   oturumu yok)."; önceden onaylanmış davet gönderimde tarayıcı açılmadan `failed` + aynı `error`. Mail taslakları değişmedi.
   LinkedIn İK araması (sunucu tarayıcısı) da yapılmaz.
-- Tek seferlik temizlik (sunucuda, `backend/` içinde): `uv run python -m scripts.drop_linkedin_server_session [--apply]
-  [--user ID]`. Varsayılan kuru; kullanıcı başına `{cookies, state_keys, source_disabled}` sayıları yazar. İdempotent.
 
 ### `GET|PUT /api/search-plan`, `POST /api/search-plan/suggest`
 Plan nesnesi (kullanıcının DB'sinde, ayar `search_plan`):

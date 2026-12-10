@@ -134,11 +134,6 @@ def apply_links_from_page(page: str, site: str, page_url: str = "") -> list[str]
     return out
 
 
-def apply_link_from_page(page: str, site: str, page_url: str = "") -> str | None:
-    links = apply_links_from_page(page, site, page_url)
-    return links[0] if links else None
-
-
 def ats_links_from_text(text: str) -> list[str]:
     out: list[str] = []
     for href in re.findall(r"https?://[^\s\"'<>)]+", htmllib.unescape(text or "")):
@@ -148,11 +143,6 @@ def ats_links_from_text(text: str) -> list[str]:
                 and href not in out:
             out.append(href)
     return out
-
-
-def ats_link_from_text(text: str) -> str | None:
-    links = ats_links_from_text(text)
-    return links[0] if links else None
 
 
 # --- ATS panoları -----------------------------------------------------------------------
@@ -239,11 +229,6 @@ def _json(url: str, cache: dict):
         data = None
     cache[url] = data
     return data
-
-
-async def _sleep(delay: float) -> None:
-    if delay > 0:
-        await asyncio.sleep(delay)
 
 
 # Aynı host'a ardışık istekler arasında en az `delay` sn (eşzamanlı çözümde de nazik).

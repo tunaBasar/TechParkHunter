@@ -46,7 +46,7 @@ EMAIL = "smoke@ornek.test"
 NAME = "Smoke Test"
 
 ROUTES = ["/", "/basvurular", "/onay", "/ben", "/basvuran", "/hayat-belgesi", "/profil", "/saglayicilar",
-          "/kaynaklar", "/kayitli-cevaplar", "/tarayici", "/platformlar", "/firmalar", "/claude", "/ayarlar", "/ilan/smokejob1", "/ilan/smokejob2",
+          "/kayitli-cevaplar", "/tarayici", "/platformlar", "/claude", "/ayarlar", "/ilan/smokejob1", "/ilan/smokejob2",
           "/bildirimler", "/hesap", "/arkadaslar"]
 EMAIL2 = "arkadas@ornek.test"
 PASSWORD2 = "arkadas-parola-456"
@@ -420,10 +420,12 @@ def crawl(br, web, api, token, errors):
         errors.append("/platformlar: sunucu durumu görünmedi")
     if page.get_by_text("Kaynaklar sayfasından").count():
         errors.append("/platformlar: eski yanlış yönlendirme metni")
+    for t in ("Kaynaklar", "Önerilen iş alarmları"):
+        if not page.get_by_text(t, exact=True).count():
+            errors.append(f"/platformlar: '{t}' bölümü yok")
     check(page, "/platformlar", errors, "platformlar_detay")
-    current["route"] = "/kaynaklar platform bağlantısı"
+    current["route"] = "/kaynaklar yönlendirme"
     page.goto(web + "/kaynaklar", wait_until="networkidle")
-    page.get_by_text("Platformlar", exact=True).first.click()
     page.wait_for_url("**/platformlar", timeout=10000)
 
     current["route"] = "/onay etkileşim"

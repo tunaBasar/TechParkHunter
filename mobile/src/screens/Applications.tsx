@@ -13,12 +13,6 @@ import { READABLE } from '@/lib/layout';
 import { Button, Empty, ErrorBox, Field, Loading, Row, STAGES, Sheet, StageMark, Txt, tap } from '@/ui';
 import { useToast } from '@/ui/Toast';
 
-/** Eski çağıranlar için: serbest metin durumdan aşama adı. */
-export const statusOf = (s: string): [string, Stage] => {
-  const st = stageOf({ status: s });
-  return [STAGES.find((x) => x.key === st)!.label, st];
-};
-
 const AppRow = memo(function AppRow({ a, onOpen }: { a: Application; onOpen: (a: Application) => void }) {
   const { c } = useTheme();
   return (

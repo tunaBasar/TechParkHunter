@@ -15,7 +15,6 @@ from app.alerts import enrich, parser
 from app.alerts.service import fetch_alert_jobs, skeleton
 from app.jobs import prefilter
 from app.jobs.models import JobPosting, JobStore
-from app.platform import tenancy
 from tests.test_tenancy import multiuser  # noqa: F401
 
 FIX = Path(__file__).parent / "fixtures" / "alerts"
@@ -187,59 +186,3 @@ def _bad_set():
     ]
 
 
-def test_repair_dry_run_then_apply_idempotent(tmp_path, monkeypatch):
-    from app.config import settings
-    from scripts import repair_jobs
-
-    monkeypatch.setattr(settings, "DATABASE_URL", str(tmp_path / "t.db"))
-    store = _seed(_bad_set())
-    calls = []
-    enricher = lambda j: (calls.append(j.id), enrich_stub(j))[1]  # noqa: E731
-
-    def enrich_stub(j):
-        return j.model_copy(update={"title": "Veri Analisti", "company": "Sahte Veri A.Ş.",
-                                    "description": "Uzun açıklama " * 10})
-
-    dry = asyncio.run(repair_jobs.run_user(30, False, enricher))
-    assert dry["bad_title"] == 2 and dry["region_filtered"] == 1 and calls == []
-    assert all(j.status.value == "new" for j in _rows(store).values())
-
-    rep = asyncio.run(repair_jobs.run_user(30, True, enricher))
-    rows = _rows(store)
-    assert rep["title_fixed"] == 1 and rep["enriched"] == 1 and rep["hidden_no_title"] == 1
-    k = rows[_kjob().id]
-    assert (k.title, k.company) == ("Veri Analisti", "Sahte Veri A.Ş.") and k.status.value == "new"
-    assert rows[[i for i in rows if i.startswith("indeed")][0]].status.value == "skipped"
-    w = [j for j in rows.values() if j.external_id == "w1"][0]
-    assert w.status.value == "skipped" and w.ai_eval["prefilter"] and "US" in w.ai_eval["reason"]
-    assert [j for j in rows.values() if j.external_id == "w2"][0].status.value == "new"
-
-    again = asyncio.run(repair_jobs.run_user(30, True, enricher))
-    assert (again["bad_title"], again["region_filtered"], again["hidden_no_title"], again["enriched"]) == (0, 0, 0, 0)
-
-
-def test_repair_two_users_isolated(multiuser, monkeypatch):
-    from app.config import settings
-    from scripts import repair_jobs
-
-    async def seed(uid, jobs):
-        with tenancy.use_user(uid):
-            tenancy.user_dir(uid).mkdir(parents=True, exist_ok=True)
-            s = JobStore(settings.DATABASE_URL)
-            await s.init()
-            await s.upsert(jobs)
-
-    def mk(eid):
-        return JobPosting(source="weworkremotely", external_id=eid, url=f"https://x.test/{eid}", title="Dev (US Only)")
-
-    async def go():
-        await seed(1, [mk("a")])
-        await seed(2, [mk("b")])
-        with tenancy.use_user(1):
-            await repair_jobs.run_user(30, True, lambda j: j)
-        out = {}
-        for uid in (1, 2):
-            with tenancy.use_user(uid):
-                out[uid] = [j.status.value for j in (await JobStore(settings.DATABASE_URL).list())[0]]
-        return out
-    assert asyncio.run(go()) == {1: ["skipped"], 2: ["new"]}

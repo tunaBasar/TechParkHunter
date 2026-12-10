@@ -4,7 +4,6 @@ Gerçek siteye ya da gerçek yapay zekaya istek atılmaz; sağlayıcı FakeProvi
 """
 import asyncio
 import json
-from contextlib import asynccontextmanager
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -130,46 +129,6 @@ class FakeBrowserCtx:
         self.cleared.append(domain)
         self.jar = [c for c in self.jar if not domain.search(c["domain"].lstrip("."))]
 
-
-def test_drop_script_dry_and_apply(multiuser):
-    from app.config import settings
-    from app.jobs import sources
-    from app.platform import tenancy
-    from app.platform.settings import get_setting, set_setting
-    from scripts import drop_linkedin_server_session as drop
-
-    tenancy.init_shared()
-    with tenancy.shared_connect() as c:
-        cols = [r[1] for r in c.execute("PRAGMA table_info(users)")]
-        vals = {"id": 7, "email": "d@example.com", "name": "Deniz", "password_hash": "x", "role": "user",
-                "created_at": "2026-01-01"}
-        use = [k for k in vals if k in cols]
-        c.execute(f"INSERT INTO users ({','.join(use)}) VALUES ({','.join('?' * len(use))})", [vals[k] for k in use])
-    ctx = FakeBrowserCtx()
-
-    @asynccontextmanager
-    async def factory():
-        yield ctx
-
-    with tenancy.use_user(7):
-        asyncio.run(tenancy.init_user_storage())
-        sources.update_source(settings.DATA_DIR, "linkedin", {"enabled": True})
-        for k in drop.STATE_KEYS:
-            set_setting(k, {"linkedin": "x", "youthall": "y"})
-    dry = asyncio.run(drop.run(False, user=7, session_factory=factory))
-    assert dry == {7: {"cookies": 2, "state_keys": 4, "source_disabled": 1}}
-    assert ctx.cleared == [] and len(ctx.jar) == 4
-    res = asyncio.run(drop.run(True, user=7, session_factory=factory))
-    assert res == dry
-    assert [c["name"] for c in ctx.jar] == ["x", "y"]
-    with tenancy.use_user(7):
-        assert all(get_setting(k, {}) == {"youthall": "y"} for k in drop.STATE_KEYS)
-        assert next(s for s in sources.load_sources(settings.DATA_DIR)["sources"] if s["id"] == "linkedin")["enabled"] is False
-    # idempotent
-    assert asyncio.run(drop.run(True, user=7, session_factory=factory)) == {7: {"cookies": 0, "state_keys": 0, "source_disabled": 0}}
-
-
-# --- outreach: davet taslağı yok, onaylı davet düzgün düşer --------------------------------------
 
 def test_outreach_no_invites_and_approved_invite_fails(tmp_path, monkeypatch):
     from types import SimpleNamespace

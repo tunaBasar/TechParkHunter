@@ -299,8 +299,6 @@ def test_duplicate_company_and_double_apply(client, env):
     client.post(f"/api/jobs/{job.id}/packet")
     p = _wait_packet(client, job.id)
     assert p["company_duplicate"] and any("daha önce" in w for w in p["warnings"])
-    r = client.post(f"/api/packets/{p['id']}/fill", json={})
-    assert r.status_code == 410 and r.json() == {"detail": "Bu özellik kalktı. Uygulamayı güncelle."}
     # elle başvuruldu bildirimi
     r = client.post(f"/api/packets/{p['id']}/applied")
     assert r.json()["status"] == "applied" and r.json()["applied_at"]

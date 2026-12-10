@@ -1,57 +1,42 @@
+/** Platformlar ekranının kaynak aç/kapa ve iş alarmı bölümleri (eski Kaynaklar ekranı). */
 import { View } from 'react-native';
-import { useRouter, type Href } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
 import type { Alert, Source } from '@/api/schemas';
 import { fmtDateTime } from '@/lib/format';
-import { useAction, useRefresh } from '@/lib/hooks';
+import { useAction } from '@/lib/hooks';
 import { space } from '@/theme';
-import { Button, Card, Empty, ErrorBox, ListRow, Loading, Pill, Row, Screen, SectionTitle, Toggle, Txt } from '@/ui';
+import { Button, Card, Empty, ErrorBox, Loading, Pill, Row, SectionTitle, Toggle, Txt } from '@/ui';
 
 export function SourceRow({ s, onToggle }: { s: Source; onToggle: (v: boolean) => void }) {
   const lastRun = s.last_run as { at?: string; status?: string; found?: number } | null | undefined;
   return (
-    <View style={{ paddingVertical: space.md, gap: space.sm }}>
-      <Row>
-        <View style={{ flex: 1 }}>
-          <Txt weight="600">{s.name || s.id}</Txt>
-          <Txt variant="tiny" muted>
-            {s.needs_browser ? (s.session === 'logged_in' ? 'Oturum açık' : 'Giriş gerekli') : 'Girişsiz'}
-            {lastRun?.at ? `, son: ${fmtDateTime(lastRun.at)}` : ''}
-          </Txt>
-        </View>
-        <Toggle value={s.enabled} onChange={onToggle} label={`${s.name} kaynağı`} />
-      </Row>
-    </View>
+    <Row style={{ paddingVertical: space.md }}>
+      <View style={{ flex: 1 }}>
+        <Txt weight="600">{s.name || s.id}</Txt>
+        {lastRun?.at ? <Txt variant="tiny" muted>{`Son: ${fmtDateTime(lastRun.at)}`}</Txt> : null}
+      </View>
+      <Toggle value={s.enabled} onChange={onToggle} label={`${s.name} kaynağı`} />
+    </Row>
   );
 }
 
-export default function Sources() {
-  const router = useRouter();
+export function useSourceToggle() {
   const qc = useQueryClient();
-  const src = useQuery({ queryKey: ['sources'], queryFn: api.jobs.sources });
-  const al = useQuery({ queryKey: ['alerts'], queryFn: api.alerts.list });
-  const refresh = useRefresh(() => Promise.all([src.refetch(), al.refetch()]));
-
-  const toggle = useAction(({ id, enabled }: { id: string; enabled: boolean }) => api.jobs.setSource(id, { enabled }), {
+  return useAction(({ id, enabled }: { id: string; enabled: boolean }) => api.jobs.setSource(id, { enabled }), {
     invalidate: [['sources']],
     onError: () => {
       void qc.invalidateQueries({ queryKey: ['sources'] });
     },
   });
-  const decide = useAction(({ a, ok }: { a: Alert; ok: boolean }) => api.alerts.decide(a.id, ok), {
-    invalidate: [['alerts']],
-  });
+}
 
-  const alerts = al.data?.alerts ?? [];
-  const suggested = alerts.filter((a) => a.status === 'proposed');
-  const active = alerts.filter((a) => a.status === 'active' || a.status === 'approved');
-
+export function SourcesSection() {
+  const src = useQuery({ queryKey: ['sources'], queryFn: api.jobs.sources });
+  const toggle = useSourceToggle();
   return (
-    <Screen refresh={refresh} keyboard={false}>
-      <Card style={{ paddingVertical: 0 }}>
-        <ListRow icon="link-outline" title="Platformlar" chevron onPress={() => router.push('/platformlar' as Href)} />
-      </Card>
+    <>
+      <SectionTitle>Kaynaklar</SectionTitle>
       {src.isLoading ? (
         <Loading rows={3} />
       ) : src.isError ? (
@@ -59,15 +44,25 @@ export default function Sources() {
       ) : (
         <Card style={{ paddingVertical: 0 }}>
           {(src.data?.sources ?? []).map((s) => (
-            <SourceRow
-              key={s.id}
-              s={s}
-              onToggle={(enabled) => toggle.mutate({ id: s.id, enabled })}
-            />
+            <SourceRow key={s.id} s={s} onToggle={(enabled) => toggle.mutate({ id: s.id, enabled })} />
           ))}
         </Card>
       )}
+    </>
+  );
+}
 
+export function AlertsSection() {
+  const al = useQuery({ queryKey: ['alerts'], queryFn: api.alerts.list });
+  const decide = useAction(({ a, ok }: { a: Alert; ok: boolean }) => api.alerts.decide(a.id, ok), {
+    invalidate: [['alerts']],
+  });
+  const alerts = al.data?.alerts ?? [];
+  const suggested = alerts.filter((a) => a.status === 'proposed');
+  const active = alerts.filter((a) => a.status === 'active' || a.status === 'approved');
+
+  return (
+    <>
       <SectionTitle>Önerilen iş alarmları</SectionTitle>
       {al.isLoading ? (
         <Loading rows={2} />
@@ -105,6 +100,6 @@ export default function Sources() {
           </Card>
         </>
       ) : null}
-    </Screen>
+    </>
   );
 }

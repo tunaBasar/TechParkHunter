@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { qs, request, requestBlob } from './client';
+import { qs, request } from './client';
 import * as S from './schemas';
 
 export type UploadFile = { uri: string; name: string; mimeType?: string | null; file?: Blob | null };
@@ -49,9 +49,7 @@ export const api = {
   secrets: {
     list: () => get('/secrets', S.Secrets),
     put: (name: string, value: string) => send('PUT', `/secrets/${encodeURIComponent(name)}`, S.Secret, { value }),
-    remove: (name: string) => request('DELETE', `/secrets/${encodeURIComponent(name)}`, S.Ok),
   },
-  exportZip: () => requestBlob('/export'),
   importZip: (f: UploadFile) => request('POST', '/import', S.ImportResult, { form: fileForm(f) }),
   applications: () => get('/applications', S.Applications),
   activityToday: () => get('/activity/today', S.Activity),
@@ -95,7 +93,6 @@ export const api = {
     evalStats: () => get('/jobs/eval-stats', S.EvalStats),
     manual: (data: { url?: string; text?: string; title?: string; company?: string; location?: string }) =>
       send('POST', '/jobs/manual', S.ManualJobResult, data),
-    collect: () => send('POST', '/jobs/collect', S.CollectResult, { sources: null }),
     sources: () => get('/jobs/sources', S.SourcesResp),
     setSource: (id: string, data: { enabled?: boolean }) => send('PUT', `/jobs/sources/${id}`, z.unknown(), data),
     outreach: (id: string, data: { force?: boolean; ensure_packet?: boolean } = {}) =>
@@ -108,7 +105,6 @@ export const api = {
     uploadNotifications: (items: { package: string; app: string; title: string; text: string; posted_at: string }[]) =>
       send('POST', '/alerts/notifications', z.unknown(), { items }),
   },
-  companies: (params: { search?: string; page?: number; per_page?: number }) => get(`/companies/${qs(params)}`, S.Companies),
   applicant: {
     get: () => get('/applicant', S.Applicant),
     put: (values: Record<string, string>) => send('PUT', '/applicant', S.Applicant, { values }),
@@ -116,10 +112,8 @@ export const api = {
   packets: {
     forJob: (jobId: string) => get(`/jobs/${encodeURIComponent(jobId)}/packet`, S.Packet),
     create: (jobId: string, force = false) => send('POST', `/jobs/${encodeURIComponent(jobId)}/packet`, S.Packet, { force }),
-    get: (id: string) => get(`/packets/${id}`, S.Packet),
     patch: (id: string, data: { cover_letter?: string; answers?: S.Answer[] }) => send('PATCH', `/packets/${id}`, S.Packet, data),
     applied: (id: string) => send('POST', `/packets/${id}/applied`, S.Packet),
-    cvPath: (id: string) => `/packets/${id}/cv.pdf`,
   },
   live: {
     sites: () => get('/live/sites', S.LiveSites),

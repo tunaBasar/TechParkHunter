@@ -16,4 +16,3 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 }
 
 export const useTheme = () => useContext(ThemeCtx);
-export const palettes = { light, dark };

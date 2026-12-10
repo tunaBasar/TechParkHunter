@@ -195,10 +195,6 @@ AI_SYSTEM = (
 )
 
 
-def find_job_sync_ref(job_id: str | None) -> str | None:
-    return job_id or None
-
-
 async def resolve_job(job_id: str | None, url: str):
     """job_id ile, yoksa URL eşleşmesiyle ilanı bulur."""
     store = pk.job_store()

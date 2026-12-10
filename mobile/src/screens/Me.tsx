@@ -21,8 +21,6 @@ export const FRIENDS: [Href, string, IconName, string] = ['/arkadaslar' as Href,
 const SYSTEM: [Href, string, IconName, string][] = [
   ['/saglayicilar', 'Sağlayıcılar', 'hardware-chip-outline', ''],
   ['/platformlar' as Href, 'Platformlar', 'link-outline', ''],
-  ['/kaynaklar', 'Kaynaklar', 'radio-outline', ''],
-  ['/firmalar', 'Teknokent firmaları', 'business-outline', ''],
   ['/claude', 'Claude bağlayıcısı', 'extension-puzzle-outline', ''],
   ['/ayarlar', 'Ayarlar', 'settings-outline', ''],
   ['/kurulum', 'Kurulum sihirbazı', 'rocket-outline', ''],

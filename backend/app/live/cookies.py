@@ -163,10 +163,6 @@ def load_last_checks() -> dict:
     return dict(get_setting(LAST_CHECK_KEY, {}) or {})
 
 
-async def check_logged_in(context, site: str) -> bool | None:
-    return (await check_login(context, site))[0]
-
-
 async def import_cookies(site: str, cookies: list[dict], *, headless: bool | None = None) -> dict:
     """BrowserBusy fırlatabilir. Dönüş: {added, logged_in, reason}.
 
