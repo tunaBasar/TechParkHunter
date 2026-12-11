@@ -25,7 +25,9 @@ git archive --format=tar HEAD mobile | tar -x -C "$BUILD_TMP"
 ln -s "$ROOT/mobile/node_modules" "$BUILD_TMP/mobile/node_modules"
 (
   cd "$BUILD_TMP/mobile"
-  npx expo export -p web --output-dir dist
+  # --clear: Metro önbelleği eski geçici dizinin yolunu tutarsa paket rotasız çıkar ("No routes found").
+  npx expo export -p web --output-dir dist --clear
+  grep -lqF '"./_layout.tsx"' dist/_expo/static/js/web/entry-*.js || { echo "Web paketinde rotalar yok, yayın durduruldu." >&2; exit 1; }
 )
 DIST="$BUILD_TMP/mobile/dist"
 
