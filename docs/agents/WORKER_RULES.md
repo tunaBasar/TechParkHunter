@@ -691,3 +691,25 @@ bulalım, bunları prompta örnek olarak gömelim."
   yapay zeka kokan her cümleyi ve gerekçesini listeler, düzeltilmiş metni verir.
 - `backend/scripts/eval_writing.py`: sahte Hayat Belgesi (Deniz Yılmaz) ve 3 uydurma firma ile gerçek sağlayıcıdan
   taslak üretir, denetim sonuçlarıyla yazdırır. Testlerde gerçek sağlayıcı yok.
+
+## Tek APK, bildirim yakalamalı (2026-12-11 10:50)
+
+Kullanıcı: "Tek bir sürümümüz olsun, bildirimli ve bildirimsiz değil."
+
+Karar: tek APK, NotificationListenerService HER ZAMAN içinde (kullanıcı bildirim yakalamayı istiyor, uygulama izni kendisi
+ister). Bedeli: ilk kurulumda Play Protect taramasını bir kez duraklatmak; README ve indirme sayfası bunu tek yerde anlatır.
+- Mobil: `TPH_NOTIFY_LISTENER` bayrağı ve `extra.notifyListener` kalkar; `modules/tph-notify/app.plugin.js` app.config.ts'de
+  her zaman listede. `notifyCaptureEnabled()` kalkar ya da her zaman true; Ayarlar'daki "Bildirimleri yakala" bölümü her
+  zaman görünür. Güncelleme kontrolü `?variant=` göndermez; varyant mantığı ve "Bu sürüm bildirimleri yakalar..." satırı
+  kalkar, güncelleme kartı yalnız sürüm ve notları gösterir. Sürüm 1.5.0 (versionCode 16).
+- Sunucu: `/api/app/version` tek kayıt döner `{version, apk_url, notes, published_at}`. Eski istemciler için uyum: yanıtta
+  `apk_url_notify` = apk_url, `variant: "notify"` ve `notify: {version, apk_url, notes}` aynı değerlerle kalır (eski
+  standart sürüm bu sayede Play Protect satırını gösterir, eski bildirimli sürüm aynı APK'yı alır). `?variant=` yok sayılır.
+  `app_variant` ayarı artık etkisiz: PUT'ta kabul edilir ama kullanılmaz (400 vermez), GET'te dönmez. latest.json'da
+  `notify` bloğu yazılmaz; okurken varsa yok sayılır.
+- `deploy/publish_apk.sh <apk> <ver> "<notlar>"`: tek APK; `techparkhunter-<ver>.apk`, `techparkhunter.apk` ve eski
+  bağlantılar için `bildirimli.apk` sembolik bağlantısı aynı dosyaya; son 3 sürüm kalır; `--notify-only` ve 4. argüman
+  kalkar (verilirse anlaşılır hata). Eski `bildirimli-*.apk` dosyalarını silmez.
+- İndirme sayfası ve README: tek indirme bağlantısı, Play Protect'i bir kez duraklat, kur, yeniden aç; bildirim izni için
+  kısıtlı ayarlar rehberi. "Bildirimli sürüm" sözü hiçbir kullanıcı metninde kalmaz.
+- Derleme makineyi yormasın: koordinatör derlemeyi `nice -n 19 ionice -c3` ve `--max-workers=2` ile, tek sefer yapar.
