@@ -665,3 +665,29 @@ Sözleşme (önceki kampanya bölümünü günceller):
 - Mobil: "N taslak hazırla" öncesi tek satır "38 firma · Claude yazar ve inceler" (sağlayıcı adı useAiName). Şablon onayı
   penceresi: neden satırı, şablonun konu ve gövdesi, "Şablonla hazırla" / "Vazgeç". İlerleme "Claude 12/38". Kuyrukta
   kampanya taslağında küçük durum: "İncelendi", "İncelendi · 2 düzeltme" ya da "Şablon".
+
+## Yazım kalitesi: örnekli istem, yapay zeka kokusu sıfır (2026-12-11 10:06)
+
+Kullanıcı: "Maillerin özellikle AI slop olmaması gerekiyor. Gerekirse internetten cover letter ve mail örnekleri
+bulalım, bunları prompta örnek olarak gömelim."
+
+- Web metinleri istemlere ve repoya kopyalanmaz (telif, repo herkese açık, model örneği kopyalar). Bunun yerine
+  internetteki işe alımcı rehberlerinden çıkarılan ilkelerle ÖZGÜN örnekler yazılır: sahte kişi Deniz Yılmaz, uydurma
+  firmalar. Kaynak URL'leri yalnız modül yorumunda listelenir.
+- Yeni modül `backend/app/ai/style/fewshot.py`: görev başına (outreach, cover_letter, answers) ve dil başına (tr, en)
+  2-3 iyi örnek + 1 kötü örnek ve neden kötü olduğu. `examples_block(task, lang) -> str` ve
+  `reviewer_rubric(lang) -> str` dışa açılır. `router.build_system` WRITING_TASKS için bloğu ekler; başında "Bu örnekler
+  başka bir kişiye ait. Olgularını, firma adlarını, cümlelerini kullanma. Yalnız uzunluk, ton ve yapıyı al." yazar.
+- İlkeler: outreach 60-120 kelime, konu satırı firma + rol + en güçlü gerçek olgu; ilk cümle doğrudan kim olduğun ve ne
+  istediğin; tek somut kanıt (proje, sayı, teknoloji, bağlantı); firmaya dair tek somut ve doğru bağ (yalnız verilen firma
+  bilgisinden); küçük ve net bir istek; kapanış bir satır. Ön yazı 150-250 kelime, aynı ilkeler, ilandaki 1-2 gereksinimi
+  Hayat Belgesindeki olguyla eşleştir. Cümle uzunluğu değişken, tek tip coşku yok, iltifat yok.
+- `checker.py` yasaklı listeleri araştırmadan gelen kalıplarla genişler (ör. "I hope this email finds you well",
+  "I came across", "eager to contribute", "valuable asset", "throughout my career", "what drew me"; Türkçe karşılıkları
+  "umarım iyisinizdir", "karşıma çıktı", "bünyenizde", "aramıza katılmak", "uzun süredir takip ediyorum", "vizyonunuz",
+  "misyonunuz", "başarınıza katkı"). Few-shot örneklerle 6 kelimelik örtüşme ve örneklere özgü olguların (uydurma firma
+  ve proje adları) çıktıda görünmesi sorun sayılır.
+- İnceleme çağrısı (`validate`, kampanya) `reviewer_rubric(lang)` kullanır: işe alan kişi gözüyle 30 saniyede okur,
+  yapay zeka kokan her cümleyi ve gerekçesini listeler, düzeltilmiş metni verir.
+- `backend/scripts/eval_writing.py`: sahte Hayat Belgesi (Deniz Yılmaz) ve 3 uydurma firma ile gerçek sağlayıcıdan
+  taslak üretir, denetim sonuçlarıyla yazdırır. Testlerde gerçek sağlayıcı yok.
