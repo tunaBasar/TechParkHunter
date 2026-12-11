@@ -8,7 +8,7 @@ import { errMsg } from '@/lib/format';
 import { MIN_PW, validateRegister, validateSetup } from '@/lib/account';
 import { DEFAULT_SERVER, normalizeServer } from '@/lib/storage';
 import { Button, Field, Notice, Screen, Stack, Txt } from '@/ui';
-import { space } from '@/theme';
+import { space, useTheme } from '@/theme';
 
 /**
  * Giriş: sunucu adresi (değiştirilebilir) -> GET /auth/status ->
@@ -18,6 +18,7 @@ import { space } from '@/theme';
 export default function Login() {
   const auth = useAuth();
   const insets = useSafeAreaInsets();
+  const { c } = useTheme();
   const [server, setServer] = useState(auth.server || DEFAULT_SERVER);
   const [editing, setEditing] = useState(false);
   // Web'de sunucu aynı köken; adres alanı yalnızca "Gelişmiş" altında.
@@ -66,7 +67,9 @@ export default function Login() {
     <View style={{ flex: 1, paddingTop: insets.top }}>
       <Screen>
         <View style={styles.head}>
-          <Image source={require('../../assets/icon.png')} style={styles.logo} accessibilityIgnoresInvertColors accessible={false} />
+          <View style={[styles.logo, { backgroundColor: c.primary }]}>
+            <Image source={require('../../assets/android-icon-foreground.png')} style={styles.logoImg} accessibilityIgnoresInvertColors accessible={false} />
+          </View>
           <Txt variant="h1">TechPark Hunter</Txt>
           {setup || register ? <Txt muted>{setup ? 'Yönetici hesabı' : 'Yeni hesap'}</Txt> : null}
         </View>
@@ -163,7 +166,11 @@ export default function Login() {
             </Stack>
           </View>
         ) : null}
-        {!advanced ? <Button small kind="ghost" title="Sunucu adresini değiştir" onPress={() => setAdvanced(true)} style={{ alignSelf: 'flex-start' }} /> : null}
+        {!advanced ? (
+          <View style={styles.box}>
+            <Button small kind="ghost" title="Sunucu adresini değiştir" onPress={() => setAdvanced(true)} style={{ alignSelf: 'flex-start' }} />
+          </View>
+        ) : null}
         {!editing && status.isLoading ? <Txt muted>Sunucuya bağlanılıyor</Txt> : null}
       </Screen>
     </View>
@@ -172,6 +179,7 @@ export default function Login() {
 
 const styles = StyleSheet.create({
   head: { alignItems: 'flex-start', gap: space.xs, marginTop: space.xxl, marginBottom: space.md, width: '100%', maxWidth: 420, alignSelf: 'center' },
-  logo: { width: 40, height: 40, borderRadius: 8, marginBottom: space.md },
+  logo: { width: 40, height: 40, borderRadius: 8, marginBottom: space.md, overflow: 'hidden' },
+  logoImg: { width: 56, height: 56, marginLeft: -8, marginTop: -8 },
   box: { width: '100%', maxWidth: 420, alignSelf: 'center' },
 });

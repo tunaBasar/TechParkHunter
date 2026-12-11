@@ -14,7 +14,7 @@ function googleServicesFile(): string | undefined {
   return fs.existsSync(abs) && fs.statSync(abs).isFile() ? abs : undefined;
 }
 
-const INK = '#22406B';
+const INK = '#4F46E5';
 const PLEX = './node_modules/@expo-google-fonts/ibm-plex-sans';
 
 export default ({ config }: ConfigContext): ExpoConfig => {
