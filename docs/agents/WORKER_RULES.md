@@ -713,3 +713,19 @@ ister). Bedeli: ilk kurulumda Play Protect taramasını bir kez duraklatmak; REA
 - İndirme sayfası ve README: tek indirme bağlantısı, Play Protect'i bir kez duraklat, kur, yeniden aç; bildirim izni için
   kısıtlı ayarlar rehberi. "Bildirimli sürüm" sözü hiçbir kullanıcı metninde kalmaz.
 - Derleme makineyi yormasın: koordinatör derlemeyi `nice -n 19 ionice -c3` ve `--max-workers=2` ile, tek sefer yapar.
+
+## Teknokent kampanyası: seçilenleri toplu tara (2026-12-11 15:05)
+
+Kullanıcı: "Teknokent kampanyasında neden toplu tarama yok, seçtiklerimi toplu tarayayım."
+
+- Sunucu: `POST /api/campaign/scan {slugs: [..]}` 202. Tek iş (kind "scan") parkları SIRAYLA tarar; mevcut tek tarama
+  kilidi aynen (başka tarama sürüyorsa 409, Türkçe neden). Bilinmeyen slug 404, boş liste 400, en çok 30 park, yinelenen
+  slug tekilleşir. `GET /api/campaign/jobs/current` ek alanlar: `parks_total`, `parks_done`, `current_park {slug, name}`,
+  mevcut `done/total` o parkın firma ilerlemesi; `results: [{slug, name, found, new, with_email, error?}]` her park
+  bitince eklenir. Bir parkın hatası işi durdurmaz, o parkın sonucuna `error` yazılır, sıradakine geçilir. Durdur tüm işi
+  durdurur; biten parkların verisi ve `mark_scanned` kalır, iş `cancelled` biter. `POST /parks/{slug}/scan` uyum için
+  kalır ve `slugs: [slug]` ile aynı yolu kullanır. Kişiye özel değer yok; her kullanıcı kendi firmalarına yazar.
+- Mobil (Campaign.tsx): park satırlarındaki seçim kutuları zaten var. Seçim varken alt çubukta "N parkı tara" düğmesi
+  ("N taslak hazırla"nın yanında). Çalışırken tek satır: "2/5 · Teknopark İzmir · 34/96" + çubuk + Durdur; satır başına
+  "Tara" düğmesi kalır ama tarama sürerken pasif. Bitince özet: "5 park tarandı · 120 yeni firma · 38 e-postalı", hata
+  varsa "1 park taranamadı" dokununca park adı ve hata. Sonra seçim kalır ki aynı seçimle taslak hazırlanabilsin.
