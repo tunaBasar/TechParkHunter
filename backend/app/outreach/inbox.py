@@ -23,11 +23,27 @@ BOUNCE_SUBJECT = re.compile(r"(delivery status notification|undeliver|delivery h
                             r"mail delivery failed|teslim edilemedi|gönderilemedi)", re.I)
 AUTO_SUBJECT = re.compile(r"(out of office|automatic reply|auto[- ]?reply|autoreply|otomatik yanıt|"
                           r"ofis dışında|izinde|yanıt: otomatik)", re.I)
+# Kişisel posta sağlayıcıları: alan adı eşleşmesi yalnız şirket alan adlarında yapılır.
+FREE_MAIL = {"gmail.com", "googlemail.com", "hotmail.com", "outlook.com", "live.com", "yahoo.com",
+             "yandex.com", "yandex.com.tr", "icloud.com", "me.com", "proton.me", "protonmail.com", "msn.com"}
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 
 
-def classify(msg, our_addresses: set[str]) -> dict:
-    """{"kind": reply|bounce|auto_reply|other, "address", "subject", "message_id"}"""
+def company_domains(addresses: set[str]) -> dict[str, str]:
+    """{alan adı: yazdığımız adres} (kişisel posta sağlayıcıları hariç)."""
+    out: dict[str, str] = {}
+    for a in sorted(addresses):
+        dom = a.rsplit("@", 1)[-1]
+        if "@" in a and dom not in FREE_MAIL:
+            out.setdefault(dom, a)
+    return out
+
+
+def classify(msg, our_addresses: set[str], domains: dict[str, str] | None = None) -> dict:
+    """{"kind": reply|bounce|auto_reply|other, "address", "subject", "message_id", "matched"}
+
+    `matched`: yazdığımız adres. Cevap başka bir adresten gelse de (info@ yerine ik@) aynı şirket
+    alan adındaysa o maile eşlenir."""
     sender = parseaddr(str(msg.get("From", "")))[1].lower()
     subject = str(msg.get("Subject", ""))
     info = {"kind": "other", "address": sender, "subject": subject,
@@ -41,8 +57,11 @@ def classify(msg, our_addresses: set[str]) -> dict:
             return info
     auto = str(msg.get("Auto-Submitted", "no")).lower() != "no" or msg.get("X-Autoreply") \
         or str(msg.get("Precedence", "")).lower() in ("auto_reply", "bulk", "junk") or AUTO_SUBJECT.search(subject)
+    dom = sender.rsplit("@", 1)[-1]
     if sender in our_addresses:
         info["kind"] = "auto_reply" if auto else "reply"
+    elif domains and dom in domains:
+        info.update(kind="auto_reply" if auto else "reply", matched=domains[dom])
     elif auto:
         info["kind"] = "auto_reply"
     return info
@@ -123,13 +142,15 @@ def process_messages(msgs: list, outbox: Path) -> dict:
     from app.platform.db import connect
     store.init()
     ours = _our_addresses(outbox)
+    domains = company_domains(ours)
     counts = {"reply": 0, "bounce": 0, "auto_reply": 0, "other": 0, "new_replies": []}
     for msg in msgs:
-        info = classify(msg, ours)
+        info = classify(msg, ours, domains)
         with connect() as c:
             if c.execute("SELECT 1 FROM outreach_inbox WHERE message_id=?", (info["message_id"],)).fetchone():
                 continue
-        addr, kind = info["address"], info["kind"]
+        kind = info["kind"]
+        addr = info.get("matched") or info["address"]
         item = next((i for i in store.list_items("email") if i["to_addr"].lower() == addr and i["status"] in
                      ("sent", "replied", "bounced")), None) if addr else None
         stamp = store.now_iso()
@@ -145,11 +166,8 @@ def process_messages(msgs: list, outbox: Path) -> dict:
                 store.update(item["id"], {"status": "bounced", "error": "Mail geri döndü (teslim edilemedi)."})
                 _update_application(item["id"], "Mail geri döndü")
             _note_company(addr, f"[{store.today()}] Mail geri döndü")
-            outbox.mkdir(parents=True, exist_ok=True)
-            bounced = outbox / "bounced.txt"
-            if addr not in (bounced.read_text(encoding="utf-8").lower() if bounced.exists() else ""):
-                with bounced.open("a", encoding="utf-8") as f:
-                    f.write(f"{addr}  # outreach gelen kutusu {store.today()}\n")
+            from app.email.history import record_bounce
+            record_bounce(outbox, addr, f"gelen kutusu {store.today()}")
         counts[kind] += 1
         with connect() as c:
             c.execute("INSERT OR IGNORE INTO outreach_inbox VALUES (?,?,?,?,?,?,?)",

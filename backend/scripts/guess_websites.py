@@ -15,13 +15,10 @@ yanlış olanları silebilir, sonra find_emails'e --websites-file ile verebilirs
 
 import argparse
 import json
-import re
-import unicodedata
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-from app.ai.email_template_v2 import short_company_name
+from app.campaign import websites as _web
 from scripts.common import (
     EXCLUDED_SOURCES,
     OUTBOX_DIR,
@@ -32,69 +29,15 @@ from scripts.common import (
     update_company,
 )
 
-TLDS = [".com.tr", ".com", ".net", ".io", ".ai", ".tech", ".co"]
-UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
-# Çok genel marka kelimeleri: bunlarla tahmin yapılmaz (yanlış şirkete gitme riski).
-TOO_GENERIC = {"data", "ceo", "meta", "norm", "soho", "pointer", "ted", "large", "level",
-               "drama", "the", "yes", "time", "room", "ege", "pia", "global", "nh", "12",
-               "dijital", "digital", "delta", "nature", "patron", "lime", "mage", "zentech",
-               "cevher", "arete", "yada", "metadata", "innovia", "iber", "cntr", "dmed",
-               "vinter", "ennova", "meha", "polisome", "smart", "akilli", "teknoloji", "tech",
-               "soft", "sistem", "inovasyon", "merkez", "proje", "nesan", "ruff"}
-# Sayfa Türkçe bir şirket sitesi mi? (yabancı/alakasız sitelerde marka kelimesi
-# tesadüfen geçebilir; nature.com, semafor.com gibi)
-TR_MARKERS = ("hakkimizda", "iletisim", "turkiye", "izmir", "isparta", "ankara", "kocaeli",
-              "antalya", "teknopark", "teknokent", "anonim", "sirketi", "yazilim")
-
-
-def ascii_slug(text: str) -> str:
-    text = text.replace("ı", "i").replace("İ", "I")
-    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-z0-9]", "", text.lower())
-
-
-def brands_of(name: str) -> list[str]:
-    short = short_company_name(name)
-    first = ascii_slug(short.split()[0]) if short else ""
-    whole = ascii_slug(short)
-    out = []
-    for cand in (whole, first):
-        if len(cand) >= 4 and cand not in TOO_GENERIC and cand not in out:
-            out.append(cand)
-    return out
-
-
-def fetch(url: str) -> str | None:
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=10) as r:
-            if r.status >= 400:
-                return None
-            return r.read(300_000).decode("utf-8", "ignore")
-    except Exception:
-        return None
+# Mantık app/campaign/websites.py'de (uygulamadaki kampanya taraması da onu kullanır).
+# Betik eski davranışı korumak için kendi şehir işaretlerini de verir.
+TR_MARKERS = _web.TR_MARKERS + ("izmir", "isparta", "ankara", "kocaeli", "antalya", "yazilim")
+brands_of = _web.brands_of
+fetch = _web.fetch
 
 
 def check(brands: list[str]) -> str | None:
-    for brand in brands:
-        url = _check_one(brand)
-        if url:
-            return url
-    return None
-
-
-def _check_one(brand: str) -> str | None:
-    for tld in TLDS:
-        for host in (f"www.{brand}{tld}", f"{brand}{tld}"):
-            html = fetch(f"https://{host}")
-            if not html:
-                continue
-            text = ascii_slug(re.sub(r"<[^>]+>", " ", html[:200_000]))
-            turkish = tld.endswith(".tr") or any(m in text for m in TR_MARKERS)
-            if brand in text and turkish:
-                return f"https://{host}"
-            break  # alan adı açıldı ama marka geçmiyor → bu TLD'yi bırak
-    return None
+    return _web.check(brands, fetch=fetch, markers=TR_MARKERS)
 
 
 def recheck(conn, path: str) -> None:

@@ -23,7 +23,13 @@ from app.outreach import store
 log = logging.getLogger(__name__)
 
 DAILY_KEY = {"email": "daily_email_limit", "linkedin_invite": "daily_invite_limit"}
-GAP_SECONDS = (120.0, 300.0)
+GAP_SECONDS = (120.0, 300.0)  # LinkedIn davetleri arası
+EMAIL_GAP_SECONDS = (60.0, 120.0)  # mailler arası (scripts/send_batch ile aynı)
+
+
+def default_gap(type: str, rand=random.uniform) -> float:
+    lo, hi = EMAIL_GAP_SECONDS if type == "email" else GAP_SECONDS
+    return rand(lo, hi)
 
 RESTRICTION_MARKERS = {
     "weekly_limit": ("weekly invitation limit", "weekly limit", "haftalık davet", "haftalık sınır",
@@ -369,13 +375,12 @@ async def run_queue(*, sleep=asyncio.sleep, gap=None, email_service=None, driver
     lock = _get_lock()
     if lock.locked():
         return {"sent": 0, "running": True}
-    gap = gap or (lambda: random.uniform(*GAP_SECONDS))
     sent = 0
     async with lock:
         first = True
         while (it := next_item()) is not None:
             if not first:
-                await sleep(gap())
+                await sleep(gap() if gap else default_gap(it["type"]))
                 if (it := next_item()) is None:
                     break
             first = False

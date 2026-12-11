@@ -290,7 +290,7 @@ created_at, approved_at, sent_at, reply_at}`. `status`: `draft` (onay bekler), `
 
 | Yöntem | Yol | Açıklama |
 |---|---|---|
-| GET | `/api/queue?type=email\|linkedin_invite&status=` | varsayılan: `draft,approved,sending,failed`; `status=all` hepsi |
+| GET | `/api/queue?type=email\|linkedin_invite&status=&campaign=true\|false` | varsayılan: `draft,approved,sending,failed`; `status=all` hepsi; `campaign=true` yalnız Teknokent kampanyası taslakları. Öğede `campaign: bool`, `campaign_park: slug`, `draft_source: "ai"\|"template"\|""`, `review: {ok, issues, revised} \| null` |
 | PATCH | `/api/queue/{id}` | `{subject?, body?, to_addr?, without_note?}` yalnızca taslak/hatalıyı düzenler (409 aksi halde); `{"status":"draft"}` onaylı ve gönderilmemişi geri çeker |
 | DELETE | `/api/queue/{id}` | siler (gönderilmiş/gönderilmekte olan silinemez, 409) |
 | POST | `/api/queue/approve` | `{"ids": [...]}` → `{queued, ids, rejected: [{id, reason}], progress}`. Doğrulanan taslaklar `approved` olur ve arka planda sırayla gönderilir |
@@ -789,3 +789,98 @@ Zorunlu ön yazı alanı boşsa (metin alanı ya da dosya alanı) engel tek ad `
 kalır, engel sayılmaz. Telefon parti ekranında bu engelin yanında "Ön yazı yaz" gösterir: uç bitince bağlamı yeniden
 alır, formu yeniden doldurur (dosya alanına ön yazı düz metin `.txt` olarak), motor yeni `complete` yollar; tamamsa ve
 `auto_submit` açıksa `batch_submit` akışı sürer. Parti kartı başlamadan önce tek satır: `"13 ilan · 13 CV"`.
+
+
+## Teknokent kampanyası (`campaign-backend`, 2026-12-11)
+
+Betiklerin (`import_park`, `guess_websites`, `find_emails`, `send_batch`, `log_reply`) işi uygulamada. Mantık
+`backend/app/campaign/` servislerinde; betikler aynı fonksiyonları çağırır. Firmalar ortak (shared.db + her kullanıcıya
+dağıtım), e-posta/cevap/geri dönüş kullanıcıya göre. Kişiye özel değer koda gömülü değil: süzgeçler `campaign_settings`
+ayarından, metin Başvuran bilgileri + Hayat Belgesi + Arama planından.
+
+### `GET /api/campaign/parks`
+Hazır site tanımları (`app/scraping/sites/*.yaml`) + uygulamadan eklenenler (`custom: true`).
+```json
+[{"slug": "ornek_teknokent", "name": "Örnek Teknokent", "city": "Örnekşehir", "firms": 120, "with_email": 64,
+  "emailed": 12, "replied": 2, "bounced": 1, "last_scan_at": "2026-12-11T07:00:00+00:00", "custom": true}]
+```
+`emailed`: kuyruktan gönderilmiş ya da başvuru durumu `not_applied` olmayan; `replied`/`bounced`: kuyruk durumu, gelen
+kutusu notu ya da `bounced.txt`.
+
+### `POST /api/campaign/parks/{slug}/scan` (gövdesiz) -> 202 iş
+Liste sayfası (hazır tanımda kazıma motoru, eklenen parkta genel liste okuyucu; detay sayfasının faaliyet metni
+`description`'a yazılır), site tahmini, e-posta bulma. Sunucuda aynı anda tek tarama: başka tarama ya da kullanıcının kendi
+taslak işi sürüyorsa 409. Park yoksa 404.
+
+### `GET /api/campaign/jobs/current`, `POST /api/campaign/jobs/current/cancel`
+Kullanıcının son işi (tarama ya da taslak). İş yoksa `state: "idle"`, `id: null`. Durdur çalışan işi `cancelled` yapar.
+```json
+{"id": "a1b2c3d4e5f6", "kind": "scan", "slug": "ornek_teknokent", "state": "running", "phase": "emails",
+ "done": 7, "total": 40, "detail": "E-posta adresleri aranıyor (7/40)", "error": "",
+ "started_at": "2026-12-11T07:00:00+00:00", "finished_at": null,
+ "result": {"found": 120, "new": 8, "websites": 5, "emails": 3}}
+```
+`kind`: `scan` | `draft`. `state`: `idle|running|done|cancelled|limited|error`. Tarama `phase`: `list|websites|emails`;
+taslak `phase`: `write|review`, `detail` "Claude yazıyor (3/12)" / "İnceleniyor (3/12)",
+`result: {prepared, ids, revised, remaining, reason?}`.
+
+### `POST /api/campaign/parks` (Teknokent ekle)
+```json
+{"name": "Örnek Teknokent", "city": "Örnekşehir", "list_url": "https://park.example.com/firmalar/",
+ "detail_pattern": "/firma/", "dry_run": true}
+```
+`detail_pattern` isteğe bağlı (yoksa liste sayfasındaki linklerden tahmin). `dry_run: true` -> önizleme, kaydetmez:
+```json
+{"found": 10, "detail_pattern": "/firma/",
+ "sample": [{"name": "Delta Savunma A.Ş.", "website": "https://www.delta.example.com",
+             "email": "ik@delta.example.com", "detail_url": "https://park.example.com/firma/delta"}]}
+```
+`dry_run: false` -> 201 park nesnesi (`GET /parks` biçimi), tanım shared.db `campaign_parks`'a, oluşturan kullanıcıyla.
+400 geçersiz ad/adres, 409 aynı slug, 502 liste sayfası okunamadı.
+
+### `POST /api/campaign/prepare`
+```json
+{"slugs": ["ornek_teknokent"], "limit": 20, "use_template": false}
+```
+Süzgeç nedenleri (`skipped`, anahtarlar hep var): `no_email` geçerli adres yok, `bounced` geri dönmüş ya da bekletilen
+adres, `already_emailed` daha önce yazıldı/kuyrukta var, `applied` aynı firmaya başvuruldu, `suspicious` şüpheli adres
+(app/email/checks), `out_of_city` şehir dışı, `irrelevant` ilgisiz sektör (ad + sektör + faaliyet alanında anahtar kelime
+yok; ad dışında bilgi yoksa elenmez). Yanıt hep 200, `mode`'a göre:
+
+- Sağlayıcı kullanılabilir: ilk firma uçta yazılır, kalanı arka plan işinde (en çok 2 eşzamanlı çağrı). Her firma için
+  ayrı `outreach` yazım çağrısı + finalize_text, sonra ayrı, bağımsız `validate` inceleme çağrısı (yazım mesajları yok;
+  yalnız taslak + firma + Hayat Belgesi). Düzeltme bir kez uygulanır ve yeniden finalize_text'ten geçer.
+  ```json
+  {"mode": "ai", "job_id": "a1b2c3d4e5f6", "candidates": 12, "calls_estimate": 24,
+   "skipped": {"no_email": 30, "bounced": 1, "already_emailed": 4, "applied": 2, "suspicious": 3,
+               "out_of_city": 0, "irrelevant": 9}}
+  ```
+  İş ortasında sınır: yazılanlar kalır, iş `state: "limited"`, `result.remaining`, `result.reason`.
+- Sağlayıcı yok, sınırda ya da ilk çağrı 429: hiçbir taslak yazılmaz.
+  ```json
+  {"mode": "needs_template_consent", "reason": "Claude'un kullanım sınırı doldu, 14:00'da yeniden açılır.",
+   "candidates": 12, "skipped": {"no_email": 30, "...": 0},
+   "template": {"subject": "Backend Developer başvurusu - Deniz Yılmaz", "body": "Merhaba Alfa ekibi,\n\n..."}}
+  ```
+- `use_template: true`: yapay zekasız şablon taslaklar (`draft_source: "template"`, `review: null`).
+  ```json
+  {"mode": "template", "prepared": 12, "ids": [41, 42], "skipped": {"no_email": 30, "...": 0}}
+  ```
+Taslaklar Onay kuyruğuna `type: email`, `campaign_park: <slug>`, ek: kullanıcının ana CV'si. Gönderim mevcut onay +
+gönderici: günlük `daily_email_limit`, mailler arası rastgele 60-120 sn. 409: Başvuran bilgilerinde ad yok ya da kullanıcının
+kampanya işi sürüyor. 404: bilinmeyen park.
+
+### Ayar `campaign_settings` (`GET/PUT /api/settings`)
+```json
+{"campaign_settings": {"cities_office": ["Örnekşehir"], "allow_remote": true, "sector_filter": true,
+  "extra_keywords": ["simülasyon"], "keywords": ["Backend Developer", "Python", "simülasyon"], "customized": true}}
+```
+Kayıt yoksa varsayılan: ofis şehirleri Arama planındaki yerinde/her biçim yerler, `allow_remote` planda uzaktan yer varsa.
+`keywords` salt okunur: plan anahtar kelimeleri + Hayat Belgesi becerileri + `extra_keywords`. PUT yalnız
+`cities_office` (en çok 20), `allow_remote`, `sector_filter`, `extra_keywords` (en çok 30), öğe 1-80 karakter; hatada 400.
+`null` varsayılana döner.
+
+### Gelen kutusu (mevcut `POST /api/outreach/inbox/check`)
+Cevap kampanya mailiyle adresinden ya da aynı şirket alan adından (kişisel posta sağlayıcıları hariç) eşleşir: öğe
+`replied`, Başvurularım'da durum "Cevap geldi" (aşama `replied`). Geri dönüş: öğe `bounced`, adres `bounced.txt`'e (betikler
+de aynı dosyayı kullanır) ve bir daha önerilmez.

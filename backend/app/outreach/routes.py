@@ -24,11 +24,12 @@ def _public(item: dict) -> dict:
 
 
 @router.get("/queue")
-async def list_queue(type: Optional[str] = None, status: Optional[str] = None):
+async def list_queue(type: Optional[str] = None, status: Optional[str] = None,
+                     campaign: Optional[bool] = None):
     if type and type not in store.TYPES:
         raise HTTPException(400, "Geçersiz tür.")
     statuses = None if status == "all" else tuple(status.split(",")) if status else store.PENDING
-    return [_public(i) for i in store.list_items(type, statuses)]
+    return [_public(i) for i in store.list_items(type, statuses, campaign=campaign)]
 
 
 @router.get("/queue/progress")

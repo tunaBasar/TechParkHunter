@@ -80,3 +80,19 @@ def record_sent(outbox_dir: Path, item: dict) -> None:
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(path)
+
+
+def record_bounce(outbox_dir: Path, address: str, note: str = "") -> bool:
+    """Geri dönen adresi bounced.txt'e ekler (zaten varsa eklemez). Kampanya ve send_batch bu
+    adresi bir daha önermez. Eklendiyse True."""
+    address = (address or "").strip().lower()
+    if not address:
+        return False
+    outbox_dir = Path(outbox_dir)
+    path = outbox_dir / "bounced.txt"
+    if address in load_address_file(path):
+        return False
+    outbox_dir.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(f"{address}  # {note}\n" if note else f"{address}\n")
+    return True

@@ -39,7 +39,10 @@ CREATE_SQL = [
         sent_at TEXT DEFAULT '',
         sent_day TEXT DEFAULT '',
         reply_at TEXT DEFAULT '',
-        updated_at TEXT
+        updated_at TEXT,
+        campaign TEXT DEFAULT '',
+        review TEXT DEFAULT '',
+        draft_source TEXT DEFAULT ''
     )""",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_oq_dedupe ON outreach_queue(dedupe_key) WHERE dedupe_key != ''",
     """CREATE TABLE IF NOT EXISTS outreach_contacts (
@@ -78,6 +81,11 @@ def init(db_path: str | None = None) -> None:
     with connect(db_path) as c:
         for sql in CREATE_SQL:
             c.execute(sql)
+        cols = {r[1] for r in c.execute("PRAGMA table_info(outreach_queue)")}
+        # Teknokent kampanyası: park slug'ı, bağımsız inceleme sonucu (JSON), "ai" | "template"
+        for col in ("campaign", "review", "draft_source"):
+            if col not in cols:
+                c.execute(f"ALTER TABLE outreach_queue ADD COLUMN {col} TEXT DEFAULT ''")
 
 
 def _row(r: sqlite3.Row | None) -> dict | None:
@@ -86,6 +94,10 @@ def _row(r: sqlite3.Row | None) -> dict | None:
     d = dict(r)
     d["warnings"] = json.loads(d.get("warnings") or "[]")
     d["without_note"] = bool(d.get("without_note"))
+    d["campaign_park"] = d.get("campaign") or ""
+    d["campaign"] = bool(d["campaign_park"])
+    d["review"] = json.loads(d["review"]) if d.get("review") else None
+    d["draft_source"] = d.get("draft_source") or ""
     d["to"] = d["to_addr"] or " · ".join(x for x in (d["contact_name"], d["contact_title"]) if x) or d["profile_url"]
     return d
 
@@ -97,10 +109,11 @@ def create_item(item: dict) -> int | None:
         "type": item["type"], "status": "draft", "job_id": "", "job_title": "", "company": "",
         "company_key": "", "tk_company_id": "", "contact_name": "", "contact_title": "",
         "to_addr": "", "profile_url": "", "subject": "", "body": "", "attachment": "",
-        "without_note": 0, "lang": "tr", "dedupe_key": "",
+        "without_note": 0, "lang": "tr", "dedupe_key": "", "campaign": "", "draft_source": "",
     }
     values.update({k: v for k, v in item.items() if k in values or k == "warnings"})
     values["warnings"] = json.dumps(item.get("warnings") or [], ensure_ascii=False)
+    values["review"] = json.dumps(item["review"], ensure_ascii=False) if item.get("review") else ""
     values["without_note"] = int(bool(values["without_note"]))
     values["created_at"] = values["updated_at"] = now_iso()
     cols = ",".join(values)
@@ -120,9 +133,11 @@ def get(item_id: int) -> dict | None:
 
 
 def list_items(type: str | None = None, statuses: tuple[str, ...] | None = None,
-               job_id: str | None = None) -> list[dict]:
+               job_id: str | None = None, campaign: bool | None = None) -> list[dict]:
     init()
     where, params = [], []
+    if campaign is not None:
+        where.append("COALESCE(campaign,'') != ''" if campaign else "COALESCE(campaign,'') = ''")
     if type:
         where.append("type=?"); params.append(type)
     if statuses:

@@ -23,6 +23,8 @@ DEFAULTS: dict[str, Any] = {
     "app_variant": "standard",
     # Toplu başvuruda motor, form TAMAM ise kendisi gönderebilir (yalnız parti onayıyla).
     "batch_auto_submit": False,
+    # Teknokent kampanyası süzgeçleri; None: Arama planından türetilir (app/campaign/config.py).
+    "campaign_settings": None,
 }
 
 # Kaldırılan ayarlar: uca gelirse yok sayılır, GET'te dönmez.

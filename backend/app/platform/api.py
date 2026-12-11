@@ -22,7 +22,10 @@ router = APIRouter()
 def _settings_view() -> dict:
     from app.apply import easy_apply as ea
 
-    return {**all_settings(), "easy_apply_remaining_today": ea.status()["remaining_today"]}
+    from app.campaign import config as campaign_config
+
+    return {**all_settings(), "easy_apply_remaining_today": ea.status()["remaining_today"],
+            "campaign_settings": campaign_config.effective()}
 
 
 @router.get("/settings")
@@ -60,6 +63,12 @@ def update_settings(body: dict[str, Any]):
                 raise HTTPException(400, "batch_auto_submit true ya da false olmalı.")
         elif k == "easy_apply_min_interval_sec":
             v = ea.clamp_interval(v)
+        elif k == "campaign_settings":
+            from app.campaign import config as campaign_config
+            try:
+                v = campaign_config.validate(v)
+            except campaign_config.CampaignSettingsError as exc:
+                raise HTTPException(400, str(exc)) from None
         set_setting(k, v)
     return _settings_view()
 

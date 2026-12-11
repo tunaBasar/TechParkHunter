@@ -12,6 +12,7 @@ import argparse
 import json
 from datetime import datetime
 
+from app.email.history import record_bounce
 from scripts.common import OUTBOX_DIR, db_connect, load_companies, update_company
 
 
@@ -41,8 +42,7 @@ def main() -> None:
     today = f"{datetime.now():%d.%m.%Y}"
     text = f"[{today}] MAIL GERİ DÖNDÜ: {args.bounce}" if args.bounce else f"[{today}] CEVAP: {args.note}"
     if args.bounce:
-        with open(OUTBOX_DIR / "bounced.txt", "a", encoding="utf-8") as fh:
-            fh.write(email + "\n")
+        record_bounce(OUTBOX_DIR, email)  # uygulamanın gelen kutusu da aynı kaydı kullanır
     for cid in ids:
         c = companies[cid]
         notes = ((c.get("notes") or "") + " | " + text).strip(" |")

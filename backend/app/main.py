@@ -9,6 +9,7 @@ from app.config import settings
 from app.api.deps import get_db, get_job_store
 from app.alerts import routes as alerts_routes
 from app.outreach import routes as outreach_routes
+from app.campaign import routes as campaign_routes
 from app.apply import routes as apply_routes
 from app.api.routes import ai, companies, core_ai, jobs, scraping, search_plan
 from app.mcp import routes as mcp_routes, server as mcp_server
@@ -24,6 +25,7 @@ async def lifespan(app: FastAPI):
     from app.platform import tenancy
 
     tenancy.init_shared()
+    campaign_routes.init()
     pending = tenancy.legacy_layout_pending()
     if pending:
         logger.error(pending)
@@ -82,6 +84,7 @@ app.include_router(alerts_routes.router, prefix="/api/alerts", tags=["alerts"])
 from app.search import routes as search_routes  # noqa: E402
 app.include_router(search_routes.router, prefix="/api/search", tags=["search"])
 app.include_router(outreach_routes.router, prefix="/api", tags=["outreach"])
+app.include_router(campaign_routes.router, prefix="/api/campaign", tags=["campaign"])
 core_ai.include(app)
 apply_routes.include(app)
 app.include_router(mcp_routes.router, prefix="/api/mcp", tags=["mcp"])
