@@ -199,6 +199,83 @@ def test_scan_job_progress_lock_and_cancel(client, monkeypatch):
     assert client.post(f"/api/campaign/parks/{slug}/scan", headers=_h(tb)).status_code == 202
 
 
+def test_bulk_scan_order_errors_cancel_and_limits(client, monkeypatch):
+    a, b = _two_users(client)
+    ta, tb = a["token"], b["token"]
+    s1 = _add_park(client, ta, "ZZ Bir Park")["slug"]
+    s2 = _add_park(client, ta, "ZZ Iki Park")["slug"]
+    s3 = _add_park(client, ta, "ZZ Uc Park")["slug"]
+    from app.storage.models import Company
+
+    order = []
+    gate = {"hold": None}
+
+    async def fake_list(park, on_progress, cancelled):
+        order.append(park["slug"])
+        if park["slug"] == s2:
+            raise RuntimeError("liste okunamadı")
+        if park["slug"] == gate["hold"]:
+            on_progress(1, 5)
+            await asyncio.sleep(30)
+        return [Company(id=f"{park['slug']}_x", name="Alfa Yazılım", website="https://alfa.example.com")]
+
+    async def fake_guess(name, city):
+        return None
+
+    async def fake_email(site):
+        return "ik@alfa.example.com"
+
+    monkeypatch.setattr(scan, "list_companies", fake_list)
+    monkeypatch.setattr(scan, "guess_website", fake_guess)
+    monkeypatch.setattr(scan, "find_email", fake_email)
+    H = _h(ta)
+    assert client.post("/api/campaign/scan", json={"slugs": []}, headers=H).status_code == 400
+    assert client.post("/api/campaign/scan", json={"slugs": [s1, "yok_boyle"]}, headers=H).status_code == 404
+    assert client.post("/api/campaign/scan", json={"slugs": [f"p{i}" for i in range(31)]},
+                       headers=H).status_code == 400
+
+    r = client.post("/api/campaign/scan", json={"slugs": [s1, s2, s1, s3]}, headers=H)
+    assert r.status_code == 202 and r.json()["parks_total"] == 3
+    j = _wait_state(client, ta)
+    assert j["state"] == "done" and order == [s1, s2, s3]
+    assert j["parks_done"] == 3 and j["current_park"] is None
+    assert [x["slug"] for x in j["results"]] == [s1, s2, s3]
+    assert j["results"][0] == {"slug": s1, "name": "ZZ Bir Park", "found": 1, "new": 1, "with_email": 1}
+    assert "liste okunamadı" in j["results"][1]["error"] and j["results"][1]["found"] == 0
+    assert "error" not in j["results"][2]
+    assert j["result"]["found"] == 2 and j["result"]["new"] == 2
+
+    # Durdur: biten park kalır, iş cancelled; kilit 409; başkası durduramaz
+    before3 = {p["slug"]: p["last_scan_at"] for p in client.get("/api/campaign/parks", headers=H).json()}[s3]
+    order.clear()
+    gate["hold"] = s3
+    r = client.post("/api/campaign/scan", json={"slugs": [s1, s3]}, headers=H)
+    assert r.status_code == 202
+    end = time.time() + 5
+    while time.time() < end:
+        j = client.get("/api/campaign/jobs/current", headers=H).json()
+        if j["parks_done"] == 1 and j["done"] == 1 and j["phase"] == "list":
+            break
+        time.sleep(0.02)
+    assert j["parks_done"] == 1 and j["current_park"] == {"slug": s3, "name": "ZZ Uc Park"}
+    assert (j["done"], j["total"]) == (1, 5)
+    assert client.post("/api/campaign/scan", json={"slugs": [s1]}, headers=_h(tb)).status_code == 409
+    client.post("/api/campaign/jobs/current/cancel", headers=_h(tb))
+    assert client.get("/api/campaign/jobs/current", headers=H).json()["state"] == "running"
+    client.post("/api/campaign/jobs/current/cancel", headers=H)
+    j = _wait_state(client, ta, ("cancelled",))
+    assert [x["slug"] for x in j["results"]] == [s1] and j["finished_at"]
+    pk = {p["slug"]: p for p in client.get("/api/campaign/parks", headers=H).json()}
+    assert pk[s1]["last_scan_at"] and pk[s3]["last_scan_at"] == before3
+
+    # Tek park ucu aynı yolu kullanır
+    gate["hold"] = None
+    r = client.post(f"/api/campaign/parks/{s1}/scan", headers=H)
+    assert r.status_code == 202 and r.json()["parks_total"] == 1
+    j = _wait_state(client, ta)
+    assert j["state"] == "done" and j["slug"] == s1 and j["parks_done"] == 1 and len(j["results"]) == 1
+
+
 # ---- park ekleme: önizleme ve kaydet ----
 
 class FakeReader:

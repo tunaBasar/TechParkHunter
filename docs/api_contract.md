@@ -812,6 +812,25 @@ Liste sayfası (hazır tanımda kazıma motoru, eklenen parkta genel liste okuyu
 `description`'a yazılır), site tahmini, e-posta bulma. Sunucuda aynı anda tek tarama: başka tarama ya da kullanıcının kendi
 taslak işi sürüyorsa 409. Park yoksa 404.
 
+### `POST /api/campaign/scan` -> 202 iş (toplu tarama)
+```json
+{"slugs": ["ornek_teknokent", "baska_teknokent"]}
+```
+Tek iş (`kind: "scan"`) parkları SIRAYLA tarar; kilit aynen (sürüyorsa 409). Bilinmeyen slug 404, boş liste 400, en çok 30
+park (fazlası 400), yinelenen slug tekilleşir. `POST /parks/{slug}/scan` aynı yolu `slugs: [slug]` ile kullanır.
+Yanıt ve `GET /jobs/current` ek alanlar: `parks_total`, `parks_done`, `current_park {slug, name}` (bitince `null`),
+`done/total` o parkın ilerlemesi, `result` bütün parkların toplamı, `results` her park bitince eklenir. Bir parkın hatası
+işi durdurmaz (o parkın satırında `error`); bütün parklar hatalıysa `state: "error"`. Durdur biten parkları korur, iş
+`cancelled` olur.
+```json
+{"id": "a1b2c3d4e5f6", "kind": "scan", "slug": "baska_teknokent", "state": "running", "phase": "emails",
+ "done": 34, "total": 96, "parks_total": 2, "parks_done": 1,
+ "current_park": {"slug": "baska_teknokent", "name": "Başka Teknokent"},
+ "results": [{"slug": "ornek_teknokent", "name": "Örnek Teknokent", "found": 120, "new": 8, "with_email": 38},
+             {"slug": "x_park", "name": "X Park", "found": 0, "new": 0, "with_email": 0, "error": "TimeoutError: ..."}],
+ "result": {"found": 120, "new": 8, "websites": 5, "emails": 3}}
+```
+
 ### `GET /api/campaign/jobs/current`, `POST /api/campaign/jobs/current/cancel`
 Kullanıcının son işi (tarama ya da taslak). İş yoksa `state: "idle"`, `id: null`. Durdur çalışan işi `cancelled` yapar.
 ```json

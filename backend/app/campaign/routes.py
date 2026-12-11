@@ -20,15 +20,39 @@ async def list_parks():
     return parks.park_counts()
 
 
-@router.post("/parks/{slug}/scan", status_code=202)
-async def start_scan(slug: str):
-    park = parks.get_park(slug)
-    if not park:
-        raise HTTPException(404, "Teknokent bulunamadı.")
+MAX_SCAN_PARKS = 30
+
+
+class ScanBody(BaseModel):
+    slugs: list[str] = Field(default_factory=list)
+
+
+def _start_scan(slugs: list[str]):
+    slugs = list(dict.fromkeys(s for s in slugs if isinstance(s, str)))
+    if not slugs:
+        raise HTTPException(400, "En az bir teknokent seç.")
+    if len(slugs) > MAX_SCAN_PARKS:
+        raise HTTPException(400, f"Tek seferde en çok {MAX_SCAN_PARKS} teknokent taranabilir.")
+    plist = []
+    for s in slugs:
+        park = parks.get_park(s)
+        if not park:
+            raise HTTPException(404, "Teknokent bulunamadı.")
+        plist.append(park)
     try:
-        return scan.start(park)
+        return scan.start(plist)
     except scan.ScanBusy as exc:
         raise HTTPException(409, str(exc)) from None
+
+
+@router.post("/scan", status_code=202)
+async def start_bulk_scan(body: ScanBody):
+    return _start_scan(body.slugs)
+
+
+@router.post("/parks/{slug}/scan", status_code=202)
+async def start_scan(slug: str):
+    return _start_scan([slug])
 
 
 @router.get("/jobs/current")

@@ -31,7 +31,8 @@ def _now() -> str:
 
 def idle_job() -> dict:
     return {"id": None, "kind": "scan", "slug": "", "state": "idle", "phase": "", "done": 0, "total": 0,
-            "detail": "", "error": "", "started_at": None, "finished_at": None, "result": None}
+            "detail": "", "error": "", "started_at": None, "finished_at": None, "result": None,
+            "parks_total": 0, "parks_done": 0, "current_park": None, "results": []}
 
 
 # ---- ağ adımları (testlerde değiştirilir) ----
@@ -150,11 +151,9 @@ def busy() -> bool:
     return _task is not None and not _task.done()
 
 
-async def run(job: dict, park: dict) -> None:
+async def scan_park(job: dict, park: dict, cancelled: Callable[[], bool]) -> dict:
+    """Tek parkı tarar; iptalde CancelledError. Park sonucunu döndürür (mark_scanned dahil)."""
     from app.campaign import parks
-
-    flag = _cancel
-    cancelled = lambda: flag["flag"]  # noqa: E731
 
     def prog(phase: str, label: str):
         def f(done: int, total: int):
@@ -162,70 +161,102 @@ async def run(job: dict, park: dict) -> None:
                        detail=f"{label} ({done}/{total})" if total else f"{label} ({done})")
         return f
 
+    res = {"found": 0, "new": 0, "websites": 0, "emails": 0}
+    job.update(phase="list", done=0, total=0, detail="Firma listesi okunuyor")
+    found = await list_companies(park, prog("list", "Firma sayfaları okunuyor"), cancelled)
+    if cancelled():
+        raise asyncio.CancelledError
+    new = await store_companies(park, found)
+    res.update(found=len(found), new=new)
+
+    todo = [c for c in parks.user_companies([park["slug"]]) if not has_website(c)
+            and not (c.get("contact_email") or "").strip()]
+    step = prog("websites", "Web siteleri aranıyor")
+    step(0, len(todo))
+    sem = asyncio.Semaphore(WEBSITE_CONCURRENCY)
+    done = 0
+
+    async def web(c):
+        nonlocal done
+        async with sem:
+            if cancelled():
+                return
+            try:
+                url = await guess_website(c["name"], park.get("city") or "")
+            except Exception:
+                url = None
+            if url:
+                fill_company_field(c["id"], "website", url)
+                res["websites"] += 1
+            done += 1
+            step(done, len(todo))
+
+    await asyncio.gather(*(web(c) for c in todo))
+    if cancelled():
+        raise asyncio.CancelledError
+
+    todo = [c for c in parks.user_companies([park["slug"]]) if has_website(c)
+            and not (c.get("contact_email") or "").strip()]
+    step = prog("emails", "E-posta adresleri aranıyor")
+    step(0, len(todo))
+    sem = asyncio.Semaphore(EMAIL_CONCURRENCY)
+    done = 0
+
+    async def mail(c):
+        nonlocal done
+        async with sem:
+            if cancelled():
+                return
+            site = c["website"] if c["website"].startswith("http") else f"https://{c['website']}"
+            try:
+                email = await find_email(site)
+            except Exception:
+                email = None
+            if email:
+                fill_company_field(c["id"], "contact_email", email.strip().lower())
+                res["emails"] += 1
+            done += 1
+            step(done, len(todo))
+
+    await asyncio.gather(*(mail(c) for c in todo))
+    if cancelled():
+        raise asyncio.CancelledError
+    parks.mark_scanned(park["slug"])
+    res["with_email"] = sum(1 for c in parks.user_companies([park["slug"]])
+                            if (c.get("contact_email") or "").strip())
+    return res
+
+
+async def run(job: dict, plist: list[dict]) -> None:
+    """Parkları sırayla tarar. Bir parkın hatası işi durdurmaz; Durdur biten parkları korur."""
+    flag = _cancel
+    cancelled = lambda: flag["flag"]  # noqa: E731
+    agg = job["result"]
     try:
-        job.update(phase="list", detail="Firma listesi okunuyor")
-        found = await list_companies(park, prog("list", "Firma sayfaları okunuyor"), cancelled)
-        if cancelled():
-            raise asyncio.CancelledError
-        new = await store_companies(park, found)
-        job["result"] = {"found": len(found), "new": new, "websites": 0, "emails": 0}
-
-        todo = [c for c in parks.user_companies([park["slug"]]) if not has_website(c)
-                and not (c.get("contact_email") or "").strip()]
-        step = prog("websites", "Web siteleri aranıyor")
-        step(0, len(todo))
-        sem = asyncio.Semaphore(WEBSITE_CONCURRENCY)
-        done = 0
-
-        async def web(c):
-            nonlocal done
-            async with sem:
-                if cancelled():
-                    return
-                try:
-                    url = await guess_website(c["name"], park.get("city") or "")
-                except Exception:
-                    url = None
-                if url:
-                    fill_company_field(c["id"], "website", url)
-                    job["result"]["websites"] += 1
-                done += 1
-                step(done, len(todo))
-
-        await asyncio.gather(*(web(c) for c in todo))
-        if cancelled():
-            raise asyncio.CancelledError
-
-        todo = [c for c in parks.user_companies([park["slug"]]) if has_website(c)
-                and not (c.get("contact_email") or "").strip()]
-        step = prog("emails", "E-posta adresleri aranıyor")
-        step(0, len(todo))
-        sem = asyncio.Semaphore(EMAIL_CONCURRENCY)
-        done = 0
-
-        async def mail(c):
-            nonlocal done
-            async with sem:
-                if cancelled():
-                    return
-                site = c["website"] if c["website"].startswith("http") else f"https://{c['website']}"
-                try:
-                    email = await find_email(site)
-                except Exception:
-                    email = None
-                if email:
-                    fill_company_field(c["id"], "contact_email", email.strip().lower())
-                    job["result"]["emails"] += 1
-                done += 1
-                step(done, len(todo))
-
-        await asyncio.gather(*(mail(c) for c in todo))
-        if cancelled():
-            raise asyncio.CancelledError
-        parks.mark_scanned(park["slug"])
-        r = job["result"]
-        job.update(state="done", detail=f"{r['found']} firma, {r['new']} yeni, {r['websites']} site, "
-                                        f"{r['emails']} e-posta bulundu.")
+        for park in plist:
+            job["current_park"] = {"slug": park["slug"], "name": park["name"]}
+            job["slug"] = park["slug"]
+            try:
+                r = await scan_park(job, park, cancelled)
+                for k in ("found", "new", "websites", "emails"):
+                    agg[k] += r[k]
+                job["results"].append({"slug": park["slug"], "name": park["name"], "found": r["found"],
+                                       "new": r["new"], "with_email": r["with_email"]})
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                log.exception("Kampanya taraması hata verdi: %s", park["slug"])
+                job["results"].append({"slug": park["slug"], "name": park["name"], "found": 0, "new": 0,
+                                       "with_email": 0,
+                                       "error": f"{type(exc).__name__}: {exc}"[:200]})
+            job["parks_done"] += 1
+        failed = [r for r in job["results"] if r.get("error")]
+        job["current_park"] = None
+        if failed and len(failed) == len(plist):
+            job.update(state="error", error=f"Tarama başarısız: {failed[0]['error']}"[:300])
+        else:
+            job.update(state="done", detail=f"{agg['found']} firma, {agg['new']} yeni, {agg['websites']} site, "
+                                            f"{agg['emails']} e-posta bulundu.")
     except asyncio.CancelledError:
         job.update(state="cancelled", detail="Tarama durduruldu.")
     except Exception as exc:
@@ -235,9 +266,10 @@ async def run(job: dict, park: dict) -> None:
         job["finished_at"] = _now()
 
 
-def start(park: dict) -> dict:
-    """Taramayı başlatır. Başka tarama sürüyorsa ScanBusy."""
+def start(park_or_list) -> dict:
+    """Taramayı başlatır (tek park ya da park listesi). Başka tarama sürüyorsa ScanBusy."""
     global _task, _running
+    plist = [park_or_list] if isinstance(park_or_list, dict) else list(park_or_list)
     if busy():
         raise ScanBusy("Başka bir teknokent taraması sürüyor; bitmesini bekle ya da durdur.")
     mine = _jobs.get(_uid())
@@ -245,11 +277,13 @@ def start(park: dict) -> dict:
         raise ScanBusy("Kampanya taslak işin sürüyor; bitmesini bekle ya da durdur.")
     _cancel = {"flag": False}
     globals()["_cancel"] = _cancel
-    job = {**idle_job(), "id": uuid.uuid4().hex[:12], "slug": park["slug"], "state": "running",
-           "started_at": _now(), "owner": _uid()}
+    job = {**idle_job(), "id": uuid.uuid4().hex[:12], "slug": plist[0]["slug"], "state": "running",
+           "started_at": _now(), "owner": _uid(), "parks_total": len(plist), "parks_done": 0,
+           "current_park": {"slug": plist[0]["slug"], "name": plist[0]["name"]}, "results": [],
+           "result": {"found": 0, "new": 0, "websites": 0, "emails": 0}}
     _jobs[_uid()] = job
     _running = job
-    _task = asyncio.create_task(run(job, park))
+    _task = asyncio.create_task(run(job, plist))
     job["_task"], job["_cancel"] = _task, _cancel
     return public(job)
 
