@@ -741,3 +741,31 @@ masaüstü tarayıcı açık modda olduğu için web açık paletle açılıyor,
 - Eklenti (`extension/src/ui/theme.ts`): koyu varsayılan, açık palet yalnız `prefers-color-scheme: light` iken değil,
   eklentide ayar yoksa her zaman koyu. Eklenti ayar ekranı varsa aynı üç seçenek, yoksa yalnız koyu.
 - Testler: varsayılan koyu, tercih kaydı ve okunması, Sistem modunda sistem şemasını izleme.
+
+## Açık mor tema ve ilan kartı yenilemesi (2026-12-11 16:00)
+
+Kullanıcı bir Pinterest iş ilanı uygulaması tasarımını gösterdi (beyaz zemin, lavanta yüzeyler, çivit/mor vurgu, firma
+logolu kartlar, maaş satırı, çalışma şekli çipleri, arama kutusu + konum çipleri, detayda beceri çipleri ve altta tek büyük
+"Başvur"). Kararı: "Yap. Mor ve açık temayı ben sevmiştim." Bu bölüm önceki "varsayılan koyu" bölümünün varsayılanını
+DEĞİŞTİRİR.
+- Tema: `tokens.ts` açık paleti çivit/mor: zemin çok açık lavanta, yüzey beyaz, metin koyu lacivert, birincil çivit
+  (örnek #4F46E5 civarı, beyaz metinle AA kontrast), birincil yumuşak lavanta, çipler için yumuşak çivit/pembe/yeşil.
+  Koyu palette birincil de aynı ailede (açık çivit/lavanta). Puan bantları ve aşama renkleri anlamını korur, kontrast AA.
+  Varsayılan tercih "Açık"; Koyu ve Sistem Ayarlar'da kalır. `public/index.html` ve app.config arka planı açık zemin.
+  Eklenti aynı açık paleti varsayılan kullanır. Köşe yüzeyde 14-16, kartlar yumuşak gölge ya da ince kenar. Yazı IBM Plex
+  kalır. `docs/design/2026-12-arayuz.md` güncellenir.
+- Alınanlar: (1) her ilan kartında firma logosu, yoksa firma adının baş harfli renkli kutusu; (2) maaş biliniyorsa vurgulu
+  satır; çipler: çalışma şekli (Uzaktan/Hibrit/Ofis), tür (Staj/Tam zamanlı/Yarı zamanlı, biliniyorsa); (3) Bugün'ün
+  üstünde arama kutusu (başlık, firma, konum içinde yerel süzme) ve çipler: Tümü + kullanıcının Arama Profili/planındaki
+  şehirler + Uzaktan (şehirler GÖMÜLMEZ, kullanıcının verisinden gelir); (4) ilan detayında beceri çipleri: eşleşenler
+  vurgulu, eksikler sönük (ats/ai_eval verisinden), altta sabit tek büyük "Başvur" düğmesi, onun altında ilana git
+  bağlantısı.
+- Alınmayanlar: bina/stok fotoğrafı, selam emojisi, yüzen istatistik kutuları, büyük boş alan. Ekrana sığan ilan sayısı
+  belirgin düşmesin.
+- Logo (sunucu): `GET /api/logo?domain=<alan adı>` kimlik doğrulamalı; sunucu yalnız o alan adının kendi sitesinden
+  favicon/apple-touch-icon/`<link rel=icon>` çeker (üçüncü taraf logo servisi YOK, kullanıcının baktığı firmalar dışarı
+  sızmaz), görsel türü ve 200 KB sınırı, özel/yerel IP'lere istek yok (SSRF), 5 sn zaman aşımı, sonuç `DATA_DIR/logos/`
+  altında 30 gün önbellek (olumsuz sonuç da 1 gün), yanıtta uzun Cache-Control. İlan yanıtına `company_domain` alanı:
+  bilinen firma sitesinden (apply_url firmanın kendi alanıysa, kampanya firma kaydı, Kariyer.net firma sitesi); iş
+  sitesi alanları (linkedin, indeed, kariyer.net, greenhouse, lever, ashby, workable, remoteok, weworkremotely ve benzeri)
+  firma alanı sayılmaz, o zaman null ve mobil baş harf gösterir.
