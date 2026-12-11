@@ -127,3 +127,39 @@ async def _add_job(store):
                    company="Acme", description="python")
     await store.upsert([j])
     return j.id
+
+
+def test_parse_reset_weekly_formats():
+    from app.ai.providers.base import local_when
+    now = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
+    ist = lambda *a: datetime(*a, tzinfo=timezone(timedelta(hours=3))).astimezone(timezone.utc)  # noqa: E731
+    assert parse_reset("You've hit your weekly limit · resets Dec 15, 9am (Europe/Istanbul)", now) == ist(2026, 12, 15, 9)
+    assert parse_reset("resets December 15 at 9:30pm (UTC)", now) == datetime(2026, 12, 15, 21, 30, tzinfo=timezone.utc)
+    assert parse_reset("resets 15 Dec 09:00 (UTC)", now) == datetime(2026, 12, 15, 9, tzinfo=timezone.utc)
+    assert parse_reset("resets Mon 10:00 (UTC)", now) == datetime(2026, 12, 14, 10, tzinfo=timezone.utc)
+    assert parse_reset("resets Wednesday 9am (UTC)", now) == datetime(2026, 12, 16, 9, tzinfo=timezone.utc)
+    assert parse_reset("resets in 3 days", now) == now + timedelta(days=3)
+    assert parse_reset("resets in 5 hours", now) == now + timedelta(hours=5)
+    assert parse_reset("resets 2026-12-15T07:00:00Z", now) == datetime(2026, 12, 15, 7, tzinfo=timezone.utc)
+    assert parse_reset("resets 2026-12-15T10:00:00+03:00", now) == datetime(2026, 12, 15, 7, tzinfo=timezone.utc)
+
+
+def test_parse_reset_year_rollover_and_default():
+    now = datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)
+    assert parse_reset("resets Jan 3, 9am (UTC)", now) == datetime(2027, 1, 3, 9, tzinfo=timezone.utc)
+    assert parse_reset("resets Dec 1, 9am (UTC)", now) == datetime(2027, 12, 1, 9, tzinfo=timezone.utc)
+    assert parse_reset("weekly limit reached", now) == now + timedelta(hours=6)
+    assert parse_reset("weekly limit, resets soon", now) == now + timedelta(hours=6)
+    assert parse_reset("rate limit", now) == now + timedelta(hours=1)
+
+
+def test_local_when_turkish_message():
+    from app.ai.providers.base import local_when
+    now = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
+    assert local_when(datetime(2026, 12, 9, 15, 0, tzinfo=timezone.utc), now) == "18:00"
+    assert local_when(datetime(2026, 12, 10, 6, 0, tzinfo=timezone.utc), now) == "yarın 09:00"
+    assert local_when(datetime(2026, 12, 15, 6, 0, tzinfo=timezone.utc), now) == "15 Aralık 09:00"
+    exc = ProviderLimited(datetime.now(timezone.utc) + timedelta(days=5), "anthropic")
+    assert "Claude'un kullanım sınırı doldu, " in str(exc) and "'da yeniden açılır" in str(exc)
+    assert any(mn in str(exc) for mn in ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz",
+                                         "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"])
