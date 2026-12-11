@@ -24,11 +24,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     name: 'TechPark Hunter',
     slug: 'techparkhunter',
     scheme: 'techparkhunter',
-    version: '1.5.1',
+    version: '1.5.2',
     orientation: 'portrait',
     icon: './assets/icon.png',
     userInterfaceStyle: 'automatic',
-    backgroundColor: '#F4F5F3',
+    backgroundColor: '#0F1013',
     ios: {
       bundleIdentifier: 'dev.tunabasar.techparkhunter',
       supportsTablet: true,
@@ -36,7 +36,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       package: 'dev.tunabasar.techparkhunter',
-      versionCode: 17,
+      versionCode: 18,
       adaptiveIcon: {
         backgroundColor: INK,
         foregroundImage: './assets/android-icon-foreground.png',

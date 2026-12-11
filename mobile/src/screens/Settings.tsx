@@ -13,7 +13,7 @@ import { clearCvCache, listCachedCvs, openCachedFile, type CvEntry } from '@/lib
 import { errMsg, fmtDateTime, fmtSize, isTime } from '@/lib/format';
 import { useAction, useRefresh } from '@/lib/hooks';
 import { pickFile, ZIP_TYPES } from '@/lib/pick';
-import { space } from '@/theme';
+import { space, useTheme, type ThemePref } from '@/theme';
 import { Button, Card, Chip, Toggle, ConfirmSheet, ErrorBox, Field, ListRow, Loading, Notice, Row, Screen, SectionTitle, Sheet, Stack, Txt } from '@/ui';
 import { useToast } from '@/ui/Toast';
 
@@ -170,6 +170,20 @@ export function AutoSubmitCard({ data }: { data: SettingsT }) {
   );
 }
 
+export const THEME_OPTIONS: [ThemePref, string][] = [['dark', 'Koyu'], ['light', 'Açık'], ['system', 'Sistem']];
+
+export function AppearanceRow() {
+  const { pref, setPref } = useTheme();
+  return (
+    <>
+      <SectionTitle>Görünüm</SectionTitle>
+      <Row>
+        {THEME_OPTIONS.map(([k, label]) => <Chip key={k} label={label} selected={pref === k} onPress={() => setPref(k)} />)}
+      </Row>
+    </>
+  );
+}
+
 function GmailCard() {
   const toast = useToast();
   const secrets = useQuery({ queryKey: ['secrets'], queryFn: api.secrets.list });
@@ -267,6 +281,7 @@ export default function Settings() {
   const ib = inbox.data;
   return (
     <Screen refresh={refresh}>
+      <AppearanceRow />
       {q.isLoading || !form ? (
         q.isError ? <ErrorBox error={q.error} onRetry={() => q.refetch()} /> : <Loading rows={3} />
       ) : (
