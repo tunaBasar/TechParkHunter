@@ -10,7 +10,6 @@ import { listenTokenRefresh, registerDevice, showLocal, type DeviceState } from 
 import { isNewer, resolveApkUrl, routeFor } from './links';
 import { plan } from './cursor';
 import { appVersion } from './device';
-import { notifyCaptureEnabled } from '../notify/enabled';
 
 export const NOTIF_KEY = ['notifications'] as const;
 const SEEN_KEY = 'tph_notif_seen_max';
@@ -45,10 +44,9 @@ export function usePushStatus() {
 
 export function useAppUpdate() {
   const { token } = useAuth();
-  const notifyOn = notifyCaptureEnabled();
   return useQuery({
-    queryKey: ['app-version', notifyOn ? 'notify' : 'standard'],
-    queryFn: () => pushApi.version(notifyOn ? 'notify' : undefined),
+    queryKey: ['app-version'],
+    queryFn: () => pushApi.version(),
     enabled: !!token && Platform.OS !== 'web',
     staleTime: 6 * 3600_000,
     select: (v) => ({ ...v, newer: isNewer(v.version, appVersion()), current: appVersion() }),

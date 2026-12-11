@@ -55,9 +55,6 @@ def update_settings(body: dict[str, Any]):
                 v = validate_schedule(v)
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from None
-        elif k == "app_variant":
-            if v not in ("standard", "notify"):
-                raise HTTPException(400, "app_variant standard veya notify olmalı.")
         elif k == "batch_auto_submit":
             if not isinstance(v, bool):
                 raise HTTPException(400, "batch_auto_submit true ya da false olmalı.")
@@ -178,7 +175,7 @@ def notifications_read(body: ReadBody):
 
 
 @router.get("/app/version")
-async def app_version(request: Request, variant: str | None = None):
+async def app_version(request: Request):
     from app.config import settings
 
     p = Path(settings.APK_DIR) / "latest.json"
@@ -197,20 +194,11 @@ async def app_version(request: Request, variant: str | None = None):
     def absolute(u):
         return base + u if isinstance(u, str) and u.startswith("/") else u
 
-    if variant is not None and variant not in ("standard", "notify"):
-        raise HTTPException(400, "variant standard veya notify olmalı.")
-    if variant is None:
-        variant = get_setting("app_variant", "standard")
-    nb = d.get("notify") if isinstance(d.get("notify"), dict) else None
-    notify_url = (nb.get("apk_url") if nb else None) or d.get("apk_url_notify") or None
-    if variant == "notify" and nb and nb.get("version"):
-        version, apk, notes = str(nb["version"]), nb.get("apk_url", "") or "", nb.get("notes", "")
-        out_variant = "notify"
-    else:
-        version, apk, notes = str(d["version"]), d.get("apk_url", "") or "", d.get("notes", "")
-        out_variant = "standard"
-    return {"version": version, "apk_url": absolute(apk), "apk_url_notify": absolute(notify_url),
-            "notes": notes, "published_at": d.get("published_at", ""), "variant": out_variant}
+    # Tek APK: variant sorgusu yok sayılır. Eski istemciler için notify alanları aynı değerlerle döner.
+    version, apk, notes = str(d["version"]), absolute(d.get("apk_url", "") or ""), d.get("notes", "")
+    return {"version": version, "apk_url": apk, "apk_url_notify": apk, "variant": "notify",
+            "notify": {"version": version, "apk_url": apk, "notes": notes},
+            "notes": notes, "published_at": d.get("published_at", "")}
 
 
 @router.get("/applications")

@@ -4,7 +4,6 @@ import { router } from 'expo-router';
 import { Button, Card, ListRow, Notice, Txt } from '@/ui';
 import { useToast } from '@/ui/Toast';
 import { font, useTheme } from '@/theme';
-import { notifyCaptureEnabled } from '../notify/enabled';
 import { openApk, useAppUpdate, useDeviceState, usePushStatus, useUnreadCount } from './usePush';
 
 const DEVICE_TEXT = {
@@ -62,10 +61,7 @@ export function AppUpdateCard() {
   const toast = useToast();
   const v = q.data;
   if (!v?.newer || !v.apk_url) return null;
-  const notifyOn = notifyCaptureEnabled();
-  const viaServer = !notifyOn && v.variant === 'notify';
-  const url = notifyOn && v.apk_url_notify ? v.apk_url_notify : v.apk_url;
-  const hint = notifyOn ? (v.apk_url_notify ? 'Play Protect engellerse taramayı bir kez kapat.' : 'Bildirim yakalama yok') : viaServer ? 'Play Protect engellerse taramayı bir kez kapat.' : null;
+  const url = v.apk_url;
   return (
     <Card>
       <Notice
@@ -75,7 +71,6 @@ export function AppUpdateCard() {
       >
         <Txt weight="700" style={{ fontSize: font.body }}>{`Sürüm ${v.version}`}</Txt>
         <Txt variant="small" muted>{`Yüklü: ${v.current}${v.notes ? `, ${v.notes}` : ''}`}</Txt>
-        {hint ? <Txt variant="small" muted>{hint}</Txt> : null}
       </Notice>
     </Card>
   );

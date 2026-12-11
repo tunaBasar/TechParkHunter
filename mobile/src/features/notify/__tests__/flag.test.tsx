@@ -1,4 +1,5 @@
-import Constants from 'expo-constants';
+import { notifyCaptureEnabled } from '../enabled';
+import { Platform } from 'react-native';
 import { render } from '@testing-library/react-native';
 import appConfig from '../../../../app.config';
 import { NotifyCaptureCard } from '../NotifyCaptureCard';
@@ -16,32 +17,28 @@ jest.mock('../../../../modules/tph-notify', () => ({
 const PLUGIN = './modules/tph-notify/app.plugin.js';
 const build = () => (appConfig as any)({ config: {} });
 
-describe('app.config bayrağı', () => {
-  const old = process.env.TPH_NOTIFY_LISTENER;
-  afterEach(() => { if (old === undefined) delete process.env.TPH_NOTIFY_LISTENER; else process.env.TPH_NOTIFY_LISTENER = old; });
-  it('kapalıyken eklenti yok', () => {
-    delete process.env.TPH_NOTIFY_LISTENER;
-    const c = build();
-    expect(c.plugins).not.toContain(PLUGIN);
-    expect(c.extra.notifyListener).toBe(false);
-    expect(c.version).toBe('1.4.9');
-    expect(c.android.versionCode).toBe(15);
-  });
-  it('açıkken eklenti var', () => {
-    process.env.TPH_NOTIFY_LISTENER = '1';
+describe('app.config', () => {
+  it('eklenti her zaman var, bayrak yok', () => {
     const c = build();
     expect(c.plugins).toContain(PLUGIN);
-    expect(c.extra.notifyListener).toBe(true);
+    expect(c.extra.notifyListener).toBeUndefined();
+    expect(c.version).toBe('1.5.0');
+    expect(c.android.versionCode).toBe(16);
   });
 });
 
-describe('JS tarafı bayrak kapalı', () => {
-  beforeEach(() => { (Constants as any).expoConfig = { extra: { notifyListener: false } }; jest.clearAllMocks(); });
-  it('kart render etmez', async () => {
+describe('JS tarafı', () => {
+  const os = Platform.OS;
+  afterEach(() => { Platform.OS = os; });
+  beforeEach(() => jest.clearAllMocks());
+  it('Android: her derlemede açık', () => {
+    Platform.OS = 'android';
+    expect(notifyCaptureEnabled()).toBe(true);
+  });
+  it('web: kart yok, uploader native çağırmaz', async () => {
+    Platform.OS = 'web';
     const r = await render(<NotifyCaptureCard />);
     expect(r.toJSON()).toBeNull();
-  });
-  it('uploader native çağırmaz', async () => {
     await render(<NotifyUploader />);
     await uploadCapturedNotifications();
     expect(Native.drain).not.toHaveBeenCalled();

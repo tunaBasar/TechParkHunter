@@ -415,7 +415,7 @@ def test_fcm_invalid_argument_only_deletes_on_token_violation(client, monkeypatc
     assert len(push.list_devices()) == 1
 
 
-def test_app_version_apk_url_notify(client, tmp_path, monkeypatch):
+def test_app_version_single_apk_old_client_compat(client, tmp_path, monkeypatch):
     from app.config import settings as cfg
     h = _login(client)
     apk = tmp_path / "apk"
@@ -423,43 +423,27 @@ def test_app_version_apk_url_notify(client, tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "APK_DIR", str(apk))
     monkeypatch.setattr(cfg, "MCP_PUBLIC_URL", "https://pub.example")
     f = apk / "latest.json"
-    f.write_text(json.dumps({"version": "1.2.0", "apk_url": "/indir/techparkhunter-1.2.0.apk"}))
-    assert client.get("/api/app/version", headers=h).json()["apk_url_notify"] is None
-    f.write_text(json.dumps({"version": "1.2.0", "apk_url": "/indir/a.apk", "apk_url_notify": "/indir/bildirimli-1.2.0.apk"}))
+    f.write_text(json.dumps({"version": "1.5.0", "apk_url": "/indir/techparkhunter-1.5.0.apk", "notes": "n",
+                             "published_at": "t"}))
+    u = "https://pub.example/indir/techparkhunter-1.5.0.apk"
+    # eski standart istemci variant göndermez ve notify alanlarını alır
     d = client.get("/api/app/version", headers=h).json()
-    assert d["apk_url_notify"] == "https://pub.example/indir/bildirimli-1.2.0.apk"
-    assert d["apk_url"] == "https://pub.example/indir/a.apk"
-    f.write_text(json.dumps({"version": "1.2.0", "apk_url": "/indir/a.apk", "apk_url_notify": "https://cdn.example/n.apk"}))
-    assert client.get("/api/app/version", headers=h).json()["apk_url_notify"] == "https://cdn.example/n.apk"
+    assert (d["version"], d["apk_url"], d["notes"], d["published_at"]) == ("1.5.0", u, "n", "t")
+    assert d["apk_url_notify"] == u and d["variant"] == "notify"
+    assert d["notify"] == {"version": "1.5.0", "apk_url": u, "notes": "n"}
+    # eski bildirimli istemci aynı APK'yı alır, geçersiz variant da yok sayılır
+    assert client.get("/api/app/version?variant=notify", headers=h).json() == d
+    assert client.get("/api/app/version?variant=zzz", headers=h).json() == d
+    # latest.json içindeki eski notify bloğu ve apk_url_notify yok sayılır
+    f.write_text(json.dumps({"version": "1.5.0", "apk_url": "/indir/a.apk", "apk_url_notify": "/indir/old.apk",
+                             "notify": {"version": "1.4.3", "apk_url": "/indir/bildirimli-1.4.3.apk"}}))
+    d = client.get("/api/app/version", headers=h).json()
+    assert d["version"] == "1.5.0" and d["apk_url"] == d["apk_url_notify"] == "https://pub.example/indir/a.apk"
 
 
-def test_app_variant_setting_and_version(client, tmp_path, monkeypatch):
-    from app.config import settings as cfg
+def test_app_variant_setting_ignored(client):
     h = _login(client)
-    apk = tmp_path / "apk"
-    apk.mkdir()
-    monkeypatch.setattr(cfg, "APK_DIR", str(apk))
-    monkeypatch.setattr(cfg, "MCP_PUBLIC_URL", "https://pub.example")
-    assert client.get("/api/settings", headers=h).json()["app_variant"] == "standard"
-    assert client.put("/api/settings", json={"app_variant": "x"}, headers=h).status_code == 400
-    f = apk / "latest.json"
-    # eski biçim bozulmaz
-    f.write_text(json.dumps({"version": "1.4.2", "apk_url": "/indir/a.apk", "notes": "s"}))
-    client.put("/api/settings", json={"app_variant": "notify"}, headers=h)
-    d = client.get("/api/app/version", headers=h).json()
-    assert d["version"] == "1.4.2" and d["variant"] == "standard" and d["apk_url_notify"] is None
-    f.write_text(json.dumps({"version": "1.4.2", "apk_url": "/indir/a.apk", "notes": "s", "apk_url_notify": "/indir/old.apk"}))
-    assert client.get("/api/app/version", headers=h).json()["apk_url_notify"] == "https://pub.example/indir/old.apk"
-    # notify bloğu
-    f.write_text(json.dumps({"version": "1.4.2", "apk_url": "/indir/a.apk", "notes": "s",
-                             "notify": {"version": "1.4.3", "apk_url": "/indir/bildirimli-1.4.3.apk", "notes": "n"}}))
-    d = client.get("/api/app/version", headers=h).json()  # ayar notify
-    assert (d["version"], d["notes"], d["variant"]) == ("1.4.3", "n", "notify")
-    assert d["apk_url"] == d["apk_url_notify"] == "https://pub.example/indir/bildirimli-1.4.3.apk"
-    # sorgu parametresi ayarı ezer
-    d = client.get("/api/app/version?variant=standard", headers=h).json()
-    assert d["version"] == "1.4.2" and d["variant"] == "standard" and d["apk_url_notify"].endswith("bildirimli-1.4.3.apk")
-    client.put("/api/settings", json={"app_variant": "standard"}, headers=h)
-    assert client.get("/api/app/version", headers=h).json()["version"] == "1.4.2"
-    assert client.get("/api/app/version?variant=notify", headers=h).json()["version"] == "1.4.3"
-    assert client.get("/api/app/version?variant=zzz", headers=h).status_code == 400
+    assert "app_variant" not in client.get("/api/settings", headers=h).json()
+    assert client.put("/api/settings", json={"app_variant": "notify"}, headers=h).status_code == 200
+    assert client.put("/api/settings", json={"app_variant": "x"}, headers=h).status_code == 200
+    assert "app_variant" not in client.get("/api/settings", headers=h).json()

@@ -759,18 +759,18 @@ def test_search_runs_and_notifications_isolated_between_users(app_client, multiu
     assert c.get("/api/search/runs/latest", headers=hb).json()["counts"]["internet_found"] == 0
 
 
-def test_app_variant_user_isolation(app_client, tmp_path, monkeypatch):
+def test_app_version_same_for_all_users(app_client, tmp_path, monkeypatch):
     from app.config import settings
     a, b = _two_users(app_client)
     apk = tmp_path / "apk"
     apk.mkdir()
-    (apk / "latest.json").write_text(json.dumps({"version": "1.0.0", "apk_url": "/i/a.apk",
-                                                 "notify": {"version": "1.0.1", "apk_url": "/i/n.apk"}}))
+    (apk / "latest.json").write_text(json.dumps({"version": "1.0.0", "apk_url": "/i/a.apk"}))
     monkeypatch.setattr(settings, "APK_DIR", str(apk))
     assert app_client.put("/api/settings", json={"app_variant": "notify"}, headers=_h(a["token"])).status_code == 200
-    assert app_client.get("/api/app/version", headers=_h(a["token"])).json()["version"] == "1.0.1"
-    assert app_client.get("/api/app/version", headers=_h(b["token"])).json()["version"] == "1.0.0"
-    assert app_client.get("/api/settings", headers=_h(b["token"])).json()["app_variant"] == "standard"
+    ra = app_client.get("/api/app/version", headers=_h(a["token"])).json()
+    rb = app_client.get("/api/app/version", headers=_h(b["token"])).json()
+    assert ra == rb and ra["version"] == "1.0.0"
+    assert "app_variant" not in app_client.get("/api/settings", headers=_h(a["token"])).json()
 
 
 def test_fit_sort_and_eval_stats_isolated(app_client, multiuser):

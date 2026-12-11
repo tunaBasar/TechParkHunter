@@ -29,12 +29,11 @@ Hazır sunucu davetle çalışır. Davet kodunu Tuna'dan iste. Kod tek kullanım
 
 Yeni sürüm çıkınca **Ben** ekranında güncelleme kartı görünür. Kart APK'yı indirir.
 
-### Bildirim yakalamalı sürüm
+### Bildirim yakalama
 
-Bu sürüm LinkedIn, Indeed, Kariyer.net gibi iş uygulamalarının bildirimlerini okuyup ilan ipucu olarak kaydeder. Diğer uygulamaların bildirimleri okunmaz. Varsayılan APK'da bu özellik yoktur.
+Uygulama LinkedIn, Indeed, Kariyer.net gibi iş uygulamalarının bildirimlerini okuyup ilan ipucu olarak kaydeder. Diğer uygulamaların bildirimleri okunmaz. Tek APK vardır, özellik her kurulumda içindedir ve izni sen verirsin.
 
-- Hesabında bu sürüm açıldıysa güncelleme kartı seni bildirimli APK'ya yönlendirir. Ayrı bir şey indirmen gerekmez. Açılmasını Tuna'dan iste.
-- Play Protect kurulumu engelleyebilir. Play Store'da **Play Protect > Ayarlar** bölümünden taramayı kapat, kurulum bitince geri aç.
+- Play Protect kurulumu engelleyebilir. Play Store'da **Play Protect > Ayarlar** bölümünden taramayı bir kez duraklat, kur, uygulamayı yeniden aç.
 - Kurduktan sonra **Ayarlar > Bildirimler** bölümünde **İzin ver**'e bas. Android'in Bildirim erişimi ekranı açılır, TechPark Hunter'ı aç.
 - Anahtar gri ve açılmıyorsa: **Uygulama bilgisini aç**, sağ üstteki üç nokta, **Kısıtlı ayarlara izin ver**, geri dön ve **İzin ver**'e yeniden dokun.
 
@@ -166,17 +165,15 @@ cd android
 - Çıktı: `mobile/android/app/build/outputs/apk/release/app-release.apk`.
 - `-PreactNativeArchitectures=arm64-v8a` yalnız 64 bit ARM cihazlar için derler, APK küçülür.
 - Yayın imzası için prebuild'den önce şu dört değişkenin hepsini ver: `TPH_KEYSTORE_PATH`, `TPH_KEYSTORE_PASSWORD`, `TPH_KEY_ALIAS`, `TPH_KEY_PASSWORD`. Biri eksikse debug imzası kullanılır. Güncellemelerin üstüne kurulabilmesi için her sürümü aynı anahtarla imzala.
-- Bildirim yakalamalı sürüm: prebuild'i `TPH_NOTIFY_LISTENER=1 npx expo prebuild -p android --clean` ile çalıştır.
 - Sürüm numarası `mobile/app.config.ts` içinde: `version` ve `versionCode`. Her yayında ikisini de artır.
 
 Yayınlama:
 
 ```bash
-TPH_SSH=ubuntu@203.0.113.10 TPH_SSH_KEY=~/.ssh/anahtar deploy/publish_apk.sh app-release.apk 1.4.3 "Sürüm notu" [bildirimli.apk]
-TPH_SSH=ubuntu@203.0.113.10 TPH_SSH_KEY=~/.ssh/anahtar deploy/publish_apk.sh --notify-only bildirimli.apk 1.4.3 "Sürüm notu"
+TPH_SSH=ubuntu@203.0.113.10 TPH_SSH_KEY=~/.ssh/anahtar deploy/publish_apk.sh app-release.apk 1.5.0 "Sürüm notu"
 ```
 
-En yeni APK sabit adreste durur: `/indir/techparkhunter.apk`, bildirimli olan `/indir/bildirimli.apk`. Uygulamadaki güncelleme kartı `latest.json` dosyasını okur. Bir kullanıcıya bildirimli sürümü sunmak için o kullanıcının `app_variant` ayarı `notify` olmalı.
+En yeni APK sabit adreste durur: `/indir/techparkhunter.apk`. Eski bağlantılar için `/indir/bildirimli.apk` aynı dosyaya gider. Uygulamadaki güncelleme kartı `latest.json` dosyasını okur.
 
 ## 6. Yapay zeka asistanına kurdurmak
 
@@ -231,7 +228,7 @@ Ayrıntılar: [docs/api_contract.md](docs/api_contract.md), [docs/gelistirme.md]
 
 ## 8. Sorun giderme
 
-- **Play Protect kurulumu engelliyor**: Play Store'da Play Protect taramasını kurulum süresince kapat, sonra geri aç. Bu çoğunlukla bildirimli sürümde olur.
+- **Play Protect kurulumu engelliyor**: Play Store'da Play Protect taramasını kurulum süresince kapat, sonra geri aç.
 - **"Sunucuya bağlanılıyor" yazısında kalıyor**: tarayıcıda `https://<sunucu>/health` adresini aç. Açılmıyorsa sunucu kapalıdır. Açılıyorsa giriş ekranında **Sunucu adresini değiştir** ile adresin doğru olduğunu kontrol et.
 - **LinkedIn 429 ya da sınır**: LinkedIn çok sık istek görünce geçici olarak sınırlar. Uygulama aynı adresi birkaç kez dener, art arda sınır gelirse LinkedIn'i 2 saat bırakır. Doğrulama ya da giriş sayfası çıkarsa o gün bir daha denemez.
 - **Claude kullanım sınırı doldu**: abonelik sınırı açılana kadar arama yapılamaz, mesajda açılış saati yazar. Ya bekle ya da Sağlayıcılar'dan başka bir sağlayıcı ekleyip görevlere ata.

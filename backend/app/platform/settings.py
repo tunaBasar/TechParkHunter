@@ -20,7 +20,6 @@ DEFAULTS: dict[str, Any] = {
     "easy_apply_enabled": False,
     "easy_apply_daily_limit": 10,
     "easy_apply_min_interval_sec": 180,
-    "app_variant": "standard",
     # Toplu başvuruda motor, form TAMAM ise kendisi gönderebilir (yalnız parti onayıyla).
     "batch_auto_submit": False,
     # Teknokent kampanyası süzgeçleri; None: Arama planından türetilir (app/campaign/config.py).
@@ -28,7 +27,7 @@ DEFAULTS: dict[str, Any] = {
 }
 
 # Kaldırılan ayarlar: uca gelirse yok sayılır, GET'te dönmez.
-REMOVED = {"auto_packet_daily_limit"}
+REMOVED = {"auto_packet_daily_limit", "app_variant"}
 
 CREATE_SQL = """
 CREATE TABLE IF NOT EXISTS app_settings (

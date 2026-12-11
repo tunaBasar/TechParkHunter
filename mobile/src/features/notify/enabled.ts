@@ -1,8 +1,7 @@
-import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { tphNotifyAvailable } from '../../../modules/tph-notify';
 
-/** Bildirim yakalama yalnız dinleyicili derlemede (TPH_NOTIFY_LISTENER=1) etkindir. */
+/** Dinleyici her derlemede var; yalnız Android ve yerel modül yoksa kapalı. */
 export function notifyCaptureEnabled(): boolean {
-  return Constants.expoConfig?.extra?.notifyListener === true && Platform.OS === 'android' && !!tphNotifyAvailable;
+  return Platform.OS === 'android' && !!tphNotifyAvailable;
 }
