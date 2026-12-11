@@ -103,6 +103,11 @@ def build_system(task: str, system: str, prompt: str, lang: str | None = None,
         rules = style_rules(lg)
         notes = style_notes(lg)
         parts.append(rules + (f"\nÜslup notları: {notes}" if notes else ""))
+        from app.ai.style.fewshot import examples_block
+
+        block = examples_block(task, lg)
+        if block:
+            parts.append(block)
     parts.append("GÖREV:\n" + system)
     return "\n\n---\n\n".join(parts)
 

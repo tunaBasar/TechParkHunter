@@ -32,6 +32,11 @@ BANNED_TR = [
     r"derinlemesine", r"kapsamli bir sekilde", r"uzerine basa basa", r"sunu belirtmek isterim",
     r"belirtmek isterim ki", r"ozetle", r"sonuc olarak", r"ayrica belirtmeliyim",
     r"merakla bekliyorum", r"bu firsat icin",
+    r"umarim iyisinizdir", r"umarim iyisiniz", r"karsima cikt\w*", r"bunyenizde\w*",
+    r"araniza katil\w*", r"aramiza katil\w*",
+    r"uzun suredir takip ediyorum", r"vizyonunuz\w*", r"misyonunuz\w*",
+    r"basariniza katki\w*", r"kendimi [\w ]{1,40} olarak goruyorum",
+    r"sirket kulturunuz\w*", r"ekibinizin bir parcasi olmak",
 ]
 
 BANNED_EN = [
@@ -58,6 +63,12 @@ BANNED_EN = [
     r"would love the opportunity", r"aligns? (?:perfectly )?with my", r"deeply resonat\w*",
     r"resonates? with me", r"it is worth noting", r"moreover", r"furthermore",
     r"in conclusion", r"additionally,",
+    r"i hope (?:this|my) (?:e-?mail|message) finds you well", r"hope you'?re (?:doing )?well",
+    r"i came across", r"eager to (?:contribute|join|learn|apply)", r"valuable asset",
+    r"thrive in", r"throughout my (?:career|studies|academic)", r"i have come to understand",
+    r"what i have found most", r"what drew me", r"i admire your", r"your (?:company'?s )?mission",
+    r"innovative culture", r"i look forward to the opportunity",
+    r"would be a great fit", r"great fit for", r"keen interest", r"genuinely excited",
 ]
 
 TEMPLATE_OPENINGS = {

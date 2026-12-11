@@ -18,8 +18,15 @@ class StyleReport:
 
 
 def check(text: str, lang: str) -> list[StyleIssue]:
-    """Örnek havuzuyla örtüşme dahil tam denetim."""
-    return check_style(text, lang, examples=load_examples())
+    """Örnek havuzuyla örtüşme ve few-shot sızıntısı dahil tam denetim."""
+    from app.ai.style.fewshot import find_leak
+
+    issues = check_style(text, lang, examples=load_examples())
+    leak = find_leak(text, None)
+    if leak:
+        issues.append(StyleIssue("fewshot_leak", leak,
+                                 f"Örnek metinden alınmış ifade ya da ad: '{leak}'"))
+    return issues
 
 
 async def enforce_style(text: str, lang: str, task: str, max_rounds: int = 2) -> StyleReport:
