@@ -22,8 +22,8 @@ describe('app.config', () => {
     const c = build();
     expect(c.plugins).toContain(PLUGIN);
     expect(c.extra.notifyListener).toBeUndefined();
-    expect(c.version).toBe('1.5.0');
-    expect(c.android.versionCode).toBe(16);
+    expect(c.version).toBe('1.5.1');
+    expect(c.android.versionCode).toBe(17);
   });
 });
 

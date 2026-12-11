@@ -556,6 +556,12 @@ export const CampaignJob = z
   .object({
     id: id.nullish(), kind: str(), slug: str(), state: str(), phase: str(), done: cnt(), total: cnt(), detail: str(), error: str(),
     result: z.object({ prepared: cnt(), remaining: cnt(), revised: cnt(), reason: str() }).loose().nullish(),
+    parks_total: cnt(), parks_done: cnt(),
+    current_park: z.object({ slug: str(), name: str() }).loose().nullish(),
+    results: z
+      .array(z.object({ slug: str(), name: str(), found: cnt(), new: cnt(), with_email: cnt(), error: str() }).loose())
+      .nullish()
+      .transform((v) => v ?? []),
   })
   .loose();
 export type CampaignJob = z.infer<typeof CampaignJob>;

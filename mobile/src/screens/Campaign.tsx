@@ -45,6 +45,24 @@ export const jobLine = (j: CampaignJob, parks: Park[]) => {
   return j.total > 0 ? `${name} · ${j.done}/${j.total}` : name;
 };
 
+export const isBulk = (j: CampaignJob | null | undefined) => !!j && j.kind !== 'draft' && ((j.parks_total ?? 0) > 1 || (j.results?.length ?? 0) > 1);
+
+/** "2/5 · Teknopark İzmir · 34/96" */
+export function bulkLine(j: CampaignJob): string {
+  const name = j.current_park?.name || j.current_park?.slug || '';
+  const parts = [`${Math.min(j.parks_total, j.parks_done + 1)}/${j.parks_total}`];
+  if (name) parts.push(name);
+  if (j.total > 0) parts.push(`${j.done}/${j.total}`);
+  return parts.join(' · ');
+}
+
+/** "5 park tarandı · 120 yeni firma · 38 e-postalı" */
+export function bulkSummary(j: CampaignJob): string {
+  const ok = (j.results ?? []).filter((r) => !r.error);
+  const sum = (k: 'new' | 'with_email') => ok.reduce((n, r) => n + r[k], 0);
+  return `${ok.length} park tarandı · ${sum('new')} yeni firma · ${sum('with_email')} e-postalı`;
+}
+
 /** Bitmiş taslak işi: "12 hazır · 26 kaldı" ya da "38 hazır · 12 daha önce yazıldı". */
 export function draftDoneLine(j: CampaignJob, skipped: Record<string, number>): string {
   const prepared = j.result?.prepared ?? j.done;
@@ -88,7 +106,7 @@ function ParkRow({ p, selected, onToggle, job, parks, busy, onScan, onCancel, ca
   p: Park; selected: boolean; onToggle: () => void; job: CampaignJob | null | undefined; parks: Park[]; busy: boolean; onScan: () => void; onCancel: () => void; canceling: boolean;
 }) {
   const { c } = useTheme();
-  const mine = isRunning(job) && job!.kind !== 'draft' && job!.slug === p.slug;
+  const mine = isRunning(job) && job!.kind !== 'draft' && !isBulk(job) && job!.slug === p.slug;
   const stats = [`${p.firms} firma`, `${p.with_email} e-postalı`, `${p.emailed} yazıldı`, `${p.replied} cevap`, `${p.bounced} geri döndü`].join(' · ');
   return (
     <View style={{ paddingVertical: space.md, gap: space.sm, borderBottomWidth: 0.5, borderColor: c.border }}>
@@ -236,7 +254,9 @@ export default function Campaign() {
   }, [running, wasRunning, qc]);
 
   const refresh = useRefresh(() => Promise.all([parks.refetch(), job.refetch()]));
+  const [showErr, setShowErr] = useState(false);
   const scan = useAction((slug: string) => api.campaign.scan(slug), { invalidate: [['campaign', 'job']] });
+  const scanMany = useAction((slugs: string[]) => api.campaign.scanMany(slugs), { invalidate: [['campaign', 'job']], onSuccess: () => setShowErr(false) });
   const cancel = useAction(() => api.campaign.cancel(), { invalidate: [['campaign', 'job']] });
   const prepare = useAction((a: { slugs: string[]; use_template?: boolean }) => api.campaign.prepare(a.slugs, a.use_template ? { use_template: true } : {}), {
     invalidate: [['queue'], ['campaign', 'job']],
@@ -252,6 +272,9 @@ export default function Campaign() {
     },
   });
   const draft = job.data?.kind === 'draft' ? job.data : null;
+  const bulk = job.data && job.data.kind !== 'draft' && isBulk(job.data) ? job.data : null;
+  const bulkRunning = !!bulk && running;
+  const bulkFailed = bulk && !running ? (bulk.results ?? []).filter((r) => r.error) : [];
   const draftRunning = !!draft && isRunning(draft);
   const draftEnded = !!draft && !draftRunning && result?.mode === 'ai' && ['done', 'limited', 'cancelled', 'error'].includes(draft.state);
 
@@ -281,6 +304,7 @@ export default function Campaign() {
           <BottomBar>
             <Stack gap={space.xs} style={{ flex: 1 }}>
               <Txt variant="small" muted>{`${estimate} firma · ${ai} yazar ve inceler`}</Txt>
+              <Button icon="search-outline" title={`${sel.size} parkı tara`} disabled={running} busy={scanMany.isPending} onPress={() => scanMany.mutate([...sel])} />
               <Button kind="primary" icon="mail-outline" title={`${sel.size} taslak hazırla`} disabled={running} busy={prepare.isPending} onPress={() => prepare.mutate({ slugs: [...sel] })} />
             </Stack>
           </BottomBar>
@@ -290,6 +314,24 @@ export default function Campaign() {
       <Row style={{ justifyContent: 'flex-end' }}>
         <Button small title="Teknokent ekle" icon="add" onPress={() => setAdding(true)} />
       </Row>
+      {bulkRunning && bulk ? (
+        <Stack gap={space.xs}>
+          <Row>
+            <Txt variant="small" weight="600" style={{ flex: 1 }} numberOfLines={1}>{bulkLine(bulk)}</Txt>
+            <Button small title="Durdur" icon="stop" busy={cancel.isPending} onPress={() => cancel.mutate(undefined)} />
+          </Row>
+          <Bar value={bulk.done} max={bulk.total} />
+        </Stack>
+      ) : null}
+      {bulk && !running && (bulk.results?.length ?? 0) > 0 ? (
+        <Notice kind={bulkFailed.length ? 'warn' : 'ok'}>{bulkSummary(bulk)}</Notice>
+      ) : null}
+      {bulkFailed.length ? (
+        <Stack gap={space.xs}>
+          <Button small kind="ghost" title={`${bulkFailed.length} park taranamadı`} onPress={() => setShowErr(!showErr)} />
+          {showErr ? bulkFailed.map((r) => <Txt key={r.slug} variant="small" muted>{`${r.name || r.slug}: ${r.error}`}</Txt>) : null}
+        </Stack>
+      ) : null}
       {draftRunning && draft ? (
         <Stack gap={space.xs}>
           <Row>

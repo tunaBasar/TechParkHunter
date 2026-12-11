@@ -14,7 +14,7 @@ jest.mock('@/lib/ai', () => ({ useAiName: () => 'Claude' }));
 jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(() => Promise.resolve()), notificationAsync: jest.fn(() => Promise.resolve()), NotificationFeedbackType: {} }));
 jest.mock('@/api', () => ({
   api: {
-    campaign: { parks: jest.fn(), job: jest.fn(), scan: jest.fn(), cancel: jest.fn(), preview: jest.fn(), addPark: jest.fn(), prepare: jest.fn() },
+    campaign: { parks: jest.fn(), job: jest.fn(), scan: jest.fn(), scanMany: jest.fn(), cancel: jest.fn(), preview: jest.fn(), addPark: jest.fn(), prepare: jest.fn() },
     settings: { get: jest.fn(), put: jest.fn() },
   },
 }));
@@ -68,6 +68,43 @@ test('Tara tek parkı başlatır', async () => {
   await wrap(<Campaign />);
   await fireEvent.press(await screen.findByRole('button', { name: 'Örnek Teknokent tara' }));
   await waitFor(() => expect(c.scan).toHaveBeenCalledWith('park-b'));
+});
+
+const bulkJob = (o: object) => ({ id: 3, kind: 'scan', slug: '', state: 'running', phase: '', done: 34, total: 96, detail: '', error: '', parks_total: 5, parks_done: 1, current_park: { slug: 'park-a', name: 'Teknopark İzmir' }, results: [], ...o });
+
+test('seçimle toplu tarama isteği', async () => {
+  c.scanMany.mockResolvedValue({ ok: true });
+  await wrap(<Campaign />);
+  await fireEvent.press(await screen.findByRole('checkbox', { name: 'Teknopark İzmir seç' }));
+  await fireEvent.press(screen.getByRole('checkbox', { name: 'Örnek Teknokent seç' }));
+  await fireEvent.press(screen.getByRole('button', { name: '2 parkı tara' }));
+  await waitFor(() => expect(c.scanMany).toHaveBeenCalledWith(['park-a', 'park-b']));
+});
+
+test('toplu tarama ilerleme satırı ve Durdur', async () => {
+  c.job.mockResolvedValue(bulkJob({}));
+  c.cancel.mockResolvedValue({ ok: true });
+  await wrap(<Campaign />);
+  expect(await screen.findByText('2/5 · Teknopark İzmir · 34/96')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Durdur' }));
+  await waitFor(() => expect(c.cancel).toHaveBeenCalled());
+});
+
+test('toplu tarama özeti ve hata satırı', async () => {
+  c.job.mockResolvedValue(bulkJob({ state: 'done', parks_done: 2, results: [
+    { slug: 'park-a', name: 'Teknopark İzmir', found: 96, new: 20, with_email: 10 },
+    { slug: 'park-b', name: 'Örnek Teknokent', found: 0, new: 0, with_email: 0, error: 'Site açılmadı' },
+  ] }));
+  await wrap(<Campaign />);
+  expect(await screen.findByText('1 park tarandı · 20 yeni firma · 10 e-postalı')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: '1 park taranamadı' }));
+  expect(screen.getByText('Örnek Teknokent: Site açılmadı')).toBeTruthy();
+});
+
+test('eski sunucu: toplu alanlar yoksa tek park görünümü', async () => {
+  c.job.mockResolvedValue({ id: 1, kind: 'scan', slug: 'park-a', state: 'running', done: 5, total: 10, detail: '', error: '' });
+  await wrap(<Campaign />);
+  expect(await screen.findByText('Teknopark İzmir · 5/10')).toBeTruthy();
 });
 
 const SKIP = { no_email: 0, bounced: 0, already_emailed: 12, applied: 0, suspicious: 0, out_of_city: 5, irrelevant: 0 };

@@ -156,6 +156,7 @@ export const api = {
   campaign: {
     parks: () => get('/campaign/parks', S.Parks),
     scan: (slug: string) => send('POST', `/campaign/parks/${encodeURIComponent(slug)}/scan`, S.Ok),
+    scanMany: (slugs: string[]) => send('POST', '/campaign/scan', S.Ok, { slugs }),
     job: () => get('/campaign/jobs/current', S.CampaignJobCurrent),
     cancel: () => send('POST', '/campaign/jobs/current/cancel', S.Ok),
     preview: (d: ParkInput) => send('POST', '/campaign/parks', S.ParkPreview, { ...d, dry_run: true }),
