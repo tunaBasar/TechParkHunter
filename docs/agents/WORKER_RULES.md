@@ -639,3 +639,29 @@ Sözleşme (backend):
   bir daha önerilmez; cevaplar Başvurularım'da aşamayı günceller (log_reply'in yaptığı).
 Mobil: Ben > "Teknokent kampanyası": park listesi ve sayılar, Tara + ilerleme + Durdur, "Teknokent ekle" (ad, şehir, liste
 adresi, önizleme, kaydet), parklar seçilip "N taslak hazırla" -> Onay kuyruğu (kampanya süzgeci), kampanya ayarları.
+
+## Kampanya e-postaları yapay zekayla, bağımsız incelemeyle (2026-12-11 10:05)
+
+Kullanıcı: "Bir yapay zeka sağlayıcısı aktifse ve 429 dönmüyorsa şablon kullanılmasın. Değilse kullanıcıya sorulsun:
+şablonla gönderelim mi, şablon bu. Sonra her taslağı yapay zeka ayrı, bağımsız bir bağlam ve istemle incelesin.
+Amaç kolaylaştırmak ve otomasyon; kullanan kişinin işi zorlaşmasın."
+
+Sözleşme (önceki kampanya bölümünü günceller):
+- `POST /api/campaign/prepare {slugs, limit, use_template?: bool}`:
+  - Sağlayıcı kullanılabilirse (atanmış, `limited_until` yok): arka plan işi başlar, `{job_id, mode: "ai", candidates: N,
+    calls_estimate: 2N}`. Her firma için AYRI çağrı (görev `outreach`): firma bilgisi (ad, park, şehir, faaliyet alanı,
+    varsa site metninden kısa özet) + Hayat Belgesi + Başvuran bilgileri + Arama Profili; çıktı {subject, body};
+    finalize_text (grounding + anti-slop). Ardından AYRI, BAĞIMSIZ inceleme çağrısı (görev `validate`, önceki çağrının
+    bağlamı yok, yalnız taslak + firma bilgisi + Hayat Belgesi): işe alan kişinin gözüyle değerlendirir; kurallar: yalnız
+    Hayat Belgesindeki gerçekler, firma adı doğru, kalıp/yapay zeka kokan ifade yok, parantez içi açıklama yok, büyük harf
+    abartısı yok, kısa ve kişisel; çıktı {ok, issues: [..], subject?, body?}. Düzeltme gelirse bir kez uygulanır ve yeniden
+    finalize_text. Taslak kuyruğa `review: {ok, issues, revised: bool}` ile düşer. En çok 2 eşzamanlı çağrı, ilerleme
+    `GET /api/campaign/jobs/current` (kind "draft", done/total, detail "Claude yazıyor" / "İnceleniyor"), Durdur.
+  - Sağlayıcı yok ya da sınırda ya da ilk çağrı 429: 200 `{mode: "needs_template_consent", reason: "<Türkçe neden, sınırın
+    açılacağı zaman>", template: {subject, body}}` (body bir örnek firma için doldurulmuş hali), hiçbir taslak yazılmaz.
+  - `use_template: true`: şablonla taslaklar (yapay zekasız), `review: null`, kuyrukta "Şablon" işaretli.
+  - İş ortasında sınır gelirse: yazılanlar kalır, iş `limited` biter, `{done, remaining, reason}`; kalan için yine
+    şablon onayı sorulabilir.
+- Mobil: "N taslak hazırla" öncesi tek satır "38 firma · Claude yazar ve inceler" (sağlayıcı adı useAiName). Şablon onayı
+  penceresi: neden satırı, şablonun konu ve gövdesi, "Şablonla hazırla" / "Vazgeç". İlerleme "Claude 12/38". Kuyrukta
+  kampanya taslağında küçük durum: "İncelendi", "İncelendi · 2 düzeltme" ya da "Şablon".
