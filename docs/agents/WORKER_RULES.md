@@ -608,3 +608,34 @@ Sözleşme:
   alanı varsa öğe needs_user olur, engel "Ön yazı" ve tek dokunuşla "Ön yazı yaz" (o ilan için yalnız cover_letter
   görevi), bitince form yeniden doldurulur. Tekil Başvur akışı (parti dışı) bugünkü gibi kalır.
 - Parti kartında başlamadan önce tek satır veri: "13 ilan · 13 CV" (ön yazı sayılmaz).
+
+## Teknokent kampanyası uygulamada (2026-12-11 09:50)
+
+Kullanıcı: "uv ile başlayan python komutları yerine uygulamayı kullanmak istiyorum." Bugün kampanya yalnız betiklerle:
+`scripts/import_park.py` (liste sayfasından firma çekme), `guess_websites.py`, `find_emails.py` (app/scraping/
+contact_finder), `send_batch.py prepare|send` (şablonlu e-posta + CV eki, outbox JSON, 60-120 sn arayla, --limit),
+`log_reply.py` (cevap/geri dönüş kaydı). Site tanımları `backend/app/scraping/sites/*.yaml`. Firmalar ortak
+(shared.db companies), kimin kime yazdığı kullanıcı başına (e-posta geçmişi, applications). Bunların hepsi uygulamaya
+taşınır; betikler kalır ama artık gerekmez.
+
+Sözleşme (backend):
+- `GET /api/campaign/parks` -> `[{slug, name, city, firms, with_email, emailed, replied, bounced, last_scan_at}]`
+  (emailed/replied/bounced o kullanıcıya göre).
+- `POST /api/campaign/parks/{slug}/scan` -> arka plan işi: liste sayfası, site tahmini, e-posta bulma; tek seferde tek
+  tarama (tarayıcı kilidi); `GET /api/campaign/jobs/current` -> `{id, kind, slug, state, done, total, detail, error}`;
+  Durdur `POST /api/campaign/jobs/current/cancel`.
+- `POST /api/campaign/parks {name, city, list_url, detail_pattern?, dry_run: true}` -> önizleme `{found, sample:[...]}`;
+  `dry_run: false` kaydeder (yaml ya da DB'de park tanımı; oluşturan kullanıcı kaydedilir).
+- `POST /api/campaign/prepare {slugs, limit}` -> kullanıcının e-posta taslakları mevcut Onay kuyruğuna (outreach_queue,
+  type email, `campaign: true`). Süzgeçler kullanıcı ayarından, koda gömülü değer YOK: `campaign_settings {cities_office:
+  [..], allow_remote: bool, sector_filter: bool, extra_keywords: [..]}` (GET/PUT /api/settings; varsayılan şehirler arama
+  planındaki ofis yerleri, anahtar kelimeler plan + Hayat Belgesi becerileri). Elenen nedenler sayılır: geçerli adres yok,
+  daha önce yazıldı, aynı firmaya başvuruldu, şüpheli adres, şehir dışı, ilgisiz sektör, geri dönmüş adres. Yanıt
+  `{prepared, skipped: {neden: sayı}}`.
+- Taslak metni bugünkü şablon (yapay zekasız, Hayat Belgesi ve Başvuran bilgilerinden), CV eki kullanıcının ana CV'si.
+  Claude sınırdayken de çalışır. Anlatıcı/AI kokan dil yok, parantez içi açıklama yok.
+- Gönderim mevcut onay + sınırlı gönderici: günlük `daily_email_limit`, gönderimler arası rastgele 60-120 sn.
+- Gelen kutusu (IMAP, mevcut): cevap ve geri dönüş kampanya mailleriyle eşleşir; geri dönen adres "geçersiz" işaretlenir ve
+  bir daha önerilmez; cevaplar Başvurularım'da aşamayı günceller (log_reply'in yaptığı).
+Mobil: Ben > "Teknokent kampanyası": park listesi ve sayılar, Tara + ilerleme + Durdur, "Teknokent ekle" (ad, şehir, liste
+adresi, önizleme, kaydet), parklar seçilip "N taslak hazırla" -> Onay kuyruğu (kampanya süzgeci), kampanya ayarları.
