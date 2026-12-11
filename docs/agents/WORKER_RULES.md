@@ -729,3 +729,15 @@ Kullanıcı: "Teknokent kampanyasında neden toplu tarama yok, seçtiklerimi top
   ("N taslak hazırla"nın yanında). Çalışırken tek satır: "2/5 · Teknopark İzmir · 34/96" + çubuk + Durdur; satır başına
   "Tara" düğmesi kalır ama tarama sürerken pasif. Bitince özet: "5 park tarandı · 120 yeni firma · 38 e-postalı", hata
   varsa "1 park taranamadı" dokununca park adı ve hata. Sonra seçim kalır ki aynı seçimle taslak hazırlanabilsin.
+
+## Görünüm: varsayılan koyu, her yerde (2026-12-11 15:55)
+
+Kullanıcı: "Tarayıcıda çalışanın renklerini değiştirmemişsiniz." Neden: tema sistem ayarını izliyor (`useColorScheme`),
+masaüstü tarayıcı açık modda olduğu için web açık paletle açılıyor, telefon koyu.
+- Mobil ve web: varsayılan KOYU. Ben > Ayarlar'da "Görünüm" tek satır seçici: Koyu / Açık / Sistem. Seçim cihazda
+  saklanır (AsyncStorage, web'de localStorage üzerinden aynı API), sunucuya gitmez. `ThemeProvider` bu tercihi okur,
+  "Sistem" seçiliyse `useColorScheme`. İlk karede beyaz parlama olmasın: `mobile/public/index.html` gövde arka planı
+  ve `theme-color` koyu zemin (`dark.bg`); Android `userInterfaceStyle` koyu varsayılanla uyumlu.
+- Eklenti (`extension/src/ui/theme.ts`): koyu varsayılan, açık palet yalnız `prefers-color-scheme: light` iken değil,
+  eklentide ayar yoksa her zaman koyu. Eklenti ayar ekranı varsa aynı üç seçenek, yoksa yalnız koyu.
+- Testler: varsayılan koyu, tercih kaydı ve okunması, Sistem modunda sistem şemasını izleme.
