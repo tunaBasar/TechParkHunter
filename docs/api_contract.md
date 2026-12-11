@@ -903,3 +903,20 @@ Kayıt yoksa varsayılan: ofis şehirleri Arama planındaki yerinde/her biçim y
 Cevap kampanya mailiyle adresinden ya da aynı şirket alan adından (kişisel posta sağlayıcıları hariç) eşleşir: öğe
 `replied`, Başvurularım'da durum "Cevap geldi" (aşama `replied`). Geri dönüş: öğe `bounced`, adres `bounced.txt`'e (betikler
 de aynı dosyayı kullanır) ve bir daha önerilmez.
+
+
+## Firma logosu ve `company_domain` (2026-12-11)
+
+| Yöntem | Yol | Anlam |
+|---|---|---|
+| GET | `/api/logo?domain=<alan adı>` | Kimlik doğrulamalı (`Authorization: Bearer`, mobil görseli başlıkla çeker). 200: görsel baytları (`image/*`, en çok 200 KB, SVG yok), `Cache-Control: public, max-age=2592000, immutable`. 404: logo yok (`Cache-Control: public, max-age=86400`), istemci baş harf kutusu gösterir. 400: geçersiz alan adı (IP, port, yol, tek etiket) |
+
+- Sunucu yalnız o alan adının (ve `www.` hâlinin) kendi sitesinden `<link rel=icon|apple-touch-icon>`, `/apple-touch-icon.png`,
+  `/favicon.ico` çeker. Üçüncü taraf logo servisi yoktur. DNS sonucunun tamamı genel IP olmalı (özel, yerel, bağlantı-yerel,
+  CGNAT, IPv6 yerel reddedilir), yönlendirme en çok 3 ve her adımda şema, alan adı ve IP yeniden denetlenir, toplam 5 sn.
+- Önbellek: `DATA_DIR/logos/` (kullanıcılar arası paylaşımlı), olumlu 30 gün, olumsuz 1 gün.
+- İlan yanıtlarına (`GET /api/jobs` listesi ve `GET /api/jobs/{id}`) `company_domain: string | null` eklendi. Sırayla:
+  `apply_url` firmanın kendi alanıysa o (www atılır), değilse kampanya firma kaydındaki `website` (ad eşleşmesiyle). İş siteleri
+  (linkedin, indeed, kariyer.net, greenhouse, lever, ashby, workable, remoteok, weworkremotely, youthall, jobgether ve benzerleri,
+  `app/jobs/company_domain.py` `BOARD_DOMAINS`) firma alanı sayılmaz, `null` döner. Kariyer.net'in "firma sitesinden başvur"
+  bağlantısı `apply_url` olarak kaydedildiği için aynı yoldan gelir.

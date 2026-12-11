@@ -52,8 +52,30 @@ def _ats_summary(job) -> dict:
     }
 
 
-def _summary(job) -> dict:
+async def _known_sites() -> dict[str, str]:
+    """Kampanya firma kayıtlarındaki web siteleri (ad anahtarı -> site)."""
+    import aiosqlite
+
+    from app.api.deps import get_db
+    from app.jobs.company_domain import name_key
+
+    try:
+        async with aiosqlite.connect(get_db().db_path) as db:
+            cur = await db.execute("SELECT name, website FROM companies WHERE website IS NOT NULL AND website != ''")
+            return {name_key(n): w for n, w in await cur.fetchall() if n}
+    except Exception:
+        return {}
+
+
+def _company_domain(job, sites: dict[str, str]) -> str | None:
+    from app.jobs.company_domain import company_domain
+
+    return company_domain(job.company, job.apply_url, sites)
+
+
+def _summary(job, sites: dict[str, str] | None = None) -> dict:
     d = job.model_dump(mode="json")
+    d["company_domain"] = _company_domain(job, sites or {})
     d["description"] = (job.description or "")[:400]
     d["ats"] = _ats_summary(job)
     return d
@@ -84,7 +106,8 @@ async def list_jobs(
     """`sort=fit`: yapay zeka uyum puanı azalan, sonra değerlendirilmemişler, en sonda ön süzgeç."""
     jobs, total = await store.list(status, source, min_score, q, hide_knocked_out, limit, offset,
                                    decision=decision, sort=sort)
-    return {"jobs": [_summary(j) for j in jobs], "total": total}
+    sites = await _known_sites()
+    return {"jobs": [_summary(j, sites) for j in jobs], "total": total}
 
 
 @router.get("/sources")
@@ -356,6 +379,7 @@ async def get_job(job_id: str, store: JobStore = Depends(get_job_store)):
     # Yalnızca ekleme: ham `ats` (base, tailored, ...) aynen kalır, listedeki özet alanları
     # (score, base_score, signals, flags, matched, missing, ...) aynı adlarla yanına eklenir.
     d["ats"] = {**_ats_summary(job), **(d.get("ats") or {})}
+    d["company_domain"] = _company_domain(job, await _known_sites())
     return d
 
 

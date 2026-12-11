@@ -11,7 +11,7 @@ from app.alerts import routes as alerts_routes
 from app.outreach import routes as outreach_routes
 from app.campaign import routes as campaign_routes
 from app.apply import routes as apply_routes
-from app.api.routes import ai, companies, core_ai, jobs, scraping, search_plan
+from app.api.routes import ai, companies, core_ai, jobs, logo as logo_routes, scraping, search_plan
 from app.mcp import routes as mcp_routes, server as mcp_server
 from app.platform import setup as platform_setup
 from app.utils.logger import get_logger
@@ -77,6 +77,7 @@ app.add_middleware(
 app.include_router(companies.router, prefix="/api/companies", tags=["companies"])
 app.include_router(scraping.router, prefix="/api/scrape", tags=["scraping"])
 app.include_router(ai.router, prefix="/api/ai", tags=["ai"])
+app.include_router(logo_routes.router, prefix="/api/logo", tags=["logo"])
 app.include_router(jobs.router, prefix="/api/jobs", tags=["jobs"])
 app.include_router(jobs.ats_router, prefix="/api/ats", tags=["ats"])
 app.include_router(search_plan.router, prefix="/api/search-plan", tags=["search-plan"])
