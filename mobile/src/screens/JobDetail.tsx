@@ -8,6 +8,7 @@ import { ago, atsOf, evalOf, meta, signed, sourceName, type FitItem } from '@/li
 import { useAction, useRefresh } from '@/lib/hooks';
 import { space, scoreBand, useTheme } from '@/theme';
 import { Button, ConfirmSheet, ErrorBox, Loading, Notice, Row, Score, Screen, Section, Stack, Txt } from '@/ui';
+import { CompanyLogo } from '@/ui/CompanyLogo';
 import PacketPanel, { PacketLine, useCreatePacket, usePacket } from './PacketPanel';
 
 const VERDICT = { apply: 'Uygun', maybe: 'Belki uygun', skip: 'Zayıf eşleşme' } as const;
@@ -85,8 +86,41 @@ export function FitBreakdown({ score, items, notes, verdict }: { score: number |
   );
 }
 
+/** Beceri çipleri: eşleşenler vurgulu, eksikler sönük. Veri yoksa gizli. */
+export function SkillChips({ matched, missing }: { matched: string[]; missing: string[] }) {
+  const { c } = useTheme();
+  if (!matched.length && !missing.length) return null;
+  const chip = (t: string, on: boolean) => (
+    <View
+      key={(on ? 'm' : 'x') + t}
+      testID={on ? 'skill-matched' : 'skill-missing'}
+      style={{
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 999,
+        backgroundColor: on ? c.primarySoft : 'transparent',
+        borderWidth: on ? 0 : 1,
+        borderColor: c.border,
+      }}
+    >
+      <Txt variant="small" weight={on ? '600' : '400'} style={{ color: on ? c.primary : c.muted }}>
+        {t}
+      </Txt>
+    </View>
+  );
+  return (
+    <Section title="Beceriler">
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+        {matched.map((t) => chip(t, true))}
+        {missing.map((t) => chip(t, false))}
+      </View>
+    </Section>
+  );
+}
+
 /** `embedded`: masaüstünde Akış'ın sağ panelinde; başlığı değiştirmez, geçince `onSkipped` çağrılır. */
 export default function JobDetail({ id, embedded, onSkipped }: { id: string; embedded?: boolean; onSkipped?: () => void }) {
+  const { c } = useTheme();
   const router = useRouter();
   const navigation = useNavigation();
   const [noProv, setNoProv] = useState(false);
@@ -151,37 +185,48 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
       footer={
         <View style={{ flex: 1, gap: space.sm }}>
           <PacketLine jobId={j.id} />
-          <Row>
-            {emailChannel ? (
-              <Button small kind="primary" style={{ flex: 1 }} title="İK'ya yaz" icon="mail-outline" onPress={() => setAskHr(true)} />
-            ) : (
-              <Button
-                small
-                kind="primary"
-                style={{ flex: 1 }}
-                title="Başvur"
-                disabled={!link}
-                onPress={apply}
-                accessibilityLabel={Platform.OS === 'android' ? 'Başvur, ilanı uygulama içinde aç ve formu doldur' : 'Başvur, ilanı yeni sekmede aç'}
-              />
-            )}
+          {emailChannel ? (
+            <Button kind="primary" title="İK'ya yaz" icon="mail-outline" onPress={() => setAskHr(true)} />
+          ) : (
+            <Button
+              kind="primary"
+              title="Başvur"
+              disabled={!link}
+              onPress={apply}
+              accessibilityLabel={Platform.OS === 'android' ? 'Başvur, ilanı uygulama içinde aç ve formu doldur' : 'Başvur, ilanı yeni sekmede aç'}
+            />
+          )}
+          <Row style={{ justifyContent: 'center' }}>
+            {link && !/^mailto:/i.test(link) ? (
+              <Button small kind="ghost" icon="open-outline" title="İlana git" onPress={() => void Linking.openURL(link)} />
+            ) : null}
             {emailChannel ? null : <Button small kind="ghost" title="İK'ya yaz" onPress={() => setAskHr(true)} />}
             <Button small kind="ghost" title="Geç" onPress={() => setAskSkip(true)} accessibilityLabel="İlanı geç" />
           </Row>
         </View>
       }
     >
-      <Stack gap={6}>
-        <Txt variant="small" weight="500" muted>
-          {j.company || 'Şirket belirtilmemiş'}
+      <Row gap={space.md} style={{ alignItems: 'center' }}>
+        <CompanyLogo company={j.company} domain={j.company_domain} size={56} />
+        <Stack gap={2} style={{ flex: 1 }}>
+          <Txt variant="small" weight="500" muted>
+            {j.company || 'Şirket belirtilmemiş'}
+          </Txt>
+          <Txt variant="h2" accessibilityRole="header" selectable>
+            {j.title}
+          </Txt>
+        </Stack>
+      </Row>
+      <Txt variant="small" muted>
+        {meta(j.location, j.remote ? 'Uzaktan' : '', sourceName(j.source), ago(j.posted_at || j.collected_at))}
+      </Txt>
+      {j.salary ? (
+        <Txt weight="600" style={{ color: c.primary }}>
+          {j.salary}
         </Txt>
-        <Txt variant="h2" accessibilityRole="header" selectable>
-          {j.title}
-        </Txt>
-        <Txt variant="small" muted>
-          {meta(j.location, j.remote ? 'uzaktan' : '', j.salary, sourceName(j.source), ago(j.posted_at || j.collected_at))}
-        </Txt>
-      </Stack>
+      ) : null}
+
+      <SkillChips matched={ats.matched} missing={ats.missing} />
 
       <Section title="Uyum">
         {e.prefilter ? (

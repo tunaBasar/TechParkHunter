@@ -308,10 +308,10 @@ export function Chip({ label, selected, onPress, icon }: { label: string; select
         tap();
         onPress();
       }}
-      style={[styles.chip, { backgroundColor: selected ? c.text : c.surface2, borderColor: selected ? c.text : c.surface2 }]}
+      style={[styles.chip, { backgroundColor: selected ? c.primary : c.surface, borderColor: selected ? c.primary : c.border }]}
     >
-      {icon ? <Ionicons name={icon} size={15} color={selected ? c.bg : c.muted} /> : null}
-      <Text style={{ color: selected ? c.bg : c.text, fontFamily: family['500'], fontSize: font.small }}>{label}</Text>
+      {icon ? <Ionicons name={icon} size={15} color={selected ? c.onPrimary : c.muted} /> : null}
+      <Text style={{ color: selected ? c.onPrimary : c.text, fontFamily: family['500'], fontSize: font.small }}>{label}</Text>
     </Pressable>
   );
 }

@@ -1,5 +1,5 @@
 import { memo, useCallback, useLayoutEffect, useMemo, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useNavigation, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchRun } from '@/features/search/SearchRun';
@@ -8,7 +8,10 @@ import { api } from '@/api';
 import type { Job } from '@/api/schemas';
 import { useAction, useRefresh } from '@/lib/hooks';
 import { cardModel, evalOf, errMsg, fitSort, isOutdated, meta, isToday } from '@/lib/format';
-import { space } from '@/theme';
+import { family, font, radius, space } from '@/theme';
+import { CompanyLogo } from '@/ui/CompanyLogo';
+import { REMOTE, cityChips, filterJobs, jobKind, salaryText, workMode } from '@/lib/jobView';
+import { useSearchPlan } from '@/features/searchplan/SearchPlanCard';
 import { Button, Chip, Empty, ErrorBox, Field, IconButton, Loading, Notice, Row, Score, Sheet, Txt } from '@/ui';
 import { ApiError } from '@/api/client';
 import { NotificationsBell } from '@/features/push';
@@ -34,7 +37,7 @@ export async function listByFit(limit: number) {
 const FILTERS = [
   ['top', 'Önerilen'],
   ['new', 'Puanlanmamış'],
-  ['all', 'Tümü'],
+  ['all', 'Hepsi'],
 ] as const;
 type Filter = (typeof FILTERS)[number][0];
 
@@ -82,29 +85,62 @@ export function RescoreLine(p: { outdated: number; busy: boolean; msg: string; c
   );
 }
 
+/** İlan kartı çipi: yumuşak zemin, koyu yazı. */
+export function CardChip({ label, tone }: { label: string; tone: 'primary' | 'pink' | 'apply' | 'maybe' }) {
+  const { c } = useTheme();
+  const [bg, fg] = {
+    primary: [c.primarySoft, c.onPrimarySoft],
+    pink: [c.pinkBg, c.pink],
+    apply: [c.applyBg, c.apply],
+    maybe: [c.maybeBg, c.maybe],
+  }[tone];
+  return (
+    <View style={[styles.cardChip, { backgroundColor: bg }]}>
+      <Txt variant="tiny" weight="500" style={{ color: fg }}>{label}</Txt>
+    </View>
+  );
+}
+
+const MODE_TONE = { Uzaktan: 'apply', Hibrit: 'pink', Ofis: 'maybe' } as const;
+
 export const JobCard = memo(function JobCard({ job, onPress, selected }: { job: Job; onPress: (id: string) => void; selected?: boolean }) {
   const m = cardModel(job);
   const { c } = useTheme();
+  const mode = workMode(job);
+  const kind = jobKind(job);
+  const salary = salaryText(job);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${m.title || 'Başlıksız ilan'}, ${m.company || 'şirket adı yok'}, ${m.site}${m.score != null ? `, puan ${m.score}` : ''}`}
+      accessibilityLabel={`${m.title || 'Başlıksız ilan'}, ${m.company || 'şirket adı yok'}, ${m.site}${salary ? `, maaş ${salary}` : ''}${m.score != null ? `, puan ${m.score}` : ''}`}
       onPress={() => onPress(job.id)}
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
         styles.row,
-        { backgroundColor: selected ? c.surface2 : pressed || hovered ? c.surface2 : 'transparent' },
+        { backgroundColor: selected || pressed || hovered ? c.surface2 : c.surface, borderColor: selected ? c.primary : c.border },
       ]}
     >
-      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-        <Txt variant="small" weight="500" color="muted" numberOfLines={1}>
-          {meta(m.site, m.when)}
-        </Txt>
-        <Txt variant="title" numberOfLines={2} color={m.title ? 'text' : 'faint'}>
+      <CompanyLogo company={m.company} domain={job.company_domain} size={44} />
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Txt variant="title" weight="600" numberOfLines={2} color={m.title ? 'text' : 'faint'}>
           {m.title || 'Başlık yok'}
         </Txt>
         <Txt variant="small" numberOfLines={1} color={m.company ? 'muted' : 'faint'}>
-          {meta(m.company || 'Şirket adı yok', m.location)}
+          {m.company || 'Şirket adı yok'}
         </Txt>
+        <Txt variant="small" color="muted" numberOfLines={1}>
+          {meta(m.location, m.site, m.when)}
+        </Txt>
+        {salary ? (
+          <Txt variant="small" weight="600" color="primary" numberOfLines={1} style={{ marginTop: 2 }}>
+            {salary}
+          </Txt>
+        ) : null}
+        {mode || kind ? (
+          <View style={styles.cardChips}>
+            {kind ? <CardChip label={kind} tone="primary" /> : null}
+            {mode ? <CardChip label={mode} tone={MODE_TONE[mode]} /> : null}
+          </View>
+        ) : null}
         {m.prefilter ? (
           <Txt variant="small" color="faint" numberOfLines={1} style={{ marginTop: 2 }}>
             {m.why ? `Elendi: ${m.why}` : 'Elendi'}
@@ -169,6 +205,11 @@ export default function Feed() {
   const router = useRouter();
   const navigation = useNavigation();
   const [f, setF] = useState<Filter>('top');
+  const [query, setQuery] = useState('');
+  const [place, setPlace] = useState<string | null>(null);
+  const plan = useSearchPlan();
+  const settingsQ = useQuery({ queryKey: ['settings'], queryFn: api.settings.get, retry: false });
+  const cities = useMemo(() => cityChips(plan.data, settingsQ.data), [plan.data, settingsQ.data]);
   const [adding, setAdding] = useState(false);
   const [noProv, setNoProv] = useState(false);
   const { c } = useTheme();
@@ -233,8 +274,8 @@ export default function Feed() {
       if (f === 'new') return !d && j.status !== 'skipped';
       return d === f && j.status !== 'skipped';
     });
-    return fitSort(list);
-  }, [jobs.data, f]);
+    return fitSort(filterJobs(list, query, place));
+  }, [jobs.data, f, query, place]);
   const items = useMemo<Item[]>(() => rows.map((job): Item => ({ k: 'j', job })), [rows]);
 
   const wide = useWide();
@@ -403,6 +444,25 @@ export default function Feed() {
       <View style={{ gap: space.md }}>
         <Txt variant="title" style={{ paddingHorizontal: space.xs }}>Önerilen ilanlar</Txt>
         {outdatedLine}
+        <View style={[styles.search, { backgroundColor: c.surface, borderColor: c.border }]}>
+          <Ionicons name="search" size={18} color={c.muted} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="İlan, firma ya da konum ara"
+            placeholderTextColor={c.faint}
+            accessibilityLabel="İlan ara"
+            returnKeyType="search"
+            autoCorrect={false}
+            style={{ flex: 1, color: c.text, fontFamily: family['400'], fontSize: font.body, paddingVertical: space.sm }}
+          />
+          {query ? <IconButton icon="close-circle" label="Aramayı temizle" color="faint" onPress={() => setQuery('')} /> : null}
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} accessibilityLabel="Konum">
+          {[null, ...cities, REMOTE].map((p) => (
+            <Chip key={p ?? 'all'} label={p ?? 'Tümü'} selected={place === p} onPress={() => setPlace(p)} />
+          ))}
+        </ScrollView>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} accessibilityRole="tablist">
           {FILTERS.map(([k, l]) => (
             <Chip key={k} label={l} selected={f === k} onPress={() => setF(k)} />
@@ -462,6 +522,9 @@ const styles = StyleSheet.create({
   split: { flex: 1, flexDirection: 'row' },
   master: { width: 420, borderRightWidth: StyleSheet.hairlineWidth },
   pending: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.lg, paddingVertical: space.lg, paddingHorizontal: space.xs, borderRadius: 6 },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, padding: space.md, marginBottom: space.sm, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth },
+  cardChips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs },
+  cardChip: { paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.pill },
+  search: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, minHeight: 44, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth },
   group: { paddingTop: space.lg, paddingBottom: space.xs, paddingHorizontal: space.xs, borderBottomWidth: StyleSheet.hairlineWidth, marginBottom: space.xs },
 });

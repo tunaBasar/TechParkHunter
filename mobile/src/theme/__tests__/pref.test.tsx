@@ -11,10 +11,10 @@ function Probe() { api = useTheme(); return <Text>{api.dark ? 'koyu' : 'acik'}</
 
 beforeEach(() => { jest.clearAllMocks(); (getItem as jest.Mock).mockResolvedValue(null); (setItem as jest.Mock).mockResolvedValue(undefined); });
 
-test('varsayılan koyu, sistem açık olsa bile', async () => {
-  jest.spyOn(RN, 'useColorScheme').mockReturnValue('light');
+test('varsayılan açık, sistem koyu olsa bile', async () => {
+  jest.spyOn(RN, 'useColorScheme').mockReturnValue('dark');
   await render(<ThemeProvider><Probe /></ThemeProvider>);
-  expect(screen.getByText('koyu')).toBeTruthy();
+  expect(screen.getByText('acik')).toBeTruthy();
 });
 
 test('tercih kaydedilir ve okunur', async () => {

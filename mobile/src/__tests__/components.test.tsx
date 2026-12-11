@@ -65,10 +65,26 @@ test('JobCard ilan özetini çizer ve id ile açar', async () => {
   const open = jest.fn();
   await wrap(<JobCard job={job} onPress={open} />);
   expect(screen.getByText('Backend')).toBeTruthy();
-  expect(screen.getByText('ACME, Ankara')).toBeTruthy();
+  expect(screen.getByText('ACME')).toBeTruthy();
+  expect(screen.getByText(/^Ankara, LinkedIn/)).toBeTruthy();
   expect(screen.getByText('Uygun')).toBeTruthy();
+  expect(screen.getByTestId('company-logo-initials')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button'));
   expect(open).toHaveBeenCalledWith('j1');
+});
+
+test('JobCard maaş satırı ve çalışma şekli, tür çipleri', async () => {
+  const job = Job.parse({ id: 'j2', title: 'Stajyer Yazılım Geliştirici', company: 'Deniz Yazılım', location: 'İzmir, Hibrit', salary: '40.000 TL', source: 'kariyer' });
+  await wrap(<JobCard job={job} onPress={jest.fn()} />);
+  expect(screen.getByText('40.000 TL')).toBeTruthy();
+  expect(screen.getByText('Staj')).toBeTruthy();
+  expect(screen.getByText('Hibrit')).toBeTruthy();
+});
+
+test('JobCard maaş yoksa satır, bilinmiyorsa çip yok', async () => {
+  const job = Job.parse({ id: 'j3', title: 'Backend', company: 'ACME', location: 'Ankara', source: 'linkedin' });
+  await wrap(<JobCard job={job} onPress={jest.fn()} />);
+  for (const t of ['Staj', 'Tam zamanlı', 'Uzaktan', 'Hibrit', 'Ofis']) expect(screen.queryByText(t)).toBeNull();
 });
 
 test('Bugün: provider.note varsa gösterilir, yoksa eski metin', async () => {

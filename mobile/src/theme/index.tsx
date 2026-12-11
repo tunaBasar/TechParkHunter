@@ -9,12 +9,12 @@ export type ThemePref = 'dark' | 'light' | 'system';
 export const THEME_KEY = 'tph_theme';
 export type Theme = { dark: boolean; c: Colors; pref: ThemePref; setPref: (p: ThemePref) => void };
 
-const ThemeCtx = createContext<Theme>({ dark: true, c: dark, pref: 'dark', setPref: () => {} });
+const ThemeCtx = createContext<Theme>({ dark: false, c: light, pref: 'light', setPref: () => {} });
 
 /** Varsayılan koyu. Tercih cihazda saklanır, "Sistem" ise sistem şemasını izler. */
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const scheme = useColorScheme();
-  const [pref, setPrefState] = useState<ThemePref>('dark');
+  const [pref, setPrefState] = useState<ThemePref>('light');
   useEffect(() => {
     let off = false;
     getItem(THEME_KEY).then((v) => { if (!off && (v === 'dark' || v === 'light' || v === 'system')) setPrefState(v); }).catch(() => {});

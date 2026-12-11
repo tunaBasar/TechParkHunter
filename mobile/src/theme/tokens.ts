@@ -3,38 +3,41 @@
  * Eklenti aynı değerleri buradan alır; değer değişirse ikisi birlikte değişir.
  */
 
-/** Mürekkep ve kâğıt: nötr zemin, tek vurgu rengi, durumlar için az sayıda anlamlı renk. */
+/** Açık mor: lavanta zemin, beyaz yüzey, koyu lacivert metin, çivit vurgu. Puan ve aşama renkleri anlamını korur. */
 export const light = {
-  bg: '#F4F5F3',
+  bg: '#F6F5FD',
   surface: '#FFFFFF',
-  surface2: '#EBEDE9',
-  text: '#15191E',
-  muted: '#5A636C',
-  faint: '#8A929A',
-  border: '#D9DCD6',
-  primary: '#22406B',
+  surface2: '#EEEDFB',
+  text: '#1B1A3D',
+  muted: '#55546E',
+  faint: '#6E6D88',
+  border: '#E2E0F3',
+  primary: '#4F46E5',
   onPrimary: '#FFFFFF',
-  primarySoft: '#E3E9F2',
-  onPrimarySoft: '#22406B',
+  primarySoft: '#ECEBFE',
+  onPrimarySoft: '#3730A3',
+  // Çip vurgusu: pembe
+  pink: '#A3245A',
+  pinkBg: '#FCE8F1',
   // Puan bantları ve genel durum dili
-  apply: '#276B45',
-  applyBg: '#E2F0E6',
-  maybe: '#94600F',
-  maybeBg: '#F6EBD6',
-  skip: '#5F6870',
-  skipBg: '#ECEEEA',
+  apply: '#256B43',
+  applyBg: '#E3F4E8',
+  maybe: '#8A580C',
+  maybeBg: '#FBEFD9',
+  skip: '#5E5D72',
+  skipBg: '#EEEDF4',
   danger: '#A3372E',
-  dangerBg: '#F6E2DF',
-  info: '#22406B',
-  infoBg: '#E3E9F2',
+  dangerBg: '#FBE5E2',
+  info: '#4338CA',
+  infoBg: '#ECEBFE',
   // Başvuru aşamaları
-  stageApplied: '#22406B',
-  stageReplied: '#5B4BA6',
-  stageInterview: '#94600F',
-  stageOffer: '#276B45',
+  stageApplied: '#4338CA',
+  stageReplied: '#7C3AED',
+  stageInterview: '#8A580C',
+  stageOffer: '#256B43',
   stageRejected: '#A3372E',
-  stageWithdrawn: '#8A929A',
-  overlay: 'rgba(21,25,30,0.42)',
+  stageWithdrawn: '#6E6D88',
+  overlay: 'rgba(27,26,61,0.42)',
 };
 
 export type Colors = typeof light;
@@ -45,12 +48,14 @@ export const dark: Colors = {
   surface2: '#1E2025',
   text: '#ECEDEF',
   muted: '#9A9EA6',
-  faint: '#686C75',
+  faint: '#8B8D99',
   border: '#25272D',
-  primary: '#8EA4FF',
+  primary: '#A5B4FC',
   onPrimary: '#0F1013',
-  primarySoft: '#1C2238',
-  onPrimarySoft: '#C3CEFF',
+  primarySoft: '#23224A',
+  onPrimarySoft: '#C7D2FE',
+  pink: '#F5A3C7',
+  pinkBg: '#33172A',
   apply: '#6FCF97',
   applyBg: '#14271C',
   maybe: '#E9B864',
@@ -59,22 +64,22 @@ export const dark: Colors = {
   skipBg: '#1E2025',
   danger: '#F08A80',
   dangerBg: '#2E1817',
-  info: '#8EA4FF',
-  infoBg: '#1C2238',
-  stageApplied: '#8EA4FF',
-  stageReplied: '#B7A6FF',
+  info: '#A5B4FC',
+  infoBg: '#23224A',
+  stageApplied: '#A5B4FC',
+  stageReplied: '#C4B5FD',
   stageInterview: '#E9B864',
   stageOffer: '#6FCF97',
   stageRejected: '#F08A80',
-  stageWithdrawn: '#686C75',
+  stageWithdrawn: '#8B8D99',
   overlay: 'rgba(0,0,0,0.66)',
 };
 
 /** 4'ün katları. */
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 
-/** Köşe: kontrol 6, yüzey 10, alt sayfa 16. Her şeye aynı yuvarlak verilmez. */
-export const radius = { sm: 6, md: 10, lg: 16, pill: 999 } as const;
+/** Köşe: kontrol 8, yüzey ve kart 14, alt sayfa 16. */
+export const radius = { sm: 8, md: 14, lg: 16, pill: 999 } as const;
 
 /** Tip ölçeği (IBM Plex Sans). */
 export const font = {

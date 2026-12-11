@@ -28,7 +28,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     orientation: 'portrait',
     icon: './assets/icon.png',
     userInterfaceStyle: 'automatic',
-    backgroundColor: '#0F1013',
+    backgroundColor: '#F6F5FD',
     ios: {
       bundleIdentifier: 'dev.tunabasar.techparkhunter',
       supportsTablet: true,

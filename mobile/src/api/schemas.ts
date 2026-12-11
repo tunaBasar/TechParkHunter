@@ -197,6 +197,8 @@ export const Job = z.object({
   ai_eval: anyDict.nullish().transform((v) => v ?? {}),
   notes: str(),
   tags: strList(),
+  /** Firmanın kendi alan adı, logo için. Eski sunucuda yok, iş sitesiyse null. */
+  company_domain: z.string().nullish(),
 });
 export type Job = z.infer<typeof Job>;
 export const JobList = z.object({ jobs: z.array(Job), total: z.number() });
