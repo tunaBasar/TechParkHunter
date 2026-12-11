@@ -54,6 +54,11 @@ export const Settings = z
     easy_apply_remaining_today: z.number().nullish(),
     /** Toplu başvuru: form tamamsa motor kendisi gönderir. Eski sunucuda yok. */
     batch_auto_submit: z.boolean().optional(),
+    /** Teknokent kampanyası süzgeçleri. Eski sunucuda yok. */
+    campaign_settings: z
+      .object({ cities_office: strList(), allow_remote: bool(), sector_filter: bool(), extra_keywords: strList() })
+      .loose()
+      .optional(),
   })
   .loose();
 export type Settings = z.infer<typeof Settings>;
@@ -389,6 +394,10 @@ export const QueueItem = z.object({
   approved_at: str(),
   sent_at: str(),
   reply_at: str(),
+  campaign: bool(),
+  campaign_park: str(),
+  draft_source: str(),
+  review: z.object({ ok: bool(), issues: strList(), revised: bool() }).loose().nullish(),
 });
 export type QueueItem = z.infer<typeof QueueItem>;
 export const Queue = z.array(QueueItem);
@@ -535,3 +544,35 @@ export const SearchPlan = z
   .loose();
 export type SearchPlan = z.infer<typeof SearchPlan>;
 export type SearchPlanInput = { keywords: string[]; places: { name: string; mode: PlaceMode }[]; levels: PlanLevel[]; posted_within_days: number | null };
+
+// --- teknokent kampanyası ----------------------------------------------------------
+const cnt = () => z.number().nullish().transform((v) => v ?? 0);
+export const Park = z
+  .object({ slug: z.string(), name: str(), city: str(), firms: cnt(), with_email: cnt(), emailed: cnt(), replied: cnt(), bounced: cnt(), last_scan_at: str() })
+  .loose();
+export type Park = z.infer<typeof Park>;
+export const Parks = z.array(Park);
+export const CampaignJob = z
+  .object({
+    id: id.nullish(), kind: str(), slug: str(), state: str(), phase: str(), done: cnt(), total: cnt(), detail: str(), error: str(),
+    result: z.object({ prepared: cnt(), remaining: cnt(), revised: cnt(), reason: str() }).loose().nullish(),
+  })
+  .loose();
+export type CampaignJob = z.infer<typeof CampaignJob>;
+export const CampaignJobCurrent = CampaignJob.nullable();
+export const ParkPreview = z
+  .object({ found: cnt(), sample: z.array(z.union([z.string(), z.object({ name: str() }).loose()])).nullish().transform((v) => v ?? []) })
+  .loose();
+export type ParkPreview = z.infer<typeof ParkPreview>;
+export const PrepareResult = z
+  .object({
+    mode: str(),
+    job_id: id.nullish(),
+    candidates: cnt(),
+    prepared: cnt(),
+    skipped: z.record(z.string(), z.number()).nullish().transform((v) => v ?? {}),
+    reason: str(),
+    template: z.object({ subject: str(), body: str() }).loose().nullish(),
+  })
+  .loose();
+export type PrepareResult = z.infer<typeof PrepareResult>;

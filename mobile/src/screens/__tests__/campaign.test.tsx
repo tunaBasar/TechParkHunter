@@ -1,0 +1,193 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ThemeProvider } from '@/theme';
+import { api } from '@/api';
+import { ApiError } from '@/api/client';
+import { reviewLabel } from '@/screens/Queue';
+import Campaign, { AddParkSheet, CampaignSettingsCard, prepareLine } from '@/screens/Campaign';
+import type { Settings } from '@/api/schemas';
+
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock('@/lib/ai', () => ({ useAiName: () => 'Claude' }));
+jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(() => Promise.resolve()), notificationAsync: jest.fn(() => Promise.resolve()), NotificationFeedbackType: {} }));
+jest.mock('@/api', () => ({
+  api: {
+    campaign: { parks: jest.fn(), job: jest.fn(), scan: jest.fn(), cancel: jest.fn(), preview: jest.fn(), addPark: jest.fn(), prepare: jest.fn() },
+    settings: { get: jest.fn(), put: jest.fn() },
+  },
+}));
+
+const c = api.campaign as unknown as Record<string, jest.Mock>;
+const st = api.settings as unknown as Record<string, jest.Mock>;
+const base = { ai_eval_threshold: 60, outreach_threshold: 70, daily_invite_limit: 10, daily_email_limit: 10, cv_retention_days: 30, collect_times: [], phone_cv_cache: 10 } as Settings;
+const cs = { cities_office: ['Ankara'], allow_remote: true, sector_filter: true, extra_keywords: [] as string[] };
+const PARKS = [
+  { slug: 'park-a', name: 'Teknopark İzmir', city: 'İzmir', firms: 96, with_email: 60, emailed: 12, replied: 2, bounced: 1, last_scan_at: '' },
+  { slug: 'park-b', name: 'Örnek Teknokent', city: 'Ankara', firms: 40, with_email: 20, emailed: 0, replied: 0, bounced: 0, last_scan_at: '' },
+];
+
+const wrap = (ui: React.ReactElement) =>
+  render(
+    <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } } })}>
+        <ThemeProvider>{ui}</ThemeProvider>
+      </QueryClientProvider>
+    </SafeAreaProvider>,
+  );
+
+beforeEach(() => {
+  Object.values(c).forEach((m) => m.mockReset());
+  Object.values(st).forEach((m) => m.mockReset());
+  mockPush.mockReset();
+  c.parks.mockResolvedValue(PARKS);
+  c.job.mockResolvedValue(null);
+  st.get.mockResolvedValue({ ...base, campaign_settings: cs });
+});
+
+test('park listesi ve sayılar', async () => {
+  await wrap(<Campaign />);
+  expect(await screen.findByText('Teknopark İzmir')).toBeTruthy();
+  expect(screen.getByText('96 firma · 60 e-postalı · 12 yazıldı · 2 cevap · 1 geri döndü')).toBeTruthy();
+  expect(screen.getByText('Örnek Teknokent')).toBeTruthy();
+});
+
+test('tarama ilerlemesi ve Durdur', async () => {
+  c.job.mockResolvedValue({ id: 1, kind: 'scan', slug: 'park-a', state: 'running', done: 34, total: 96, detail: '', error: '' });
+  c.cancel.mockResolvedValue({ ok: true });
+  await wrap(<Campaign />);
+  expect(await screen.findByText('Teknopark İzmir · 34/96')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Örnek Teknokent tara' }).props.accessibilityState?.disabled).toBe(true);
+  await fireEvent.press(screen.getByRole('button', { name: 'Durdur' }));
+  await waitFor(() => expect(c.cancel).toHaveBeenCalled());
+});
+
+test('Tara tek parkı başlatır', async () => {
+  c.scan.mockResolvedValue({ ok: true });
+  await wrap(<Campaign />);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Örnek Teknokent tara' }));
+  await waitFor(() => expect(c.scan).toHaveBeenCalledWith('park-b'));
+});
+
+const SKIP = { no_email: 0, bounced: 0, already_emailed: 12, applied: 0, suspicious: 0, out_of_city: 5, irrelevant: 0 };
+const draftJob = (o: object) => ({ id: 9, kind: 'draft', slug: '', state: 'running', phase: 'write', done: 12, total: 38, detail: '', error: '', result: null, ...o });
+
+test('hazırla öncesi tahmin satırı', async () => {
+  await wrap(<Campaign />);
+  await fireEvent.press(await screen.findByRole('checkbox', { name: 'Teknopark İzmir seç' }));
+  expect(screen.getByText('47 firma · Claude yazar ve inceler')).toBeTruthy();
+});
+
+test('ai modu: ilerleme ve Durdur', async () => {
+  c.prepare.mockResolvedValue({ mode: 'ai', job_id: 9, candidates: 38, calls_estimate: 76, skipped: SKIP });
+  c.cancel.mockResolvedValue({});
+  await wrap(<Campaign />);
+  await fireEvent.press(await screen.findByRole('checkbox', { name: 'Teknopark İzmir seç' }));
+  c.job.mockResolvedValue(draftJob({}));
+  await fireEvent.press(screen.getByRole('button', { name: '1 taslak hazırla' }));
+  expect(await screen.findByText('Claude 12/38')).toBeTruthy();
+  expect(c.prepare).toHaveBeenCalledWith(['park-a'], {});
+  await fireEvent.press(screen.getByRole('button', { name: 'Durdur' }));
+  await waitFor(() => expect(c.cancel).toHaveBeenCalled());
+});
+
+test('ai modu bitti: sonuç satırı ve Onay kuyruğu', async () => {
+  c.prepare.mockResolvedValue({ mode: 'ai', job_id: 9, candidates: 38, skipped: SKIP });
+  await wrap(<Campaign />);
+  await fireEvent.press(await screen.findByRole('checkbox', { name: 'Teknopark İzmir seç' }));
+  c.job.mockResolvedValue(draftJob({ state: 'done', done: 38, result: { prepared: 38, remaining: 0, revised: 4 } }));
+  await fireEvent.press(screen.getByRole('button', { name: '1 taslak hazırla' }));
+  expect(await screen.findByText('38 hazır · 12 daha önce yazıldı · 5 şehir dışı')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Onay kuyruğu' }));
+  expect(mockPush).toHaveBeenCalledWith('/onay?kampanya=1');
+});
+
+test('limited sonu: kalan sayısı, kalanı hazırla şablon onayı ister', async () => {
+  c.prepare.mockResolvedValueOnce({ mode: 'ai', job_id: 9, candidates: 38, skipped: SKIP });
+  await wrap(<Campaign />);
+  await fireEvent.press(await screen.findByRole('checkbox', { name: 'Teknopark İzmir seç' }));
+  c.job.mockResolvedValue(draftJob({ state: 'limited', result: { prepared: 12, remaining: 26, revised: 0, reason: 'Sınır 14:00 açılır' } }));
+  await fireEvent.press(screen.getByRole('button', { name: '1 taslak hazırla' }));
+  expect(await screen.findByText(/12 hazır · 26 kaldı/)).toBeTruthy();
+  c.prepare.mockResolvedValueOnce({ mode: 'needs_template_consent', reason: 'Sınır 14:00 açılır', template: { subject: 'Başvuru', body: 'Merhaba Alfa' }, candidates: 26, skipped: SKIP });
+  await fireEvent.press(screen.getByRole('button', { name: 'Kalanı hazırla' }));
+  expect(await screen.findByText('Merhaba Alfa')).toBeTruthy();
+  expect(c.prepare).toHaveBeenLastCalledWith(['park-a'], {});
+});
+
+test('şablon onayı: Şablonla hazırla use_template ile, sonuç satırı', async () => {
+  c.prepare.mockResolvedValueOnce({ mode: 'needs_template_consent', reason: 'Sağlayıcı sınırda, 14:00', template: { subject: 'Konu A', body: 'Gövde A' }, candidates: 38, skipped: SKIP });
+  await wrap(<Campaign />);
+  await fireEvent.press(await screen.findByRole('checkbox', { name: 'Teknopark İzmir seç' }));
+  await fireEvent.press(screen.getByRole('button', { name: '1 taslak hazırla' }));
+  expect(await screen.findByText('Sağlayıcı sınırda, 14:00')).toBeTruthy();
+  expect(screen.getByText('Konu A')).toBeTruthy();
+  c.prepare.mockResolvedValueOnce({ mode: 'template', prepared: 38, ids: [], skipped: SKIP });
+  await fireEvent.press(screen.getByRole('button', { name: 'Şablonla hazırla' }));
+  await waitFor(() => expect(c.prepare).toHaveBeenLastCalledWith(['park-a'], { use_template: true }));
+  expect(await screen.findByText('38 hazır · 12 daha önce yazıldı · 5 şehir dışı')).toBeTruthy();
+});
+
+test('şablon onayında Vazgeç: taslak yazılmaz', async () => {
+  c.prepare.mockResolvedValueOnce({ mode: 'needs_template_consent', reason: 'Yapay zeka bağlı değil', template: { subject: 'K', body: 'G' }, candidates: 3, skipped: SKIP });
+  await wrap(<Campaign />);
+  await fireEvent.press(await screen.findByRole('checkbox', { name: 'Teknopark İzmir seç' }));
+  await fireEvent.press(screen.getByRole('button', { name: '1 taslak hazırla' }));
+  await fireEvent.press(await screen.findByRole('button', { name: 'Vazgeç' }));
+  expect(c.prepare).toHaveBeenCalledTimes(1);
+});
+
+test('kuyruk etiketleri', () => {
+  expect(reviewLabel({ campaign: false, draft_source: '', review: null })).toBe('');
+  expect(reviewLabel({ campaign: true, draft_source: 'template', review: null })).toBe('Şablon');
+  expect(reviewLabel({ campaign: true, draft_source: 'ai', review: { ok: true, issues: [], revised: false } })).toBe('İncelendi');
+  expect(reviewLabel({ campaign: true, draft_source: 'ai', review: { ok: false, issues: ['a', 'b'], revised: true } })).toBe('İncelendi · 2 düzeltme');
+});
+
+test('prepareLine bilinmeyen nedeni olduğu gibi yazar', () => {
+  expect(prepareLine({ prepared: 3, skipped: { yeni_neden: 2 } })).toBe('3 hazır · 2 yeni neden');
+});
+
+test('park ekleme: önizle sonra kaydet', async () => {
+  c.preview.mockResolvedValue({ found: 42, sample: [{ name: 'Alfa Yazılım', website: '', email: '', detail_url: '' }, { name: 'Beta Elektronik' }] });
+  c.addPark.mockResolvedValue({ ok: true });
+  const onClose = jest.fn();
+  await wrap(<AddParkSheet visible onClose={onClose} />);
+  const save = () => screen.getByRole('button', { name: 'Kaydet' });
+  expect(save().props.accessibilityState?.disabled).toBe(true);
+  await fireEvent.changeText(screen.getByLabelText('Ad'), 'Örnek Teknokent');
+  await fireEvent.changeText(screen.getByLabelText('Şehir'), 'Ankara');
+  await fireEvent.changeText(screen.getByLabelText('Liste adresi'), 'https://example.com/firmalar');
+  await fireEvent.press(screen.getByRole('button', { name: 'Önizle' }));
+  expect(await screen.findByText('42 firma bulundu')).toBeTruthy();
+  expect(screen.getByText('Alfa Yazılım')).toBeTruthy();
+  expect(c.preview).toHaveBeenCalledWith({ name: 'Örnek Teknokent', city: 'Ankara', list_url: 'https://example.com/firmalar' });
+  await fireEvent.press(save());
+  await waitFor(() => expect(c.addPark).toHaveBeenCalled());
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+});
+
+test('kampanya ayarları: şehir ekle, uzaktan kapat, kaydet', async () => {
+  st.put.mockImplementation(async (p: Partial<Settings>) => ({ ...base, ...p }));
+  await wrap(<CampaignSettingsCard data={{ ...base, campaign_settings: { ...cs, keywords: ['x'], customized: false } }} />);
+  await fireEvent.changeText(screen.getByLabelText('Ofis şehirleri'), 'İzmir');
+  await fireEvent.press(screen.getByRole('button', { name: 'Ofis şehirleri ekle' }));
+  await fireEvent(screen.getByRole('switch', { name: 'Uzaktan da olur' }), 'valueChange', false);
+  await fireEvent.press(screen.getByRole('button', { name: 'Kaydet' }));
+  await waitFor(() =>
+    expect(st.put).toHaveBeenCalledWith({ campaign_settings: { ...cs, cities_office: ['Ankara', 'İzmir'], allow_remote: false } }),
+  );
+});
+
+test('eski sunucu: ayar yok', async () => {
+  await wrap(<CampaignSettingsCard data={base} />);
+  expect(screen.getByText('Sunucu bu ayarı desteklemiyor.')).toBeTruthy();
+});
+
+test('uç yoksa 404 düşüşü', async () => {
+  c.parks.mockRejectedValue(new ApiError('Not Found', 404));
+  await wrap(<Campaign />);
+  expect(await screen.findByText('Sunucu kampanyayı desteklemiyor')).toBeTruthy();
+  expect(c.job).not.toHaveBeenCalled();
+});

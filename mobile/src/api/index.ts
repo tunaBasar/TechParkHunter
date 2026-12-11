@@ -17,6 +17,7 @@ const get = <T extends z.ZodType>(p: string, s: T) => request('GET', p, s);
 const send = <T extends z.ZodType>(m: string, p: string, s: T, body: unknown = {}) => request(m, p, s, { body });
 
 export type JobFilter = { status?: string; decision?: 'apply' | 'maybe' | 'skip'; q?: string; limit?: number; sort?: 'fit' };
+export type ParkInput = { name: string; city: string; list_url: string; detail_pattern?: string };
 export type ProviderInput = { type: string; mode: string; label: string; secret?: string; model?: string };
 
 export const api = {
@@ -152,8 +153,17 @@ export const api = {
     clients: () => get('/mcp/clients', S.McpClients),
     revoke: (id: string) => request('DELETE', `/mcp/clients/${encodeURIComponent(id)}`, S.Ok),
   },
+  campaign: {
+    parks: () => get('/campaign/parks', S.Parks),
+    scan: (slug: string) => send('POST', `/campaign/parks/${encodeURIComponent(slug)}/scan`, S.Ok),
+    job: () => get('/campaign/jobs/current', S.CampaignJobCurrent),
+    cancel: () => send('POST', '/campaign/jobs/current/cancel', S.Ok),
+    preview: (d: ParkInput) => send('POST', '/campaign/parks', S.ParkPreview, { ...d, dry_run: true }),
+    addPark: (d: ParkInput) => send('POST', '/campaign/parks', S.Ok, { ...d, dry_run: false }),
+    prepare: (slugs: string[], opts: { limit?: number; use_template?: boolean } = {}) => send('POST', '/campaign/prepare', S.PrepareResult, { slugs, ...opts }),
+  },
   queue: {
-    list: (type: string) => get(`/queue${qs({ type })}`, S.Queue),
+    list: (type: string, campaign?: boolean) => get(`/queue${qs({ type, campaign: campaign || undefined })}`, S.Queue),
     patch: (id: number, data: Partial<Pick<S.QueueItem, 'subject' | 'body' | 'to_addr' | 'without_note'>> & { status?: 'draft' }) =>
       send('PATCH', `/queue/${id}`, S.QueueItem, data),
     remove: (id: number) => request('DELETE', `/queue/${id}`, S.Ok),

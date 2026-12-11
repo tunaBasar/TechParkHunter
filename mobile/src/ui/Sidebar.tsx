@@ -21,6 +21,7 @@ const ME: Item[] = [
   { href: '/kayitli-cevaplar' as Href, label: 'Kayıtlı cevaplar', icon: 'chatbox-ellipses-outline', match: eq('/kayitli-cevaplar') },
   { href: '/hayat-belgesi', label: 'Hayat Belgesi', icon: 'document-text-outline', match: eq('/hayat-belgesi') },
   { href: '/profil', label: 'Arama Profili', icon: 'compass-outline', match: eq('/profil') },
+  { href: '/kampanya' as Href, label: 'Teknokent kampanyası', icon: 'business-outline', match: eq('/kampanya') },
   { href: '/saglayicilar', label: 'Sağlayıcılar', icon: 'hardware-chip-outline', match: eq('/saglayicilar') },
   { href: '/platformlar' as Href, label: 'Platformlar', icon: 'link-outline', match: eq('/platformlar') },
   { href: '/claude', label: 'Claude bağlayıcısı', icon: 'extension-puzzle-outline', match: eq('/claude') },

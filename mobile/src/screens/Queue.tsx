@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { FlatList, Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { READABLE, useWide } from '@/lib/layout';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
 import type { QueueItem } from '@/api/schemas';
@@ -22,6 +22,30 @@ const STATUS: Record<string, [string, Tone]> = {
   replied: ['Cevap geldi', 'apply'],
   bounced: ['Geri döndü', 'danger'],
 };
+/** Kampanya taslağının durumu: "Şablon", "İncelendi", "İncelendi · 2 düzeltme". */
+export function reviewLabel(r: Pick<QueueItem, 'campaign' | 'draft_source' | 'review'>): string {
+  if (!r.campaign) return '';
+  if (r.draft_source === 'template' || !r.review) return 'Şablon';
+  return r.review.revised ? `İncelendi · ${r.review.issues.length} düzeltme` : 'İncelendi';
+}
+
+function ReviewMark({ r }: { r: QueueItem }) {
+  const [open, setOpen] = useState(false);
+  const label = reviewLabel(r);
+  if (!label) return null;
+  const issues = r.review?.issues ?? [];
+  return (
+    <Stack gap={space.xs}>
+      {issues.length ? <Chip label={label} icon={open ? 'chevron-up' : 'chevron-down'} selected={open} onPress={() => setOpen(!open)} /> : <Pill label={label} tone={label === 'Şablon' ? 'skip' : 'info'} />}
+      {open
+        ? issues.map((x, i) => (
+            <Txt key={i} variant="tiny" muted>{`· ${x}`}</Txt>
+          ))
+        : null}
+    </Stack>
+  );
+}
+
 const isEditable = (r: QueueItem) => r.status === 'draft' || r.status === 'failed';
 
 function ProgressBar({ value, max }: { value: number; max: number }) {
@@ -54,6 +78,7 @@ function QueueCard({ r, selected, onToggle, onEdit, onRemove, onUnapprove }: { r
         <Pill label={label} tone={tone} />
       </Row>
       {r.job_title ? <Txt variant="tiny" muted>{`İlan: ${r.job_title}`}</Txt> : null}
+      <ReviewMark r={r} />
       {r.subject ? <Txt variant="small" weight="600">{r.subject}</Txt> : null}
       <Txt variant="small" muted numberOfLines={3}>
         {r.body || (r.type === 'linkedin_invite' ? 'Notsuz davet' : '')}
@@ -83,7 +108,9 @@ export default function Queue() {
   const router = useRouter();
   const toast = useToast();
   const qc = useQueryClient();
+  const params = useLocalSearchParams<{ kampanya?: string }>();
   const [type, setType] = useState<QType>('email');
+  const [campaign, setCampaign] = useState(params.kampanya === '1');
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [edit, setEdit] = useState<QueueItem | null>(null);
   const [confirm, setConfirm] = useState(false);
@@ -98,10 +125,10 @@ export default function Queue() {
   });
   const p = prog.data;
   const active = !!p && (p.queued > 0 || p.running);
-  const list = useQuery({ queryKey: ['queue', type], queryFn: () => api.queue.list(type), refetchInterval: active ? 5000 : false });
+  const list = useQuery({ queryKey: ['queue', type, campaign], queryFn: () => api.queue.list(type, campaign && type === 'email'), refetchInterval: active ? 5000 : false });
   const refresh = useRefresh(useCallback(() => Promise.all([list.refetch(), prog.refetch()]), [list, prog]));
 
-  const rows = useMemo(() => list.data ?? [], [list.data]);
+  const rows = useMemo(() => (list.data ?? []).filter((r) => !campaign || type !== 'email' || r.campaign), [list.data, campaign, type]);
   const drafts = rows.filter(isEditable);
   const chosen = drafts.filter((r) => sel.has(r.id));
   const allSel = drafts.length > 0 && chosen.length === drafts.length;
@@ -203,6 +230,7 @@ export default function Queue() {
       <Row>
         <Chip label="Mail" icon="mail-outline" selected={type === 'email'} onPress={() => { setType('email'); setSel(new Set()); }} />
         <Chip label="LinkedIn daveti" icon="person-add-outline" selected={type === 'linkedin_invite'} onPress={() => { setType('linkedin_invite'); setSel(new Set()); }} />
+        {type === 'email' ? <Chip label="Kampanya" icon="business-outline" selected={campaign} onPress={() => { setCampaign(!campaign); setSel(new Set()); }} /> : null}
       </Row>
       {lim ? (
         <Stack gap={4}>

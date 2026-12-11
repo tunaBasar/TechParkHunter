@@ -47,7 +47,7 @@ NAME = "Smoke Test"
 
 ROUTES = ["/", "/basvurular", "/onay", "/ben", "/basvuran", "/hayat-belgesi", "/profil", "/saglayicilar",
           "/kayitli-cevaplar", "/tarayici", "/platformlar", "/claude", "/ayarlar", "/ilan/smokejob1", "/ilan/smokejob2",
-          "/bildirimler", "/hesap", "/arkadaslar"]
+          "/bildirimler", "/hesap", "/arkadaslar", "/kampanya"]
 EMAIL2 = "arkadas@ornek.test"
 PASSWORD2 = "arkadas-parola-456"
 

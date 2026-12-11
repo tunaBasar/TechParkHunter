@@ -13,6 +13,7 @@ const ITEMS: [Href, string, IconName, string][] = [
   ['/kayitli-cevaplar' as Href, 'Kayıtlı cevaplar', 'chatbox-ellipses-outline', ''],
   ['/hayat-belgesi', 'Hayat Belgesi', 'document-text-outline', ''],
   ['/profil', 'Arama Profili', 'compass-outline', ''],
+  ['/kampanya' as Href, 'Teknokent kampanyası', 'business-outline', ''],
 ];
 export const ACCOUNT: [Href, string, IconName, string][] = [
   ['/hesap' as Href, 'Hesap', 'person-circle-outline', ''],
