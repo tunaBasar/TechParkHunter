@@ -790,3 +790,10 @@ Bulunan sorunlar ve kararlar:
   maliyeti kabul edilebilir. Form cevaplarına ek çağrı YOK (toplu başvuruda maliyet), yalnız kod denetimleri.
 - İngilizce kampanya gövdesi kim olduğunu ve ne istediğini söylemeden başlıyor: istem ve inceleme ölçütü ilk cümlede
   kim olduğunu ve hangi rolü istediğini ister (TR ve EN).
+
+## Claude harcaması yasak (2026-12-14 09:45)
+
+Kullanıcı: "Claude tokenimden harcama sakın!" Kullanıcının hesabındaki yapay zeka sağlayıcısı (Claude CLI/API ya da
+başka) koordinatör ve çalışanlar tarafından HİÇ çağrılmaz: deneme betikleri (`scripts/eval_writing.py` dahil), duman
+testleri, sunucuda elle çalıştırılan kod. Yalnız kullanıcının kendisi uygulamada bir düğmeye basınca harcanır. Gerçek
+çıktı gerekirse kullanıcıdan açık onay alınır, onay yoksa sahte sağlayıcıyla test edilir.
