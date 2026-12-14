@@ -189,6 +189,20 @@ _RES_PATTERNS = [
     rf"(?P<r>{_LIST})\s+(?:ikamet\s+eden|ikamet\s+ediyor|yasayan|yasiyor|yerlesik|bulunan)\b",
     rf"(?P<r>{_LIST})\s+(?:ikamet|yasama)\s+(?:sarti|zorunlulugu|zorunlu)",
 ]
+# "Fully remote within the UK", "Remote - UK", "UK-based remote", "UK remote", "anywhere in the UK" ...
+# Konum alanı "Anywhere" dese bile açıklamadaki bu kesin şart önceliklidir (WORLD zaten şart sayılmaz).
+_LOC_PATTERNS = [
+    rf"\b(?:fully\s+|100%\s+|100\s+percent\s+)?remote(?:ly)?\s+(?:with)?in\s+(?:the\s+)?(?P<r>{_LIST})",
+    rf"\b(?:fully\s+)?remote(?:ly)?\s+across\s+(?:the\s+)?(?P<r>{_LIST})",
+    rf"\bremote[ \t,:(–-]+(?P<r>{_LIST})(?:\s+only)?\b",
+    rf"(?<![\w-])(?P<r>{_LIST})[ \t]*-[ \t]*based\s+(?:fully\s+)?(?:remote\b|{_WHO}\b|roles?\b|positions?\b|only\b)",
+    rf"\b(?:work(?:ing)?|hir(?:e|ing)|recruit(?:ing)?|candidates?|applicants?|employees?|based|located|residents?|reside)\s+(?:remotely\s+)?within\s+(?:the\s+)?(?P<r>{_LIST})",
+    rf"\banywhere\s+in\s+(?:the\s+)?(?P<r>{_LIST})",
+    rf"(?<![\w-])(?P<r>{_LIST})[ \t]+remote\b(?!\s*[-]?\s*friendly)",
+    rf"(?P<r>{_LIST})\s+icinden\s+uzaktan",
+    rf"(?P<r>{_LIST})\s+(?:'?de\s+)?ikamet\b",
+]
+_HQ_BEFORE = re.compile(r"(?:headquarters?|hq|head\s+office|merkez(?:i)?)\s*[:\-–]?\s*$", re.I)
 _PERMIT_PATTERNS = [
     rf"\b(?:right|eligib\w*|authori[sz]ed|authori[sz]ation|permit(?:ted)?|legally\s+able|legally\s+authori[sz]ed)\s+(?:to\s+)?(?:work|employment)\s+(?:in|within|for)\s+(?P<r>{_LIST})",
     rf"\bwork\s+(?:permit|authori[sz]ation|visa)\s+(?:in|for)\s+(?P<r>{_LIST})",
@@ -296,6 +310,15 @@ def extract(job) -> list[dict]:
             regs = _codes(m.group("r"))
             if regs and "WORLD" not in regs:
                 add("residence", regs, m)
+    for pat in _LOC_PATTERNS:
+        for m in re.finditer(pat, text, re.I):
+            regs = [c for c in _codes(m.group("r")) if c != "WORLD"]
+            if not regs:
+                continue
+            if _HQ_BEFORE.search(text[max(0, m.start() - 24):m.start()]):
+                add("vague", [], m, hq=True)  # merkez adı tek başına şart değil, yalnız uyarı
+                continue
+            add("residence", regs, m)
     for pat in _PERMIT_PATTERNS:
         for m in re.finditer(pat, text, re.I):
             regs = _codes(m.group("r"))
@@ -307,7 +330,7 @@ def extract(job) -> list[dict]:
     tz = parse_timezone(text)
     if tz:
         reqs.append({"kind": "timezone", "regions": [], "lo": tz["lo"], "hi": tz["hi"], "text": tz["text"], "source": "text"})
-    if not reqs or all(r["kind"] == "sponsor" for r in reqs):
+    if not reqs or all(r["kind"] in ("sponsor", "vague") for r in reqs):
         m = _VAGUE_RX.search(text)
         if m and not _codes(m.group(0)):
             add("vague", [], m)

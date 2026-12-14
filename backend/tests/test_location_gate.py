@@ -258,3 +258,51 @@ def test_fill_answers_records_form_signal_and_applicant_fields(app_client):  # n
     assert r.status_code == 200, r.text
     ev = c.get(f"/api/jobs/{jid}", headers=h).json()["ai_eval"]
     assert ev["form_location"][0]["regions"] == ["GB"] and "decision" not in ev
+
+
+# --- "remote within X" ailesi (location-gate-2) ----------------------------------------------
+
+BEYONDTRUST = ("Headquarters: Remote United Kingdom\n\nAbout the role. Fully remote within the UK, plus up to "
+               "4 weeks per year under our Working Abroad policy. Join our engineering team.")
+
+
+def test_beyondtrust_listing_blocks_turkey_user():
+    job = J(BEYONDTRUST, location="Anywhere in the World")
+    assert ("residence", ["GB"]) in [(r["kind"], r["regions"]) for r in lg.extract(job)]
+    out = lg.regate({**EV, "score": 90}, job, TR_USER)
+    assert out["score"] <= 15 and out["decision"] == "skip"
+    assert "İngiltere'de yaşama şartı" in out["reason"]
+
+
+@pytest.mark.parametrize("desc", [
+    "Fully remote within the UK.", "This is a remote in the UK role.", "Remote - UK", "Remote (UK only)",
+    "We are hiring UK-based remote engineers.", "UK remote position.", "Work anywhere in the UK.",
+    "Candidates within the UK may apply.", "Remote: United Kingdom",
+])
+def test_remote_within_family_en(desc):
+    assert ("residence", ["GB"]) in kinds(desc, location="Anywhere")
+
+
+@pytest.mark.parametrize("desc", [
+    "İngiltere içinden uzaktan çalışılır.", "İngiltere'de ikamet gerekir.",
+])
+def test_remote_within_family_tr(desc):
+    assert ("residence", ["GB"]) in kinds(desc)
+
+
+@pytest.mark.parametrize("desc", [
+    "Work from anywhere in the world.", "Our UK customers love us.", "We work across time zones.",
+    "Headquarters: United Kingdom", "Headquarters: Remote United Kingdom",
+])
+def test_remote_family_false_positives(desc):
+    assert not [k for k in kinds(desc, location="Anywhere") if k[0] == "residence"]
+
+
+def test_headquarters_alone_only_warns():
+    out = lg.regate({**EV, "score": 90}, J("Headquarters: Remote United Kingdom", location="Anywhere"), TR_USER)
+    assert out["score"] == 90 and out["decision"] == "apply"
+
+
+def test_offices_uk_remote_europe_is_europe_requirement():
+    k = kinds("We have offices in the UK and remote across Europe.")
+    assert ("residence", ["EUROPE"]) in k and ("residence", ["GB"]) not in k
