@@ -980,3 +980,69 @@ Yoksa 404.
 ### Gelen kutusu `outreach_inbox.snippet`
 
 Yeni sütun: cevap gövdesinin ilk 300 karakteri (adresler `[e-posta]` ile değiştirilmiş). Eski kayıtlarda boş.
+
+## Site profilleri: LinkedIn, Indeed, Kariyer.net (`profiles-backend`, 2026-12-14)
+
+Kullanıcının bu sitelerdeki profilini Hayat Belgesinden doldurması için alan alan metin. `site`:
+`linkedin` | `indeed` | `kariyernet`; başka değer 404. Yapay zeka çağrısı yalnız `POST .../prepare`'de ve
+site başına TEK çağrı (görev `cv` yönlendirmesi, yeni görev yok). Doğrulama kod içidir, ek çağrı yapmaz:
+Hayat Belgesinde olmayan teknoloji, sayı, ad ya da tarih içeren cümle, üslup denetiminden kalan cümle ve
+yakın-yinelenen cümle düşer; firma/okul adı belgede birebir geçmeli; beceri, dil ve tarih belgede olmalı.
+Düşenler `removed` listesindedir. Sınırlar kodda kesilir (sözcük sınırında):
+
+| site | alan sınırları |
+|---|---|
+| linkedin | headline 220, about 2600, experiences[].description 2000, skills en fazla 50, experiences 15, education 10 |
+| indeed | headline 150, summary 2000, experiences[].description 2000, skills en fazla 50 |
+| kariyernet | ozet 2000, deneyimler[].aciklama 2000, yetenekler en fazla 50, yabanci_diller en fazla 10; dil hep `tr` |
+
+Paket kullanıcı başına tph.db `site_profiles` tablosunda site başına son hazırlanan olarak saklanır.
+`cv` alanı okuma anında hesaplanır: kullanıcının ana CV'si (`CV_PATH`, kullanıcı başına `profile/cv.pdf`).
+
+### `POST /api/profiles/{site}/prepare`
+
+Gövde isteğe bağlı: `{"lang": "tr" | "en"}` (varsayılan `tr`; kariyernet hep `tr`). Yanıt 200 (linkedin):
+
+```json
+{"site": "linkedin", "lang": "tr", "created_at": "2026-12-14T08:30:00+00:00",
+ "fields": {"headline": "Backend Stajyeri, Python ve FastAPI",
+            "about": "Bilgisayar mühendisliği öğrencisiyim. Örnek Yazılım'da Python ve FastAPI ile REST servisleri yazdım.",
+            "experiences": [{"title": "Backend Stajyeri", "company": "Örnek Yazılım", "start": "2025-06",
+                             "end": "2025-09", "description": "Python ve FastAPI ile REST servisleri yazdım."}],
+            "education": [{"school": "Ankara Örnek Üniversitesi", "degree": "lisans",
+                           "field": "Bilgisayar Mühendisliği", "start": "2022", "end": ""}],
+            "skills": ["Python", "FastAPI", "Docker", "Git"]},
+ "removed": [{"section": "about", "text": "Kubernetes ile 40 mikroservis yönettim.",
+              "reasons": ["Teknoloji Hayat Belgesinde yok: Kubernetes", "Sayı Hayat Belgesinde yok: 40"]}],
+ "cv": {"available": false, "url": "", "filename": "", "reason": "Önce CV oluştur."}}
+```
+
+`fields` indeed için `{headline, summary, experiences, education, skills}` (alt alanlar linkedin ile aynı),
+kariyernet için:
+
+```json
+{"ozet": "Python ve FastAPI ile REST servisleri yazdım.",
+ "deneyimler": [{"pozisyon": "Backend Stajyeri", "firma": "Örnek Yazılım", "baslangic": "2025-06",
+                 "bitis": "2025-09", "aciklama": "REST servisleri yazdım."}],
+ "egitim": [{"okul": "Ankara Örnek Üniversitesi", "derece": "lisans", "bolum": "Bilgisayar Mühendisliği",
+             "baslangic": "2022", "bitis": ""}],
+ "yetenekler": ["Python", "Git"],
+ "yabanci_diller": [{"dil": "İngilizce", "seviye": "B2"}]}
+```
+
+CV varsa `"cv": {"available": true, "url": "/api/profiles/cv.pdf", "filename": "cv.pdf", "reason": ""}`.
+Hatalar (`{"detail": "Türkçe neden"}`): bilinmeyen site 404; sağlayıcı atanmamış ya da kullanım sınırında 409
+(mevcut biçim, sağlayıcı çağrılmaz, hiçbir şey kaydedilmez); sağlayıcı hatası 502.
+
+### `GET /api/profiles/{site}`
+
+Son hazırlanan paket, POST yanıtıyla aynı biçim (`cv` güncel). Hazırlanmamışsa ya da site bilinmiyorsa 404.
+Sağlayıcı çağrılmaz.
+
+### `DELETE /api/profiles/{site}`
+
+`{"ok": true}`; paket yoksa ya da site bilinmiyorsa 404.
+
+### `GET /api/profiles/cv.pdf`
+
+Kullanıcının ana CV dosyası (`application/pdf`); yoksa 404 `{"detail": "Önce CV oluştur."}`.

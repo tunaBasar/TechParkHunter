@@ -13,6 +13,7 @@ from app.campaign import routes as campaign_routes
 from app.apply import routes as apply_routes
 from app.api.routes import ai, companies, core_ai, jobs, logo as logo_routes, scraping, search_plan
 from app.assistant import routes as assistant_routes, store as assistant_store
+from app.profiles import routes as profiles_routes, store as profiles_store
 from app.mcp import routes as mcp_routes, server as mcp_server
 from app.platform import setup as platform_setup
 from app.utils.logger import get_logger
@@ -44,6 +45,7 @@ async def lifespan(app: FastAPI):
         platform_setup.init_user()
         mcp_server.init_user()
         assistant_store.init()
+        profiles_store.init()
 
     tenancy.register_user_initializer(_init_user_tables)
     await tenancy.for_each_user(tenancy.init_user_storage, label="şema")
@@ -91,6 +93,7 @@ app.include_router(campaign_routes.router, prefix="/api/campaign", tags=["campai
 core_ai.include(app)
 apply_routes.include(app)
 app.include_router(assistant_routes.router, prefix="/api/assistant", tags=["assistant"])
+app.include_router(profiles_routes.router, prefix="/api/profiles", tags=["profiles"])
 app.include_router(mcp_routes.router, prefix="/api/mcp", tags=["mcp"])
 mcp_server.include(app)
 
