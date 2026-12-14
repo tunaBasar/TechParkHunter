@@ -407,6 +407,17 @@ def _cancelled(run: "_Run") -> None:
         pass
 
 
+async def _acancelled(run: "_Run") -> None:
+    await asyncio.to_thread(_cancelled, run)
+
+
+async def _arecord(kind: str, text: str = "") -> None:
+    """Etkinlik kaydı: bloklayan sqlite3 yazımı olay döngüsünü tutup aiosqlite işlemini kilitlemesin."""
+    from app.platform import activity
+
+    await asyncio.to_thread(activity.record, kind, text)
+
+
 async def execute(run_id: int) -> dict:
     from app.ai import evaluate
 
@@ -416,30 +427,30 @@ async def execute(run_id: int) -> dict:
     try:
         await _saved_phase(run)
         await _parallel_phase(run)
-        run.save(phase="done", status="done", finished_at=_now())
+        await _asave(run, phase="done", status="done", finished_at=_now())
     except RunCancelled:
-        _cancelled(run)
+        await _acancelled(run)
     except asyncio.CancelledError:
         if not evaluate.stop_requested(task):
             raise
         task.uncancel()
-        _cancelled(run)
+        await _acancelled(run)
     except ProviderLimited as exc:
-        run.save(status="error", finished_at=_now(), error=f"Arama durdu: {exc}")
+        await _asave(run, status="error", finished_at=_now(), error=f"Arama durdu: {exc}")
     except ProviderNotConfigured:
-        run.save(status="error", finished_at=_now(),
+        await _asave(run, status="error", finished_at=_now(),
                  error="Arama durdu: ilan değerlendirmesi için yapay zeka sağlayıcısı atanmamış. "
                        "Ayarlar > Sağlayıcılar bölümünden atayın.")
     except Exception:  # noqa: BLE001
         log.exception("Arama çalışması başarısız (id %s)", run_id)
-        run.save(status="error", finished_at=_now(), error="Arama beklenmeyen bir hatayla yarıda kaldı.")
+        await _asave(run, status="error", finished_at=_now(), error="Arama beklenmeyen bir hatayla yarıda kaldı.")
     finally:
         _live.pop(_key(run_id), None)
         _dirty.pop(_key(run_id), None)
         _phone_seen.pop(_key(run_id), None)
         _collect_stop.pop(_key(run_id), None)
         try:
-            _flush_progress(run_id)
+            await asyncio.shield(asyncio.to_thread(_flush_progress, run_id))
         except Exception:  # noqa: BLE001
             log.exception("İlerleme yazılamadı (çalışma %s)", run_id)
         _progress_mem.pop(_key(run_id), None)
@@ -485,7 +496,7 @@ async def _evaluate(limit: int, on_progress=None) -> dict:
 async def _saved_phase(run: _Run) -> None:
     from app.platform import activity
 
-    run.save(phase="saved", status="running")
+    await _asave(run, phase="saved", status="running")
     try:
         g = await capture_gmail()
         if g.get("new"):
@@ -494,7 +505,7 @@ async def _saved_phase(run: _Run) -> None:
         run.notes.append(f"Gmail alarmları okunamadı: {_safe_error(exc)}")
     await process_notifications(run)
     run.counts["saved_found"] = await count_unevaluated()
-    run.save()
+    await _asave(run)
 
     def ai_progress(st):
         set_progress(run.id, ai={"done": st.get("evaluated", 0) + len(st.get("errors", [])),
@@ -505,11 +516,11 @@ async def _saved_phase(run: _Run) -> None:
     run.counts["saved_evaluated"] = stats.get("evaluated", 0)
     run.counts["evaluated_calls"] += stats.get("calls", 0)
     run.counts["recommended"] += len(stats.get("apply", []))
-    run.save()
+    await _asave(run)
     if stats.get("stopped"):
         raise RunCancelled
     n, k = run.counts["saved_evaluated"], len(stats.get("apply", []))
-    activity.record("run_saved", f"{_who()} kayıtlı {n} ilana baktı, {k}'sini önerdi" if n
+    await _arecord("run_saved", f"{_who()} kayıtlı {n} ilana baktı, {k}'sini önerdi" if n
                     else f"{_who()} kayıtlı ilanlara baktı, değerlendirilecek ilan yoktu")
 
 
@@ -659,7 +670,7 @@ async def _parallel_phase(run: _Run) -> None:
                 _dirty[key] = True
             if phone_final and server_found is not None and not announced:
                 announced = True
-                activity.record("run_internet", f"İnternette {run.counts['internet_found']} yeni ilan buldu")
+                await _arecord("run_internet", f"İnternette {run.counts['internet_found']} yeni ilan buldu")
             if eval_task is not None and eval_task.done():
                 await take_stats()
                 res = eval_task.result()  # ProviderLimited / NotConfigured yukarı fırlar
@@ -697,7 +708,7 @@ async def _parallel_phase(run: _Run) -> None:
     await take_stats()
     k = len(stats.get("apply", []))
     if run.counts["internet_evaluated"]:
-        activity.record("run_internet_eval",
+        await _arecord("run_internet_eval",
                         f"{_who()} yeni {run.counts['internet_evaluated']} ilana baktı, {k}'sini önerdi")
 
 
@@ -915,7 +926,7 @@ async def process_notifications(run: _Run) -> dict:
     nt.mark_processed(list(by_id))
     if new:
         run.notes.append(f"Bildirimlerden {new} ilan kaydedildi.")
-    run.save()
+    await _asave(run)
     return {"jobs": new, "queries": len(run.extra)}
 
 

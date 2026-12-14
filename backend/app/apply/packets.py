@@ -123,6 +123,12 @@ def _update(packet_id: str, **fields) -> None:
         c.execute(f"UPDATE packets SET {', '.join(sets)} WHERE id=?", [*vals, packet_id])
 
 
+async def _aupdate(packet_id: str, **fields) -> None:
+    """Async yollardan yazım: bloklayan sqlite3 çağrısı olay döngüsünü tutmasın. Döngü tıkanırsa
+    aiosqlite'ın açık işlemi (execute ile commit arası) kilidi bırakamaz ve yazma 15 sn bekler."""
+    await asyncio.to_thread(_update, packet_id, **fields)
+
+
 def is_sent_cv(path: Path) -> bool:
     """Retention kancası: başvurulmuş paketin CV'si silinmez."""
     try:
@@ -233,7 +239,7 @@ async def _generate(packet_id: str, job, include_cover_letter: bool = True) -> N
             warnings.append("Başvuran bilgileri eksik (ad/e-posta). Ben > Başvuran bilgileri.")
         if not info.get("fits_one_page"):
             warnings.append("CV tek sayfaya sığmadı.")
-        _update(packet_id, status="ready", lang=lang, cv=cv, cv_info=info, cv_path=str(out),
+        await _aupdate(packet_id, status="ready", lang=lang, cv=cv, cv_info=info, cv_path=str(out),
                 cover_letter=cover, answers=answers,
                 removed=[x for x in removed + r2 + r3 if x.get("kind") != "rewrite"],
                 rewrites=[x for x in removed + r2 + r3 if x.get("kind") == "rewrite"],
@@ -247,7 +253,7 @@ async def _generate(packet_id: str, job, include_cover_letter: bool = True) -> N
 
         if isinstance(exc, ProviderNotConfigured):
             msg = f"Yapay zeka sağlayıcısı atanmamış: {exc}"
-        _update(packet_id, status="failed", error=msg[:500])
+        await _aupdate(packet_id, status="failed", error=msg[:500])
 
 
 async def start_packet(job_id: str, *, force: bool = False, include_cover_letter: bool = True) -> dict:
@@ -276,11 +282,14 @@ async def start_packet(job_id: str, *, force: bool = False, include_cover_letter
                         "Doldurma için açık onay gerekir.")
     pid = uuid.uuid4().hex[:12]
     now = _now()
-    with connect() as c:
-        c.execute("INSERT INTO packets (id, job_id, status, company, title, apply_url, warnings, "
-                  "company_duplicate, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                  (pid, job_id, "generating", job.company, job.title, job.apply_url or job.url,
-                   json.dumps(warnings, ensure_ascii=False), json.dumps(dup, ensure_ascii=False), now, now))
+    def _insert() -> None:
+        with connect() as c:
+            c.execute("INSERT INTO packets (id, job_id, status, company, title, apply_url, warnings, "
+                      "company_duplicate, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                      (pid, job_id, "generating", job.company, job.title, job.apply_url or job.url,
+                       json.dumps(warnings, ensure_ascii=False), json.dumps(dup, ensure_ascii=False), now, now))
+
+    await asyncio.to_thread(_insert)  # döngüyü bloklayan yazım aiosqlite işlemiyle kilitlenirdi
     _tasks[pid] = asyncio.create_task(
         _generate(pid, job) if include_cover_letter else _generate(pid, job, include_cover_letter=False))
     return get_packet(pid)
@@ -331,7 +340,7 @@ async def cover_letter_for_job(job_id: str) -> dict:
         if t.done() and tasks.get(p["id"]) is t:
             tasks.pop(p["id"], None)
     cur = get_packet(p["id"]) or p
-    _update(p["id"], cover_letter=cover,
+    await _aupdate(p["id"], cover_letter=cover,
             removed=cur["removed"] + [x for x in r2 if x.get("kind") != "rewrite"],
             rewrites=cur["rewrites"] + [x for x in r2 if x.get("kind") == "rewrite"])
     return get_packet(p["id"])
@@ -404,14 +413,14 @@ async def mark_applied(packet_id: str, *, via: str = "manual", channel: str | No
     if p.get("applied_at"):
         return p
     now = _now()
-    _update(packet_id, status="applied", applied_at=now)
+    await _aupdate(packet_id, status="applied", applied_at=now)
     job = None
     try:
         job = await job_store().get(p["job_id"])
         await job_store().update(p["job_id"], {"status": "applied"})
     except Exception:
         log.exception("İlan durumu güncellenemedi")
-    insert_records([{"company": p["company"], "position": p["title"],
+    await asyncio.to_thread(insert_records, [{"company": p["company"], "position": p["title"],
                      "channel": channel or getattr(job, "source", "") or "form", "location": getattr(job, "location", "") or "",
                      "applied_at": now[:10], "status": "başvuruldu",
                      "notes": notes or f"TechParkHunter paketi ({'otomatik algılandı' if via == 'auto' else 'elle bildirildi'})",

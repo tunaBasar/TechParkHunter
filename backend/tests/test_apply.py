@@ -561,3 +561,38 @@ def test_cover_letter_endpoint_limited_and_stop(client, env, monkeypatch):
     client.portal.call(go)
     assert pk.get_packet_for_job(job.id)["cover_letter"] == ""
     assert pk.stop_cover_letters() is False
+
+
+def test_packet_write_not_blocked_by_open_async_transaction(env):
+    """Olay döngüsünde bloklayan sqlite3 yazımı, aiosqlite'ın execute-commit arası açık işlemini
+    bekleyip 15 sn "database is locked" verirdi. Yazım iş parçacığına alındı: döngü commit'i işler."""
+    import aiosqlite
+
+    from app.apply import packets as pk
+    from app.jobs.models import JobStore
+    from app.platform import db as platform_db
+
+    path = platform_db.default_db_path()
+
+    async def scenario():
+        await JobStore(path).init()
+        pk.init()
+        with pk.connect() as c:
+            c.execute("INSERT INTO packets (id, job_id, status, created_at, updated_at) "
+                      "VALUES ('pk-lock','j1','generating','t','t')")
+        async with aiosqlite.connect(path) as db:
+            await db.execute("UPDATE jobs SET status='new' WHERE id='yok'")
+            await db.execute("CREATE TABLE IF NOT EXISTS _tmp_lock (x)")  # yazma kilidini al
+            await db.execute("INSERT INTO _tmp_lock VALUES (1)")
+
+            async def commit_later():
+                await asyncio.sleep(0.3)
+                await db.commit()
+
+            t0 = time.monotonic()
+            await asyncio.gather(pk._aupdate("pk-lock", status="applied"), commit_later())
+            return time.monotonic() - t0
+
+    elapsed = asyncio.run(scenario())
+    assert elapsed < 5
+    assert pk.get_packet("pk-lock")["status"] == "applied"

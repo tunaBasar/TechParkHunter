@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import asyncio
 import json
 from datetime import datetime, timezone
 from enum import Enum
@@ -161,23 +162,36 @@ class JobStore:
         """Yeni ilan sayısını döner. `seeded`: ortak dizinden tohumlanan satırlar `updated_at='seed'`
         işaretlenir; kullanıcının kendi toplaması bunları ilk kez görünce yeni sayar."""
         now = SEED_MARK if seeded else datetime.now(timezone.utc).isoformat()
-        async with aiosqlite.connect(self.db_path) as db:
-            cur = await db.execute("SELECT id FROM jobs WHERE COALESCE(updated_at,'') != ?", (SEED_MARK,))
-            existing = {r[0] for r in await cur.fetchall()}
-            new = 0
-            for job in jobs:
-                new += job.id not in existing
-                params = job.model_dump(mode="json")
-                params.update({
-                    "tags": json.dumps(job.tags, ensure_ascii=False),
-                    "ats": json.dumps(job.ats, ensure_ascii=False),
-                    "ai_eval": json.dumps(job.ai_eval, ensure_ascii=False),
-                    "remote": None if job.remote is None else int(job.remote),
-                    "updated_at": now,
-                })
-                await db.execute(UPSERT_JOB_SQL, params)
-            await db.commit()
-        return new
+        rows = []
+        for job in jobs:
+            params = job.model_dump(mode="json")
+            params.update({
+                "tags": json.dumps(job.tags, ensure_ascii=False),
+                "ats": json.dumps(job.ats, ensure_ascii=False),
+                "ai_eval": json.dumps(job.ai_eval, ensure_ascii=False),
+                "remote": None if job.remote is None else int(job.remote),
+                "updated_at": now,
+            })
+            rows.append((job.id, params))
+
+        def _write() -> int:
+            # Tek iş parçacığında kısa işlem: aiosqlite'ın await boşluklarında yazma kilidi tutulmaz
+            from app.platform.db import open_conn
+
+            conn = open_conn(self.db_path)
+            try:
+                existing = {r[0] for r in conn.execute(
+                    "SELECT id FROM jobs WHERE COALESCE(updated_at,'') != ?", (SEED_MARK,))}
+                new = 0
+                for jid, params in rows:
+                    new += jid not in existing
+                    conn.execute(UPSERT_JOB_SQL, params)
+                conn.commit()
+                return new
+            finally:
+                conn.close()
+
+        return await asyncio.to_thread(_write)
 
     async def get(self, job_id: str) -> Optional[JobPosting]:
         async with aiosqlite.connect(self.db_path) as db:
@@ -263,7 +277,8 @@ class JobStore:
                       getattr(v, "value", v)) for k, v in fields.items()}
         values["updated_at"] = datetime.now(timezone.utc).isoformat()
         sets = ", ".join(f"{k} = ?" for k in values)
-        async with aiosqlite.connect(self.db_path) as db:
+        # autocommit: execute ile commit arasında await boşluğu kalmaz, kilit döngüye bağlı tutulmaz
+        async with aiosqlite.connect(self.db_path, timeout=15, isolation_level=None) as db:
             cur = await db.execute(f"UPDATE jobs SET {sets} WHERE id = ?", [*values.values(), job_id])
             await db.commit()
             return cur.rowcount > 0

@@ -591,17 +591,20 @@ async def run_generation(batch_id: str) -> None:
             t.cancel()
         if _wakes.get(key) is wake:
             _wakes.pop(key, None)
-    with connect() as c:
-        if limited:
-            msg = _limit_message(limited[0])
-            for i in c.execute("SELECT job_id FROM apply_batch_items WHERE batch_id=? AND state='queued'",
-                               (batch_id,)).fetchall():
-                _set_state(c, batch_id, i["job_id"], "waiting_ai", msg)
-            c.execute("UPDATE apply_batches SET message=?, updated_at=? WHERE id=?", (msg, _now(), batch_id))
-        else:
-            c.execute("UPDATE apply_batches SET message='', updated_at=? WHERE id=? AND status='running'",
-                      (_now(), batch_id))
-        _refresh_status(c, batch_id)
+    def _finish() -> None:
+        with connect() as c:
+            if limited:
+                msg = _limit_message(limited[0])
+                for i in c.execute("SELECT job_id FROM apply_batch_items WHERE batch_id=? AND state='queued'",
+                                   (batch_id,)).fetchall():
+                    _set_state(c, batch_id, i["job_id"], "waiting_ai", msg)
+                c.execute("UPDATE apply_batches SET message=?, updated_at=? WHERE id=?", (msg, _now(), batch_id))
+            else:
+                c.execute("UPDATE apply_batches SET message='', updated_at=? WHERE id=? AND status='running'",
+                          (_now(), batch_id))
+            _refresh_status(c, batch_id)
+
+    await asyncio.to_thread(_finish)
 
 
 def resume_if_possible() -> None:

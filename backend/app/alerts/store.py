@@ -46,7 +46,7 @@ class AlertStore:
     async def propose(self, site: str, query: str, location: str = "", reason: str = "") -> Optional[int]:
         """Yeni öneri ekler; aynı (site, sorgu, konum) varsa None döner."""
         now = _now()
-        async with aiosqlite.connect(self.db_path) as db:
+        async with aiosqlite.connect(self.db_path, timeout=15, isolation_level=None) as db:
             try:
                 cur = await db.execute(
                     "INSERT INTO alerts (site, query, location, status, reason, created_at, updated_at) "
@@ -77,7 +77,7 @@ class AlertStore:
     async def set_status(self, alert_id: int, status: str, error: str = "") -> bool:
         if status not in STATUSES:
             raise ValueError(status)
-        async with aiosqlite.connect(self.db_path) as db:
+        async with aiosqlite.connect(self.db_path, timeout=15, isolation_level=None) as db:
             cur = await db.execute(
                 "UPDATE alerts SET status = ?, last_error = ?, updated_at = ? WHERE id = ?",
                 (status, error, _now(), alert_id))

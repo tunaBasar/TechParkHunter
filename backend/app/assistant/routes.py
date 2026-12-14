@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Optional
 
@@ -72,12 +73,16 @@ async def post_message(body: MessageIn, jobs: JobStore = Depends(get_job_store))
     except ProviderError as exc:
         raise HTTPException(502, f"Yapay zeka sağlayıcısı hata verdi: {exc}") from None
     reply = str(reply or "").strip() or "Cevap üretilemedi."
-    if thread is None:
-        thread = store.create_thread(text, job_id)
-    elif body.job_id and body.job_id != thread.get("job_id"):
-        store.set_job(thread["id"], body.job_id)
-    store.add_message(thread["id"], "user", text)
-    msg = store.add_message(thread["id"], "assistant", reply)
+    def _persist(thread):
+        if thread is None:
+            thread = store.create_thread(text, job_id)
+        elif body.job_id and body.job_id != thread.get("job_id"):
+            store.set_job(thread["id"], body.job_id)
+        store.add_message(thread["id"], "user", text)
+        return thread, store.add_message(thread["id"], "assistant", reply)
+
+    # iş parçacığında: bloklayan yazım olay döngüsünü tutup aiosqlite işlemiyle kilitlenmesin
+    thread, msg = await asyncio.to_thread(_persist, thread)
     return {"thread_id": thread["id"], "message": msg}
 
 

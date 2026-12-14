@@ -5,6 +5,7 @@ Kaynak sırası: kayıtlı cevap -> paket cevabı -> yapay zeka -> yok. Dayanaks
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import re
@@ -327,11 +328,14 @@ async def observe_application(job_id: str | None, url: str, company: str | None,
     if packet is None:
         pid = hashlib.sha1(f"observed:{job.id}".encode()).hexdigest()[:12]
         now = _now()
-        with connect() as c:
-            c.execute("INSERT OR IGNORE INTO packets (id, job_id, status, company, title, apply_url, "
-                      "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
-                      (pid, job.id, "ready", (company or job.company or "").strip(),
-                       (title or job.title or "").strip(), job.apply_url or job.url, now, now))
+        def _insert() -> None:
+            with connect() as c:
+                c.execute("INSERT OR IGNORE INTO packets (id, job_id, status, company, title, apply_url, "
+                          "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+                          (pid, job.id, "ready", (company or job.company or "").strip(),
+                           (title or job.title or "").strip(), job.apply_url or job.url, now, now))
+
+        await asyncio.to_thread(_insert)
         packet = pk.get_packet(pid)
     elif company or title:
         pk._update(packet["id"], **{k: v for k, v in (("company", company), ("title", title)) if v})

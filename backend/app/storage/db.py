@@ -1,3 +1,4 @@
+import asyncio
 import json
 from datetime import datetime, timezone
 from typing import Optional
@@ -77,27 +78,24 @@ class DatabaseManager:
     async def upsert_companies(self, data: ScrapedData):
         """Scrape sonucunu yazar. Yeni şirketleri ekler; var olanlarda sadece
         kaynak bilgisini günceller (bkz. UPSERT_COMPANY_SQL)."""
-        async with aiosqlite.connect(self.db_path) as db:
-            for company in dedupe_companies(data.companies):
-                await db.execute(
-                    UPSERT_COMPANY_SQL,
-                    (
-                        company.id,
-                        company.name,
-                        data.source,
-                        data.source_name,
-                        company.sector,
-                        json.dumps(company.sector_tags),
-                        company.description,
-                        company.website,
-                        company.contact_email,
-                        company.detail_url,
-                        company.application_status.value,
-                        company.notes,
-                        data.scraped_at.isoformat(),
-                    ),
-                )
-            await db.commit()
+        rows = [(company.id, company.name, data.source, data.source_name, company.sector,
+                 json.dumps(company.sector_tags), company.description, company.website,
+                 company.contact_email, company.detail_url, company.application_status.value,
+                 company.notes, data.scraped_at.isoformat())
+                for company in dedupe_companies(data.companies)]
+
+        def _write() -> None:
+            from app.platform.db import open_conn  # kısa tek iş parçacığı işlemi (kilit döngüye bağlı kalmaz)
+
+            conn = open_conn(self.db_path)
+            try:
+                for row in rows:
+                    conn.execute(UPSERT_COMPANY_SQL, row)
+                conn.commit()
+            finally:
+                conn.close()
+
+        await asyncio.to_thread(_write)
 
     async def get_companies(self, filter: CompanyFilter) -> tuple[list[dict], int]:
         conditions = []
@@ -160,7 +158,7 @@ class DatabaseManager:
     async def update_company_status(
         self, company_id: str, status: str, notes: str
     ) -> bool:
-        async with aiosqlite.connect(self.db_path) as db:
+        async with aiosqlite.connect(self.db_path, timeout=15, isolation_level=None) as db:
             cursor = await db.execute(
                 """
                 UPDATE companies
@@ -173,7 +171,7 @@ class DatabaseManager:
             return cursor.rowcount > 0
 
     async def delete_company(self, company_id: str) -> bool:
-        async with aiosqlite.connect(self.db_path) as db:
+        async with aiosqlite.connect(self.db_path, timeout=15, isolation_level=None) as db:
             cursor = await db.execute(
                 "DELETE FROM companies WHERE id = ?", (company_id,)
             )
@@ -195,7 +193,7 @@ class DatabaseManager:
         params.append(datetime.now(timezone.utc).isoformat())
         params.append(company_id)
 
-        async with aiosqlite.connect(self.db_path) as db:
+        async with aiosqlite.connect(self.db_path, timeout=15, isolation_level=None) as db:
             cursor = await db.execute(
                 f"""
                 UPDATE companies
