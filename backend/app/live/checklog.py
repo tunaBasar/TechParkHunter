@@ -1,0 +1,56 @@
+"""Telefon oturum kontrolü özeti: kullanıcının tph.db'sinde `check_log`, son 50 kayıt.
+
+Çerez değeri, sorgu dizesi ve sayfa içeriği yazılmaz: yalnız site, sonuç, neden, alan adı, yol ve bayraklar.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timezone
+
+from app.platform.db import connect
+
+KEEP = 50
+FLAG_KEYS = ("password", "email", "form", "challenge", "settled", "cookie")
+CREATE_SQL = """CREATE TABLE IF NOT EXISTS check_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, site TEXT NOT NULL, result TEXT NOT NULL,
+    reason TEXT NOT NULL, final_host TEXT NOT NULL, final_path TEXT NOT NULL, flags TEXT NOT NULL)"""
+
+
+def clean_host(h: str) -> str:
+    h = re.sub(r"^[a-z]+://", "", (h or "").strip().lower())
+    h = re.split(r"[/?#:@]", h)[0]
+    return h if re.fullmatch(r"[a-z0-9.-]{1,253}", h) else ""
+
+
+def clean_path(p: str) -> str:
+    p = re.split(r"[?#;]", (p or "").strip())[0]
+    if re.match(r"^[a-z]+://", p, re.I):
+        p = "/" + p.split("/", 3)[3] if p.count("/") >= 3 else "/"
+    return p[:300]
+
+
+def clean_flags(f: dict | None) -> dict:
+    f = f if isinstance(f, dict) else {}
+    return {k: (f[k] if isinstance(f.get(k), bool) else None) for k in FLAG_KEYS}
+
+
+def add(site: str, result: str, reason: str, final_host: str, final_path: str, flags: dict | None) -> dict:
+    row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "site": site, "result": result,
+           "reason": (reason or "")[:120], "final_host": clean_host(final_host), "final_path": clean_path(final_path),
+           "flags": clean_flags(flags)}
+    with connect() as c:
+        c.execute(CREATE_SQL)
+        c.execute("INSERT INTO check_log (at, site, result, reason, final_host, final_path, flags) VALUES (?,?,?,?,?,?,?)",
+                  (row["at"], site, result, row["reason"], row["final_host"], row["final_path"], json.dumps(row["flags"])))
+        c.execute("DELETE FROM check_log WHERE id NOT IN (SELECT id FROM check_log ORDER BY id DESC LIMIT ?)", (KEEP,))
+    return row
+
+
+def recent() -> list[dict]:
+    with connect() as c:
+        c.execute(CREATE_SQL)
+        rows = c.execute("SELECT * FROM check_log ORDER BY id DESC LIMIT ?", (KEEP,)).fetchall()
+    return [{"at": r["at"], "site": r["site"], "result": r["result"], "reason": r["reason"], "final_host": r["final_host"],
+             "final_path": r["final_path"], "flags": json.loads(r["flags"])} for r in rows]

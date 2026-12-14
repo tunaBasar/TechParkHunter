@@ -1056,3 +1056,17 @@ Kullanıcının ana CV dosyası (`application/pdf`); yoksa 404 `{"detail": "Önc
   "bilinmiyor". `session_cookies`: linkedin `["li_at"]`, diğerleri `[]`. Telefon yalnız çerez adının varlığına bakar.
 - Telefon kontrolü `member_url`'i açar. "Oturum açık" yalnız: son adres üye sayfası, giriş/doğrulama yok, görünür
   giriş formu yok, sayfa yerleşti ve tanımlıysa oturum çerezi var. Adres değişimi tek başına kanıt değildir.
+
+## Oturum kontrolü günlüğü (2026-12-14 16:05)
+
+- `POST /api/live/check-log` `{"site","result":"logged_in|not_logged_in|blocked|unknown","reason","final_host",
+  "final_path","flags":{"password","email","form","challenge","settled","cookie"}}` → `{"ok":true}`. Telefon her
+  oturum kontrolünden sonra yazar. Sunucu sorgu dizesini ve parçayı yoldan, şema ve yolu alan adından atar; bayraklar
+  yalnız `true|false|null`, bilinmeyen anahtar düşer. Çerez değeri, sayfa içeriği yazılmaz. Bilinmeyen site 400,
+  geçersiz `result` 422. Kullanıcının kendi `tph.db`'sinde `check_log`, son 50 kayıt.
+- `GET /api/live/check-log` → en yeni önce `[{"at","site","result","reason","final_host","final_path","flags"}]`,
+  yalnız oturumdaki kullanıcının kayıtları.
+- `reason`: `ok|no_member|timeout|challenge|http_error|other_site|redirect_login|password|login_form|not_settled|home_page|no_cookie`.
+- Karar gevşetildi: "oturum açık" için son adresin üye sayfasıyla tam eşit olması aranmaz; aynı site, giriş ya da
+  doğrulama adresi değil, görünür şifre alanı ve giriş formu yok, sayfa yerleşti, tanımlıysa oturum çerezi var.
+  Görünür e-posta alanı tek başına "oturum yok" sayılmaz.

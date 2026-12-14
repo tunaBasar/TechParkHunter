@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
@@ -173,6 +173,34 @@ async def live_sites_status():
                     "last_check": last if isinstance(last, dict) else None,
                     "needs_reconnect": ck.needs_reconnect(s["site"], last, marked), "last_collect": lc})
     return out
+
+
+class CheckLogIn(BaseModel):
+    site: str = Field(max_length=40)
+    result: Literal["logged_in", "not_logged_in", "blocked", "unknown"]
+    reason: str = Field(default="", max_length=200)
+    final_host: str = Field(default="", max_length=300)
+    final_path: str = Field(default="", max_length=2000)
+    flags: dict = Field(default_factory=dict)
+
+
+@live_router.post("/check-log")
+async def live_check_log_add(body: CheckLogIn):
+    """Telefonun oturum kontrolü özeti; kullanıcı başına son 50. Çerez değeri ve sorgu dizesi yazılmaz."""
+    from app.live import checklog
+    from app.live.sites import SITES
+
+    if body.site not in {s["site"] for s in SITES}:
+        raise HTTPException(400, "Bilinmeyen site")
+    checklog.add(body.site, body.result, body.reason, body.final_host, body.final_path, body.flags)
+    return {"ok": True}
+
+
+@live_router.get("/check-log")
+async def live_check_log_list():
+    from app.live import checklog
+
+    return checklog.recent()
 
 
 @live_router.post("/sites/{site}/check")
