@@ -13,43 +13,49 @@ LINKEDIN_NOTE = ("LinkedIn oturumu yalnız telefonda kalır; sunucu LinkedIn çe
 # check_url: oturum isteyen sayfa (giriş yoksa giriş sayfasına yönlenir). None: kontrol edilemez.
 # check: "server" (sunucu tarayıcısı kontrol eder) | "phone" (yalnız telefon) | "none" (güvenilir adres yok).
 # Kontrol adresleri robots.txt'e uyar ve oturumsuz açılınca giriş sayfasına yönlenir (2026-12-08 denemesi).
+# member_url: yalnız üyelerin görebildiği sayfa; telefon oturumu bununla kontrol edilir. Oturumsuz curl ile
+# giriş sayfasına yönlendirdiği doğrulandı (2026-12-14). None: doğrulanamadı, oturum hep "bilinmiyor".
+#   linkedin /feed/ -> /uas/login, indeed myjobs /applied -> secure.indeed.com/account/login,
+#   youthall /tr/youth/applications/ -> /login, toptalent /basvurularim -> /Home/Index?ReturnUrl=.
+#   kariyernet, secretcv, anbeankampus: üye sayfaları robots.txt'te yasak, diğer adaylar 404. techcareer: adaylar 404.
+# session_cookies: güvenilir bilinen oturum çerezi adları (yalnız varlık kontrolü, değer okunmaz).
 SITES: list[dict] = [
     # LinkedIn yalnız telefonda: veri merkezi IP'sinden kullanılan li_at iptal ediliyor (2026-12-09).
     # Sunucu çerez saklamaz, kontrol etmez, tazelemez; ilanlar telefonda jobs-guest sayfalarından gelir.
-    {"site": "linkedin", "label": "LinkedIn", "login_url": "https://www.linkedin.com/login",
+    {"site": "linkedin", "member_url": "https://www.linkedin.com/feed/", "session_cookies": ["li_at"], "label": "LinkedIn", "login_url": "https://www.linkedin.com/login",
      "cookie_urls": ["https://www.linkedin.com"], "check_url": None, "note": LINKEDIN_NOTE,
      "server_reachable": False, "phone_collect": True, "check": "phone",
      "domains": ["linkedin.com"], "store_cookies": False},
-    {"site": "indeed", "label": "Indeed", "login_url": "https://secure.indeed.com/auth",
+    {"site": "indeed", "member_url": "https://myjobs.indeed.com/applied", "label": "Indeed", "login_url": "https://secure.indeed.com/auth",
      "cookie_urls": ["https://secure.indeed.com", "https://www.indeed.com", "https://tr.indeed.com"],
      "check_url": None, "remote_login": False, "note": INDEED_NOTE,
      "server_reachable": False, "phone_collect": True, "check": "phone",
      "domains": ["indeed.com"], "store_cookies": False},
     # /tum-ozgecmisler robots.txt'te yasak; robots'a uyan oturumlu bir aday sayfası bulunamadı.
-    {"site": "kariyernet", "label": "Kariyer.net", "login_url": "https://www.kariyer.net/aday/giris",
+    {"site": "kariyernet", "member_url": None, "label": "Kariyer.net", "login_url": "https://www.kariyer.net/aday/giris",
      "cookie_urls": ["https://www.kariyer.net"], "check_url": None,
      "server_reachable": True, "phone_collect": False, "check": "none"},
     # Oturumsuz: /tr/youth/applications/ -> /login (302).
-    {"site": "youthall", "label": "Youthall", "login_url": "https://www.youthall.com/youth/login/",
+    {"site": "youthall", "member_url": "https://www.youthall.com/tr/youth/applications/", "label": "Youthall", "login_url": "https://www.youthall.com/youth/login/",
      "cookie_urls": ["https://www.youthall.com"],
      "check_url": "https://www.youthall.com/tr/youth/applications/",
      "server_reachable": True, "phone_collect": False, "check": "server"},
     # /hesabim robots.txt'te yasak; robots'a uyan oturumlu sayfa bulunamadı.
-    {"site": "secretcv", "label": "Secretcv", "login_url": "https://www.secretcv.com/giris-yap",
+    {"site": "secretcv", "member_url": None, "label": "Secretcv", "login_url": "https://www.secretcv.com/giris-yap",
      "cookie_urls": ["https://www.secretcv.com"], "check_url": None,
      "server_reachable": True, "phone_collect": False, "check": "none"},
     # Genç yetenek siteleri: ilanlar sunucuda herkese açık listeden toplanır, oturum yalnız telefonda kalır
     # (uygulama içi başvuru için). Sunucuya çerez gönderilmez. Adresler 2026-12-14 curl ile denendi.
-    {"site": "techcareer", "label": "Techcareer", "login_url": "https://www.techcareer.net/auth/sign-in",
+    {"site": "techcareer", "member_url": None, "label": "Techcareer", "login_url": "https://www.techcareer.net/auth/sign-in",
      "cookie_urls": ["https://www.techcareer.net"], "check_url": None,
      "server_reachable": True, "phone_collect": False, "check": "phone",
      "domains": ["techcareer.net"], "store_cookies": False},
     # Toptalent girişi ana sayfadaki pencerede açılır; ayrı giriş sayfası yok (/giris, /login 404).
-    {"site": "toptalent", "label": "Toptalent", "login_url": "https://toptalent.co/",
+    {"site": "toptalent", "member_url": "https://toptalent.co/basvurularim", "label": "Toptalent", "login_url": "https://toptalent.co/",
      "cookie_urls": ["https://toptalent.co"], "check_url": None,
      "server_reachable": True, "phone_collect": False, "check": "phone",
      "domains": ["toptalent.co"], "store_cookies": False},
-    {"site": "anbeankampus", "label": "Anbean Kampüs", "login_url": "https://anbeankampus.co/giris",
+    {"site": "anbeankampus", "member_url": None, "label": "Anbean Kampüs", "login_url": "https://anbeankampus.co/giris",
      "cookie_urls": ["https://anbeankampus.co"], "check_url": None,
      "server_reachable": True, "phone_collect": False, "check": "phone",
      "domains": ["anbeankampus.co"], "store_cookies": False},
@@ -71,7 +77,9 @@ def public_sites() -> list[dict]:
     return [{**{k: s[k] for k in ("site", "label", "login_url", "cookie_urls")},
              "remote_login": s.get("remote_login", True), "note": s.get("note", ""),
              **{k: s[k] for k in ("server_reachable", "phone_collect", "check")},
-             "store_cookies": s.get("store_cookies", True)} for s in SITES]
+             "store_cookies": s.get("store_cookies", True),
+             "member_url": s.get("member_url"), "session_cookies": list(s.get("session_cookies") or [])}
+            for s in SITES]
 
 
 def origin_of(url: str) -> str:

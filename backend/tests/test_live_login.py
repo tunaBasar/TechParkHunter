@@ -103,7 +103,8 @@ def test_sites_shape_and_auth(client):
                                      "techcareer", "toptalent", "anbeankampus"}
     for s in data:
         assert set(s) == {"site", "label", "login_url", "cookie_urls", "remote_login", "note",
-                         "server_reachable", "phone_collect", "check", "store_cookies"}
+                         "server_reachable", "phone_collect", "check", "store_cookies",
+                         "member_url", "session_cookies"}
         assert s["login_url"].startswith("https://") and s["cookie_urls"]
     by = {s["site"]: s for s in data}
     assert by["indeed"]["remote_login"] is False and "telefondan yap" in by["indeed"]["note"]
@@ -117,6 +118,14 @@ def test_sites_shape_and_auth(client):
         assert by[name]["check"] == "phone" and by[name]["store_cookies"] is False
         assert by[name]["phone_collect"] is False
     assert by["youthall"]["store_cookies"] is True
+    # Oturum yalnız olumlu kanıtla: üye sayfası doğrulanmayan sitede member_url yok.
+    assert by["toptalent"]["member_url"] == "https://toptalent.co/basvurularim"
+    assert by["linkedin"]["member_url"] == "https://www.linkedin.com/feed/"
+    assert by["linkedin"]["session_cookies"] == ["li_at"]
+    for name in ("kariyernet", "secretcv", "techcareer", "anbeankampus"):
+        assert by[name]["member_url"] is None and by[name]["session_cookies"] == []
+    for s in data:
+        assert s["member_url"] != s["login_url"]
 
 
 def test_phone_only_sites_reject_cookies_and_server_check(client):

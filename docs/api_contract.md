@@ -1046,3 +1046,13 @@ Sağlayıcı çağrılmaz.
 ### `GET /api/profiles/cv.pdf`
 
 Kullanıcının ana CV dosyası (`application/pdf`); yoksa 404 `{"detail": "Önce CV oluştur."}`.
+
+## Platform oturumu: üye sayfası kanıtı (2026-12-14)
+
+- `GET /api/live/sites` öğelerine `member_url` (string|null) ve `session_cookies` (string listesi) eklendi.
+  `member_url` yalnız üyelerin görebildiği sayfadır; oturumsuz açılınca giriş sayfasına yönlendirdiği curl ile
+  doğrulandı: linkedin `/feed/`, indeed `https://myjobs.indeed.com/applied`, youthall `/tr/youth/applications/`,
+  toptalent `/basvurularim`. kariyernet, secretcv, techcareer, anbeankampus: `null`, uygulamadaki oturum hep
+  "bilinmiyor". `session_cookies`: linkedin `["li_at"]`, diğerleri `[]`. Telefon yalnız çerez adının varlığına bakar.
+- Telefon kontrolü `member_url`'i açar. "Oturum açık" yalnız: son adres üye sayfası, giriş/doğrulama yok, görünür
+  giriş formu yok, sayfa yerleşti ve tanımlıysa oturum çerezi var. Adres değişimi tek başına kanıt değildir.
