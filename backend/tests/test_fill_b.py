@@ -584,3 +584,33 @@ def test_fill_answers_single_call_cache_coalesce_limit(ab, monkeypatch):
     # sorusu kayıtlı/paketten gelen istek sınırdan etkilenmez
     c.post("/api/fill/saved-answers", headers=ha, json={"items": [{"question": "Ehliyet var mı", "value": "Evet"}]})
     assert c.post("/api/fill/answers", headers=ha, json={**body, "questions": [_q("e", "Ehliyet var mı")]}).status_code == 200
+
+
+def test_fill_answers_eeo_never_ai(ab, monkeypatch):
+    """Gönüllü kimlik (EEO) soruları yapay zekaya gitmez; kayıtlı cevap varsa o, yoksa boş."""
+    from app.apply.safety import is_eeo
+
+    c, a, b, ha, hb = ab
+    calls = []
+
+    async def fake_run_task(task, system, prompt, schema=None, **kw):
+        calls.append(prompt)
+        return {"answers": [{"key": "0", "answer": "Male"}]}
+
+    monkeypatch.setattr("app.ai.router.run_task", fake_run_task)
+    c.post("/api/fill/saved-answers", headers=ha, json={"items": [{"question": "Veteran Status", "value": "I am not a protected veteran"}]})
+    qs = [_q("g", "Gender", "select", ["Male", "Female", "Decline To Self Identify"]),
+          _q("r", "Are you Hispanic/Latino?", "select", ["Yes", "No"]),
+          _q("v", "Veteran Status", "select", ["I am not a protected veteran", "I identify as one or more"]),
+          _q("d", "Disability Status", "select", ["Yes", "No"]),
+          _q("c", "Cinsiyetiniz"), _q("p", "Pronouns")]
+    r = c.post("/api/fill/answers", headers=ha, json={"url": "https://x.example/j", "questions": qs})
+    got = {x["key"]: x for x in r.json()["answers"]}
+    assert calls == []
+    assert got["v"]["value"] == "I am not a protected veteran" and got["v"]["source"] == "saved"
+    for k in ("g", "r", "d", "c", "p"):
+        assert got[k]["value"] is None
+    for t in ("Race", "Ethnicity", "Sexual orientation", "Engellilik durumu", "Voluntary Self-Identification"):
+        assert is_eeo(t), t
+    for t in ("Gazi Üniversitesi", "Why do you want to join?", "Years of experience", "Embrace change?"):
+        assert not is_eeo(t), t

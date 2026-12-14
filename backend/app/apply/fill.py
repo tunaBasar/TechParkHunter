@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 from app.apply import applicant as applicant_mod
 from app.apply import packets as pk
-from app.apply.safety import is_sensitive
+from app.apply.safety import is_eeo, is_sensitive
 from app.ats.engine import fold
 from app.platform.db import connect
 
@@ -321,6 +321,8 @@ async def _answer_questions(job_id: str | None, url: str, lang: str | None, ques
         if v is not None:
             res.update(value=v, source="saved")
             continue
+        if is_eeo(label):
+            continue  # gönüllü kimlik: yalnız kayıtlı cevap; paket ya da yapay zeka yok
         v = _clip(_packet_answer(q, packet), options)
         if v is not None:
             res.update(value=v, source="packet")

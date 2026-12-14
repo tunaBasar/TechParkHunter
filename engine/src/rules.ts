@@ -8,6 +8,7 @@ const RX = {
   open: wordsRegex(RULES.OPEN_WORDS),
   sensitive: wordsRegex(RULES.SENSITIVE_WORDS),
   marketing: wordsRegex(RULES.MARKETING_WORDS),
+  eeo: wordsRegex(RULES.EEO_WORDS),
   profileSave: wordsRegex(RULES.PROFILE_SAVE_WORDS),
 };
 
@@ -133,4 +134,10 @@ const SUCCESS_RX = [
 export function isSuccessText(text: string): boolean {
   const t = norm(text);
   return SUCCESS_RX.some((r) => r.test(t));
+}
+
+/** Gönüllü kimlik (EEO) sorusu: yapay zekaya sorulmaz, tahmin/ilk seçenek yok; yalnız kayıtlı cevap (safety.py is_eeo). */
+export function isEeo(text: string): boolean {
+  const t = text || "";
+  return RX.eeo.test(norm(t.replace(/[_-]/g, " "))) || RX.eeo.test(norm(t));
 }

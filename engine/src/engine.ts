@@ -2,7 +2,7 @@ import { ADAPTERS, detectAdapter, type Adapter } from "./adapters/index";
 import { AnswerBook, localize, matchOption, matchOptionStrict } from "./answers";
 import { byId, deepAll, isVisible, markMissing, unmark, writeFiles, writeValue } from "./dom";
 import { describe, fieldValue, isPressed, scan, type Field, type Scan } from "./fields";
-import { isMarketing, isOpenButton, isSensitive, isSuccessText, matchKey } from "./rules";
+import { isEeo, isMarketing, isOpenButton, isSensitive, isSuccessText, matchKey } from "./rules";
 import { batchSubmit, clickNext, closeCombo, easyApplySubmit, openCombo, pickOption, pressChoice, toggleChoice, UnsafeAction, type BatchGate, type BatchOptions, type EasyApplyApproval, type EasyApplyGate } from "./safe";
 import { computeComplete, type Complete } from "./complete";
 import { canonicalJson, sha256 } from "./sha256";
@@ -13,6 +13,10 @@ export const PROTOCOL_VERSION = 1;
 const MAX_STEPS = 12;
 const USER_QUIET_MS = 5000;
 const MAX_QUESTIONS = 30;
+/** Sayfa (motor örneği) başına en çok cevap isteği: yapay zeka kotası döngüye girmesin. */
+const MAX_ANSWER_REQUESTS = 2;
+/** Bir alana motorun yeniden yazma hakkı (React değeri geri alırsa). */
+const MAX_WRITES_PER_FIELD = 3;
 
 import { acceptsFile, specToFile, type FileSpec } from "./files";
 import { profileFill } from "./profile";
@@ -54,6 +58,13 @@ export class Engine {
   private files = new Map<string, { key: string; kind: string; ok: boolean }>();
   private seen = new Map<string, Seen>();
   private asked = new Set<string>();
+  /** Soru imzası (etiket+tür+seçenekler) -> cevap; alan yeniden çizilip anahtarı değişse de yeniden sorulmaz. */
+  private askedSigs = new Set<string>();
+  private answerBySig = new Map<string, string | null>();
+  private sigByKey = new Map<string, string>();
+  private answerRequests = 0;
+  private queuedQuestions = new Map<string, Field>();
+  private writes = new Map<string, number>();
   private waitingAnswers = false;
   private writing = 0;
   private lastHelloSig = "";
@@ -308,7 +319,10 @@ export class Engine {
   private onAnswers(m: any) {
     for (const it of (m.items || []) as { key: string; value: unknown }[]) {
       if (!it || typeof it.key !== "string") continue;
-      this.server.set(it.key, it.value == null || it.value === "" ? null : String(it.value));
+      const val = it.value == null || it.value === "" ? null : String(it.value);
+      this.server.set(it.key, val);
+      const sig = this.sigByKey.get(it.key);
+      if (sig) this.answerBySig.set(sig, val);
       // Sorulan listeye gelen cevap: tek ek deneme hakkı (kullanıcı dokunmadıysa).
       if (it.value && this.asked.has(it.key) && !this.comboAnswerRetry.has(it.key) && !this.userKeys.has(it.key)) {
         this.comboAnswerRetry.add(it.key);
@@ -318,6 +332,35 @@ export class Engine {
     this.waitingAnswers = false;
     const s = this.scanNow();
     if (this.ctx && s.present) this.fillPass(s, true);
+    this.flushQuestions();
+  }
+
+  private qSig(f: Field): string {
+    return [norm(f.label), f.type, (f.options || []).map((o) => norm(o)).join("|")].join("¦");
+  }
+
+  /** Soruları tekilleştirerek ister: uçuşta istek varsa sıraya alır, sayfa başına en çok 2 istek. */
+  private askQuestions(fields: Field[]) {
+    for (const f of fields) {
+      this.asked.add(f.key);
+      if (this.eeo(f)) continue; // gönüllü kimlik soruları sunucuya/yapay zekaya gitmez
+      const sig = this.qSig(f);
+      this.sigByKey.set(f.key, sig);
+      if (this.askedSigs.has(sig)) continue; // aynı soru zaten soruldu/cevaplandı
+      this.queuedQuestions.set(sig, f);
+    }
+    this.flushQuestions();
+  }
+
+  private flushQuestions() {
+    if (this.waitingAnswers || !this.queuedQuestions.size) return;
+    if (this.answerRequests >= MAX_ANSWER_REQUESTS) { this.log.push("answers_limit"); this.queuedQuestions.clear(); return; }
+    const items = [...this.queuedQuestions.entries()].slice(0, MAX_QUESTIONS);
+    this.queuedQuestions.clear(); // 30'dan fazlası bu sayfada sorulmaz
+    for (const [sig] of items) this.askedSigs.add(sig);
+    this.answerRequests++;
+    this.waitingAnswers = true;
+    this.send("questions", { items: items.map(([, f]) => describe(f)) });
   }
 
   // ---------- doldurma ----------
@@ -354,7 +397,15 @@ export class Engine {
     }
   }
 
+  private eeo(f: Field): boolean {
+    return isEeo([f.label, f.aria, f.name, f.id].join(" "));
+  }
+
   private resolve(f: Field, s: Scan): { value: string; source: Source } | null {
+    if (this.eeo(f)) { // gönüllü kimlik: yalnız kullanıcının kayıtlı cevabı
+      const sv = f.label ? this.saved.find(f.label) : null;
+      return sv ? { value: sv, source: "saved" } : null;
+    }
     const ak = this.adapter?.keyFor?.(f);
     const key = ak ? (ak === "-" ? null : ak) : matchKey(f);
     const pv = this.profileValue(key, s);
@@ -369,7 +420,7 @@ export class Engine {
       if (f.type === "textarea" || cl.length <= 300) pk = cl;
     }
     if (pk) return { value: pk, source: "packet" };
-    const srv = this.server.get(f.key);
+    const srv = this.server.get(f.key) || (f.label ? this.answerBySig.get(this.qSig(f)) : null);
     if (srv) return { value: srv, source: "server" };
     return null;
   }
@@ -419,7 +470,9 @@ export class Engine {
       const max = (f.el as HTMLInputElement).maxLength;
       if (max > 0 && v.length > max) v = v.slice(0, max);
       writeValue(f.el, v);
-      return fieldValue(f) === v || ((f.el as HTMLInputElement).value || "").length > 0;
+      // React kontrollü alan: yerel ayarlayıcı + input/change/blur sonrası değer doğrulanır; tutmadıysa bir kez daha.
+      if (nativeValue(f.el) !== v) writeValue(f.el, v);
+      return fieldValue(f) === v || ((f.el as HTMLInputElement).value || "").length > 0; // maske/biçimleyici değeri değiştirebilir
     } catch (e) {
       if (e instanceof UnsafeAction) return false;
       return false;
@@ -483,6 +536,12 @@ export class Engine {
     for (const f of s.fields) {
       if (this.sensitive(f)) { this.skipped.set(f.key, { key: f.key, label: f.label, reason: "sensitive" }); continue; }
       if (f.type === "file") { this.handleFile(f, s); continue; }
+      if (f.type !== "checkbox" && this.eeo(f) && !fieldValue(f) && !this.resolve(f, s)) {
+        // Gönüllü kimlik sorusu, kayıtlı cevap yok: boş kalır, sorulmaz, ilk seçenek seçilmez.
+        if (f.required) this.addMissing(f);
+        else { this.skipped.set(f.key, { key: f.key, label: f.label, reason: "eeo" }); this.missing.delete(f.key); unmark(f.markEl); }
+        continue;
+      }
       if (f.type === "checkbox" && f.group && f.group.length > 1) {
         let any = false;
         for (const [i, el] of f.group.entries()) {
@@ -518,6 +577,7 @@ export class Engine {
         const r = this.resolve(f, s);
         const sig = r ? r.value : "";
         if (this.comboTried.has(f.key)) { this.addMissing(f); continue; } // en çok bir açma denemesi
+        if (!r && this.eeo(f)) { this.skipped.set(f.key, { key: f.key, label: f.label, reason: "eeo" }); this.missing.delete(f.key); unmark(f.markEl); continue; }
         void sig;
         comboJobs.push({ f, r });
         continue;
@@ -558,7 +618,9 @@ export class Engine {
         unmark(f.markEl);
         continue;
       }
-      const r = this.userKeys.has(f.key) ? null : this.resolve(f, s);
+      const nWrites = this.writes.get(f.key) || 0;
+      const r = this.userKeys.has(f.key) || nWrites >= MAX_WRITES_PER_FIELD ? null : this.resolve(f, s);
+      if (r) this.writes.set(f.key, nWrites + 1);
       if (r && this.apply(f, r.value)) {
         seen.engine = fieldValue(f);
         seen.last = seen.engine;
@@ -568,17 +630,12 @@ export class Engine {
         continue;
       }
       this.addMissing(f);
-      if (!this.asked.has(f.key) && f.label) newQuestions.push(f);
+      if (!r && !this.asked.has(f.key) && f.label && nWrites < MAX_WRITES_PER_FIELD) newQuestions.push(f);
     }
     const after = JSON.stringify([...this.filled.keys(), ...this.missing.keys(), ...this.skipped.keys(), ...this.files.values()]);
     this.pendingCombos = comboJobs.length > 0;
     if (forceResult || after !== before) this.sendResult();
-    if (newQuestions.length) {
-      const items = newQuestions.slice(0, MAX_QUESTIONS);
-      for (const f of items) this.asked.add(f.key);
-      this.waitingAnswers = true;
-      this.send("questions", { items: items.map(describe) });
-    }
+    if (newQuestions.length) this.askQuestions(newQuestions);
     if (comboJobs.length && this.userHolding()) {
       // Kullanıcı bir alanda: açılır listeler odağı alacağı için sonra denenir.
       for (const { f } of comboJobs) this.addMissing(f);
@@ -691,11 +748,7 @@ export class Engine {
     } finally {
       this.comboBusy = false;
     }
-    if (ask.length) {
-      for (const f of ask) this.asked.add(f.key);
-      this.waitingAnswers = true;
-      this.send("questions", { items: ask.slice(0, MAX_QUESTIONS).map(describe) });
-    }
+    if (ask.length) this.askQuestions(ask);
     const s = this.scanNow();
     if (s.present) this.fillPass(s, true); else { this.sendResult(); this.stepLogic(s); }
   }
@@ -1008,6 +1061,17 @@ function parseBatch(b: any): BatchOptions | null {
   if (typeof exp !== "string" && typeof exp !== "number") return null;
   const token = typeof b.token === "string" ? b.token : "";
   return { id, auto_submit: b.auto_submit === true, expires_at: exp, token, ...(typeof b.approved_at === "string" ? { approved_at: b.approved_at } : {}) };
+}
+
+/** Örnek düzeyindeki (React izleyici) getter'ı atlayıp DOM'daki gerçek değeri okur. */
+function nativeValue(el: Element): string {
+  let p: any = Object.getPrototypeOf(el);
+  while (p) {
+    const d = Object.getOwnPropertyDescriptor(p, "value");
+    if (d && d.get) return String(d.get.call(el) ?? "");
+    p = Object.getPrototypeOf(p);
+  }
+  return String((el as any).value ?? "");
 }
 
 /** Açılır liste girdisi: role=combobox, react-select girdisi ya da kapsayıcısı. Motor buraya odak geri vermez. */

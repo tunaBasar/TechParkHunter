@@ -56,6 +56,22 @@ MARKETING_WORDS = ["newsletter", "bülten", "marketing", "pazarlama", "promotion
                    "kampanya", "ticari elektronik ileti", "iys", "e-bülten", "talent community",
                    "job alerts", "iş alarmı", "updates about", "haber bülteni", "sms", "offers"]
 
+# Gönüllü kimlik (EEO) soruları: yapay zekaya sorulmaz, tahmin edilmez; yalnız kayıtlı cevap, yoksa boş.
+EEO_WORDS = [
+    "gender", "gender identity", "cinsiyet", "cinsiyetiniz", "race", "racial",
+    "ethnicity", "ethnic", "ethnic origin", "irk", "ırk", "etnik",
+    "etnik köken", "hispanic", "latino", "latinx", "veteran", "veteran status",
+    "protected veteran", "gazilik", "disability", "disabled", "engelli",
+    "engellilik", "sexual orientation", "cinsel yönelim", "lgbt", "lgbtq", "lgbtqia",
+    "transgender", "trans", "pronoun", "pronouns", "zamir", "zamirler",
+    "voluntary self identification", "voluntary self-identification", "self identify", "self-identify", "self identification", "eeo",
+    "equal employment opportunity", "demographic", "demografik",
+]
+
+
+def is_eeo(text: str) -> bool:
+    return _has((text or "").replace("_", " ").replace("-", " "), EEO_WORDS) or _has(text, EEO_WORDS)
+
 
 def classify_button(text: str) -> str:
     """'submit' | 'next' | 'other'. Gönderim kelimesi her şeyden önce gelir."""

@@ -93,7 +93,7 @@ describe("safe.ts gönderim kelimesini reddeder", () => {
 describe("kurallar", () => {
   it("rules.json listeleri safety.py ile aynı", () => {
     const py = readFileSync(SAFETY_PY, "utf8");
-    for (const name of ["SUBMIT_WORDS", "NEXT_WORDS", "OPEN_WORDS", "SENSITIVE_WORDS", "MARKETING_WORDS"] as const) {
+    for (const name of ["SUBMIT_WORDS", "NEXT_WORDS", "OPEN_WORDS", "SENSITIVE_WORDS", "MARKETING_WORDS", "EEO_WORDS"] as const) {
       const m = new RegExp(`^${name}\\s*=\\s*\\[([\\s\\S]*?)\\]`, "m").exec(py);
       expect(m, name).toBeTruthy();
       const items = Array.from(m![1].matchAll(/"((?:[^"\\]|\\.)*)"/g), (x) => x[1]);

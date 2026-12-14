@@ -78,10 +78,10 @@ function mouse(el: Element, type: string) {
   el.dispatchEvent(new W.MouseEvent(type, { bubbles: true, cancelable: true, composed: true, button: 0, view: W }));
 }
 
-function key(el: Element, k: string) {
+function key(el: Element, k: string, type = "keydown") {
   const W = win(el);
   const code = ({ ArrowDown: 40, Escape: 27 } as Record<string, number>)[k] || 0;
-  el.dispatchEvent(new W.KeyboardEvent("keydown", { key: k, code: k, keyCode: code, which: code, bubbles: true, cancelable: true, composed: true }));
+  el.dispatchEvent(new W.KeyboardEvent(type, { key: k, code: k, keyCode: code, which: code, bubbles: true, cancelable: true, composed: true }));
 }
 
 function reactSelectControl(el: Element): Element | null {
@@ -102,10 +102,13 @@ export function openCombo(el: HTMLElement, attempt = 0): void {
   if (el.getAttribute("role") !== "combobox" && !reactSelectControl(el)) throw new UnsafeAction("Açılır liste değil.");
   const ctl = reactSelectControl(el);
   if (el.tagName !== "INPUT") assertNotSubmit(el, "Açılır liste");
-  if (ctl && attempt === 0) { mouse(ctl, "mousedown"); return; } // react-select: odak + açılış kendi içinde
+  // react-select: odak + açılış mousedown'da; bazı sarmalayıcılar (Greenhouse job-boards) menüyü üst öğenin
+  // onMouseUp'ında açar: mouseup de gönderilir (click yok).
+  if (ctl && attempt === 0) { mouse(ctl, "mousedown"); mouse(ctl, "mouseup"); return; }
   if (el.tagName === "INPUT") {
     try { el.focus({ preventScroll: true } as FocusOptions); } catch { /* yok */ }
     key(el, "ArrowDown");
+    key(el, "ArrowDown", "keyup"); // sarmalayıcı onKeyUp ile açıyor olabilir
     return;
   }
   mouse(el, "mousedown");
