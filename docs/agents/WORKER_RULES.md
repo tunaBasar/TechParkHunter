@@ -885,3 +885,20 @@ yok, pazarlama kutuları boş, yapay zeka çağrısı yalnız kullanıcı "Hazı
 - Mobil (asistan balonu işinden SONRA): Ben altında "Site profilleri": site seçimi, "Hazırla" (tek çağrı, maliyet
   satırı), alan alan metinler ve her birinde Kopyala, "Siteyi aç" (uygulama içi tarayıcıda profil düzenleme sayfası,
   açılınca motor profileFill çalışır ve "N alan dolduruldu, kaydetmeyi sen yap" satırı), CV yükleme ipucu.
+
+## Platformlar: yeni sitelerde giriş ve kaybolan bağlı işareti (2026-12-14 13:50)
+
+Kullanıcı: (1) "Techcareer ve diğerlerini koymuşsun ama giriş yapma kısmı yok." (2) "Platformlar sayfasından çık gir
+yaptığımda oturumların açık olduğunu gösteren tikler gidiyor, sayfayı yenilemem gerekiyor; yenileyince de 'Yeniden
+bağlan' değil 'Bağlan' çıkıyor, yalnız düğme değişiyor."
+- (1) `backend/app/live/sites.py` SITES'a techcareer, toptalent, anbeankampus eklenir: gerçek giriş adresleri (siteye
+  az sayıda istekle doğrula), oturum denetimi telefonda (probe), sunucuya çerez GÖNDERİLMEZ (bu siteler sunucuda herkese
+  açık listeden toplanır; mobil `PHONE_ONLY_SITES` mantığı bunları da kapsar ya da site kaydındaki bir alanla belirlenir,
+  liste kodda ikinci kez tekrarlanmaz). Uygulama içi başvuru (site içi EASY_APPLY) bu oturumu kullanır.
+- (2) Hata ayıklama önce: ekrana dönüşte `phone-check` sorgusunun neden boş/bilinmiyor döndüğünü bul (gizli sayfa
+  hazır olmadan probe, sorgu önbelleğinin ekran ayrılınca düşmesi, hiddenQueue sırası, useFocusEffect yalnız
+  live-status'u tazeliyor). Düzeltme ilkeleri: son bilinen telefon sonucu site başına cihazda saklanır ve ekran açılınca
+  HEMEN gösterilir (yeniden kontrol arkada sürer, sonuç gelince güncellenir; kontrol başarısızsa son bilinen kalır,
+  "son kontrol: saat" satırı); düğme metni bilinen duruma göre: bağlıysa "Yeniden bağlan", değilse "Bağlan"; yenileme
+  yalnız metni değil işareti de doğru günceller. Birim testleri: ekrandan çıkıp girince işaret kalır, kontrol hatasında
+  son bilinen kalır, düğme metni durumla tutarlı.
