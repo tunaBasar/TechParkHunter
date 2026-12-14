@@ -25,6 +25,8 @@ cd ../backend && uv run python ../engine/scripts/capture.py <ad> <url>   # herke
 | `src/answers.ts` | Normalize soru eşlemesi (kayıtlı/paket cevapları), seçenek eşleme (evet/hayır, Türkiye/Turkey). |
 | `src/sha256.ts` | Saf SHA-256 ve kanonik JSON (crypto.subtle güvenli olmayan bağlamda yok). |
 | `src/adapters/index.ts` | ATS adaptörleri. |
+| `src/profile.ts`, `src/adapters/profiles.ts` | Profil modu `profileFill(pack, site, opts)`: LinkedIn/Indeed/Kariyer.net profil düzenleme alanları (etiket/aria/placeholder/name), görünür (açık) form, CV dosyası. Tıklama yok; yazmalar `safe.checkProfileTarget` kapısından. |
+| `src/files.ts` | Başvuru ve profil akışının ortak dosya yolu (FileSpec -> File, accept). |
 
 Kaynak sırası: adaptör/profil alanı -> kayıtlı cevap -> paket cevabı -> sunucu (`questions` -> `answers`). Hiçbiri yoksa
 alan boş kalır, sarı çerçeve alır ve `missing`'e düşer. Şifre/TC alanları `skipped: sensitive`, pazarlama kutuları
@@ -46,6 +48,9 @@ Mesajlar JSON `{v: 1, type, ...}`. Ayrıntı: `docs/agents/WORKER_RULES.md` "Mot
   Host bunu görünce bekleyen klavye kapatmayı iptal eder.
 - Odak: motor yalnız kendi odakladığı öğeyi bırakır (blur), kullanıcı son 5 sn'de dokunmadıysa. Kullanıcının
   dokunduğu alana hiçbir geçiş yazmaz, odağını almaz; açılır liste işleri kullanıcı bir alandayken ertelenir.
+- Profil modu: host -> motor `profile_fill {site: linkedin|indeed|kariyernet, pack, files, overwrite?, experience_index?, education_index?}`,
+  motor -> host `profile_result {site, filled: [{field, label}], skipped: [{field, reason}]}`. Kaydet/Save/Gönder/Submit/Paylaş/Post/
+  Yayınla dahil hiçbir öğeye basılmaz; dolu alanın üstüne yazılmaz; şifre/TC ve onay kutuları dokunulmaz.
 - Host -> motor: `fill` (çerçeve başına bir kez yeter; sonraki adımlar/SPA değişimleri aynı yükle doldurulur),
   `answers`, `easy_apply_submit`.
 - `hello.open_links: [{text, href}]` (en çok 3): yalnız sayfada form yokken; metni/aria-label'ı OPEN_WORDS'e uyan (ya da yalnız "Apply now"/"Apply"/"Başvur" yazan) görünür, başka sayfaya giden http(s) `<a href>`. Motor tıklamaz; host "Başvuru sayfasını aç" gösterir.

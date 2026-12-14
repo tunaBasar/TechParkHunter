@@ -8,6 +8,7 @@ const RX = {
   open: wordsRegex(RULES.OPEN_WORDS),
   sensitive: wordsRegex(RULES.SENSITIVE_WORDS),
   marketing: wordsRegex(RULES.MARKETING_WORDS),
+  profileSave: wordsRegex(RULES.PROFILE_SAVE_WORDS),
 };
 
 export type ButtonKind = "submit" | "next" | "other";
@@ -19,6 +20,12 @@ export function classifyButton(text: string): ButtonKind {
   if (RX.submit.test(t)) return "submit";
   if (RX.next.test(t)) return "next";
   return "other";
+}
+
+/** Profil modunda kaydet/paylaş/gönder kelimesi (gönderim kelimeleri dahil). */
+export function isProfileSave(text: string): boolean {
+  const t = norm(text);
+  return !!t && (RX.profileSave.test(t) || RX.submit.test(t));
 }
 
 export function isOpenButton(text: string): boolean {

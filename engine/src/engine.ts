@@ -14,7 +14,9 @@ const MAX_STEPS = 12;
 const USER_QUIET_MS = 5000;
 const MAX_QUESTIONS = 30;
 
-export interface FileSpec { kind: "cv" | "cover_letter"; name: string; mime: string; base64: string }
+import { acceptsFile, specToFile, type FileSpec } from "./files";
+import { profileFill } from "./profile";
+export type { FileSpec };
 export interface FillCtx {
   profile: Record<string, string>;
   packet: { lang?: string; cover_letter?: string; answers?: { question?: string; answer?: string; key?: string }[] } | null;
@@ -263,9 +265,22 @@ export class Engine {
       else if (m.type === "answers") this.onAnswers(m);
       else if (m.type === "easy_apply_submit") this.onEasyApplySubmit(m);
       else if (m.type === "batch_submit") this.onBatchSubmit(m);
+      else if (m.type === "profile_fill") this.onProfileFill(m);
     } catch (e: any) {
       this.send("error", { message: String(e && e.message || e).slice(0, 300) });
     }
+  }
+
+  /** Profil modu: tıklama yok, yalnız görünür alanlara yazma ve CV dosyası. Sonuç `profile_result`. */
+  private onProfileFill(m: any) {
+    const files = Array.isArray(m.files) ? m.files : [];
+    this.writing++;
+    let r;
+    try {
+      r = profileFill(m.pack, m.site, { root: this.win.document, files, overwrite: m.overwrite === true,
+        experience_index: Number(m.experience_index) || 0, education_index: Number(m.education_index) || 0 });
+    } finally { this.writing--; }
+    this.send("profile_result", { site: r.site, filled: r.filled, skipped: r.skipped });
   }
 
   private onFill(m: any) {
@@ -417,15 +432,9 @@ export class Engine {
     const k = spec.kind + ":" + spec.name;
     let f = this.fileCache.get(k);
     if (f) return f;
-    try {
-      const bin = atob(spec.base64 || "");
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      const W = this.win as any;
-      f = new W.File([bytes], spec.name || (spec.kind === "cv" ? "cv.pdf" : "on_yazi.pdf"), { type: spec.mime || "application/pdf" }) as File;
-      this.fileCache.set(k, f);
-      return f;
-    } catch { return null; }
+    f = specToFile(this.win, spec) || undefined;
+    if (f) this.fileCache.set(k, f);
+    return f || null;
   }
 
   private fileKind(f: Field): "cv" | "cover_letter" | null {
@@ -434,13 +443,7 @@ export class Engine {
     return pick(blob) as any || pick((f.context || "").toLowerCase()) as any || null;
   }
 
-  private accepts(accept: string, file: File): boolean {
-    const toks = (accept || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
-    if (!toks.length) return true;
-    const name = file.name.toLowerCase();
-    const mime = (file.type || "").toLowerCase();
-    return toks.some((t) => t.startsWith(".") ? name.endsWith(t) : t.endsWith("/*") ? mime.startsWith(t.slice(0, -1)) : t === mime);
-  }
+  private accepts(accept: string, file: File): boolean { return acceptsFile(accept, file); }
 
   private handleFile(f: Field, s: Scan) {
     const input = f.el as HTMLInputElement;

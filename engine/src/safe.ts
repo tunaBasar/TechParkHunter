@@ -14,7 +14,7 @@
  *   yalnız formun kendi gönder butonu; LinkedIn dışı).
  */
 import { buttonText } from "./dom";
-import { classifyButton, isMarketing, isOpenButton } from "./rules";
+import { classifyButton, isMarketing, isOpenButton, isProfileSave, isSensitive } from "./rules";
 
 export class UnsafeAction extends Error {}
 
@@ -243,4 +243,28 @@ export function batchSubmit(req: BatchRequest, gate: BatchGate, now = Date.now()
   if (native && typeof form!.requestSubmit === "function") form!.requestSubmit(btn);
   else btn.click();
   return null;
+}
+
+/**
+ * Profil modu (`profileFill`) yazma kapısı: motor bu modda HİÇBİR öğeye tıklamaz, yalnız metin/dosya yazar.
+ * Buton, gönderici, kaydet/paylaş/gönder kelimeli öğe, hassas alan (şifre/TC) ve onay kutusu reddedilir.
+ * Dönüş: null = yazılabilir, aksi neden.
+ */
+export function checkProfileTarget(el: Element, label = ""): string | null {
+  const tag = el.tagName;
+  const t = ((el as HTMLInputElement).type || "").toLowerCase();
+  if (tag === "BUTTON" || tag === "A" || el.getAttribute("role") === "button") return "button";
+  if (tag === "INPUT" && ["submit", "button", "image", "reset"].includes(t)) return "button";
+  if (tag === "INPUT" && (t === "checkbox" || t === "radio")) return "choice";
+  if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT" && !(el as HTMLElement).isContentEditable) return "not_field";
+  const he = el as HTMLInputElement;
+  if (he.disabled || he.readOnly) return "readonly";
+  if (isSensitive({ type: t, name: he.name, id: he.id, label, placeholder: he.placeholder, autocomplete: he.autocomplete, aria: el.getAttribute("aria-label") || "" })) return "sensitive";
+  return null;
+}
+
+/** Profil modunda tıklama yok: kaydet/gönder kelimeli buton da dahil her istek reddedilir. */
+export function profileClick(el: HTMLElement): never {
+  const text = buttonText(el);
+  throw new UnsafeAction(isProfileSave(text) ? `Profil modunda kaydet/gönder butonuna basılmaz: ${text.slice(0, 40)}` : "Profil modunda tıklama yok.");
 }

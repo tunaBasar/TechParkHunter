@@ -103,5 +103,26 @@
   "password",
   "sifre",
   "parola"
+ ],
+ "PROFILE_SAVE_WORDS": [
+  "kaydet",
+  "save",
+  "save changes",
+  "gönder",
+  "submit",
+  "paylaş",
+  "share",
+  "post",
+  "yayınla",
+  "publish",
+  "güncelle",
+  "update",
+  "done",
+  "bitti",
+  "tamam",
+  "ekle",
+  "add",
+  "onayla",
+  "apply"
  ]
 }

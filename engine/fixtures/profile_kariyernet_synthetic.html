@@ -1,0 +1,31 @@
+<!doctype html><html lang="tr"><head><title>Sentetik Kariyer.net özgeçmiş düzenleme</title></head><body>
+<!-- Sentetik: gerçek siteden alınmadı. -->
+<div class="cv-edit">
+  <section aria-label="Özet">
+    <textarea placeholder="Kendinizden bahsedin" name="ozet"></textarea>
+  </section>
+  <section aria-label="İş Deneyimi">
+    <h3>İş Deneyimi</h3>
+    <label for="poz">Pozisyon</label><input id="poz" name="pozisyon">
+    <label for="firma">Firma Adı</label><input id="firma" name="firmaAdi" value="Eski Firma">
+    <label for="bas">Başlangıç Tarihi</label><input id="bas" name="baslangic">
+    <label for="tanim">İş Tanımı</label><textarea id="tanim"></textarea>
+    <button type="button" id="ekle">Yeni Deneyim Ekle</button>
+  </section>
+  <section aria-label="Eğitim Bilgileri">
+    <h3>Eğitim Bilgileri</h3>
+    <label for="okul">Üniversite</label><input id="okul">
+    <label for="bolum">Bölüm</label><input id="bolum">
+    <label for="derece">Eğitim Seviyesi</label>
+    <select id="derece"><option value="">Seçiniz</option><option value="1">Lise</option><option value="2">Lisans</option><option value="3">Yüksek Lisans</option></select>
+    <label for="eb">Bitiş Tarihi</label><input id="eb">
+  </section>
+  <section aria-label="Yetenekler">
+    <label for="yet">Yetenekler</label><textarea id="yet"></textarea>
+    <label for="dil">Yabancı Dil</label><input id="dil">
+  </section>
+  <label for="cv">Özgeçmiş dosyası</label><input type="file" id="cv" accept=".pdf">
+  <button type="submit" id="kaydet">Kaydet</button>
+  <button type="button" id="gonder">Gönder</button>
+</div>
+</body></html>
