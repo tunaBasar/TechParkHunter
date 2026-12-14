@@ -842,3 +842,23 @@ toptalent.co (staj ve yeni mezun listeleri), anbeankampus.co (ilanlar). Youthall
   zaten varsa ona bırakılır). İlanın firma alanı `company_domain` kuralına uyar (iş sitesi alanları hariç).
 - Test fikstürleri: her siteden en çok 3 ilanlık kırpılmış HTML, kişisel e-posta ve telefon ayıklanmış; testler ağa
   çıkmaz. Fikstür üretmek için her siteye en çok birkaç istek.
+
+## Asistan balonu (2026-12-14 11:18)
+
+Kullanıcı: "Asistan ufak daire şeklinde ekranın bir yerinde dursun, sürükleyerek istediğim yere taşıyabileyim;
+tıklayınca asistan sayfasına atabilir ya da doğrudan orada konuşabilirim, sen seç." Seçim: dokununca OLDUĞU YERDE
+alt sayfa (yarım ekran) açılır, konuşma orada; köşedeki "Tam ekran" simgesi /asistan sayfasına aynı sohbetle geçer.
+- Balon: 52 px daire, birincil çivit zemin, beyaz sohbet simgesi (ışıltı/yıldız simgesi YOK), yumuşak gölge. Kök
+  düzende tek sefer, tüm ekranların üstünde. Sürüklenir (gesture-handler + reanimated, web'de fare ile de); bırakınca
+  en yakın yan kenara yapışır, güvenli alan ve alt sekme çubuğunun içine girmez. Dokunma ile sürükleme ayrımı 6 px
+  eşiği. Konum cihazda saklanır (lib/storage), ilk konum sağ alt, sekme çubuğunun üstü.
+- Gizlendiği yerler: giriş/kayıt, /asistan sayfasının kendisi, uygulama içi tarayıcı (form alanlarını örtmesin, motorla
+  çakışmasın), klavye açıkken. Ayarlar'da "Asistan balonu" aç/kapa (varsayılan açık, cihazda saklanır); kapalıyken
+  Ben > Asistan satırı kalır.
+- Alt sayfa: mevcut Assistant bileşeninin sohbet kısmı yeniden kullanılır (kod tekrarı yok). Açık ilan detayı
+  ekranındaysa o ilan otomatik bağlanır (üstte kaldırılabilir ilan çipi, job_id gönderilir). Son sohbet devam eder,
+  "Yeni sohbet" var. Aşağı çekince ya da arka plana dokununca kapanır. İlan detayındaki ayrı "Asistana sor" düğmesi
+  kalkar (balon onun işini görür).
+- Sürüm 1.5.4 / versionCode 20. Erişilebilirlik: balon etiketi "Asistan", rol button. Testler: dokunma alt sayfayı
+  açar, sürükleme açmaz ve konumu kaydeder, kenara yapışma hesabı, gizlenme koşulları, ilan otomatik bağlama, ayar kapalıyken
+  balon yok.
