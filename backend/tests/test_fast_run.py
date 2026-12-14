@@ -123,15 +123,21 @@ def test_source_budget_keeps_partial(tmp_path, monkeypatch):
     from app.jobs import sources
     from app.jobs.collectors.common import partial_sink
 
+    cancelled: list[str] = []
+
     async def slow_src(src, cfg):
         sink = partial_sink.get()
         j = JobPosting(source=src["id"], external_id="1", url="https://e.x/1", title="Backend Developer")
         sink[j.external_id] = j
-        await asyncio.sleep(10)
+        try:
+            await asyncio.Event().wait()  # asla bitmez: yalnız bütçe iptali sonlandırır
+        except asyncio.CancelledError:
+            cancelled.append(src["id"])
+            raise
         return [j]
 
     async def fast_src(src, cfg):
-        await asyncio.sleep(0.15)
+        await asyncio.sleep(0)
         return [JobPosting(source=src["id"], external_id="2", url="https://e.x/2", title="Python Developer")]
     monkeypatch.setitem(sources.COLLECTORS, "slowx", slow_src)
     monkeypatch.setitem(sources.COLLECTORS, "fastx", fast_src)
@@ -143,10 +149,8 @@ def test_source_budget_keeps_partial(tmp_path, monkeypatch):
     sources.sources_path(str(tmp_path)).parent.mkdir(parents=True, exist_ok=True)
     sources.save_sources(str(tmp_path), cfg)
     seen = []
-    t0 = time.monotonic()
     jobs, rep = run(sources.collect_all(str(tmp_path), on_running=lambda n: seen.append(sorted(n))))
-    took = time.monotonic() - t0
-    assert took < 5.0  # bütçe kesti (yavaş kaynak 10 sn sürerdi)
+    assert cancelled == ["a"]  # bütçe yavaş kaynağı iptal etti (saat bağımsız kanıt)
     assert rep.per_source["a"] == {"status": "ok", "found": 1, "partial": True}
     assert rep.per_source["b"]["found"] == 1 and {j.source for j in jobs} == {"a", "b", "c"}
     assert ["Hızlı", "Hızlı2", "Yavaş"] in seen and seen[-1] == []
