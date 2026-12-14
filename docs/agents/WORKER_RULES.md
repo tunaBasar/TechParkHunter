@@ -928,3 +928,32 @@ Cinsiyet, ırk/etnik köken, gazilik, engellilik, cinsel yönelim, zamir gibi g�
 identification") soruları hassas alan sayılır: yapay zekaya SORULMAZ, motor ilk seçeneği ya da tahmin SEÇMEZ. Kullanıcının
 kayıtlı cevabı varsa o kullanılır, yoksa alan boş kalır (bu sorular formda isteğe bağlıdır). Sınıflandırma motorda ve
 sunucuda aynı kural listesiyle (rules.json / safety), testli.
+
+## Platform oturumu: yalnız olumlu kanıtla "bağlı" (2026-12-14 15:05)
+
+Kullanıcı: Techcareer "site doğrulama istiyor, aç ve doğrula" dedi; dokununca sayfa açılmadan "Techcareer bağlandı,
+telefonda bağlı" oldu. "Telefonumda uygulaması yok, neye bağlandı, doğrulama nerede? Bu lojik baştan hatalı." HAKLI.
+Kod okumasıyla doğrulanan neden: `WebLoginScreen` `onNavigationStateChange` içinde `looksLoggedIn(login_url, url)`
+(aynı alan + adreste giriş işareti yok) olunca `onConnected()` çağırıyor; yani giriş sayfasından herhangi bir aynı-site
+adrese geçmek "bağlandı" sayılıyor. Toptalent'in login_url'i ana sayfa olduğu için açılır açılmaz "bağlandı" der.
+Probe da benzer biçimde adres sezgisine dayanıyor. "Telefonda bağlı" sözü de yanıltıcı: oturum uygulamanın kendi
+tarayıcısındaki çerezdir, sitenin uygulaması gerekmez.
+Yeni kurallar:
+- "Bağlı" yalnız OLUMLU KANITLA: her site kaydına `member_url` (yalnız üyelerin görebildiği bir sayfa: profil, hesabım,
+  başvurularım). Oturumsuz curl ile bu adresin giriş sayfasına yönlendirdiği ya da giriş formu gösterdiği DOĞRULANIR
+  (doğrulanamayan sitede oturum kontrolü "bilinmiyor" kalır, asla "bağlı" değil). İsteğe bağlı `session_cookies`
+  (oturum çerezi adları; Android CookieManager ile varlık kontrolü, değer okunmaz/gönderilmez).
+- Karar fonksiyonu tek yerde: member_url gizli sayfada açılır; son adres giriş/doğrulama değil, görünür şifre/giriş
+  formu yok, doğrulama (captcha/Cloudflare) yok ve (tanımlıysa) oturum çerezi var ise `logged_in`; giriş sayfası ya
+  da form görünürse `not_logged_in`; doğrulama görünürse `blocked`; aksi `unknown`. Adres değişimi tek başına kanıt
+  değildir. `looksLoggedIn` ile "bağlandı" kararı KALDIRILIR.
+- Giriş ekranı: sayfa değiştikçe ve "Girişi tamamladım"a basınca yukarıdaki kontrol çalışır; kanıt yoksa
+  "Oturum doğrulanamadı. Giriş yaptıysan birkaç saniye sonra yeniden dene." Doğrulama (blocked) durumunda "Aç ve
+  doğrula" giriş ekranını member_url ile açar ki kullanıcı doğrulamayı GÖRSÜN; çözülünce kontrol yeniden çalışır.
+- Metinler: "Uygulamada oturum açık", "Uygulamada oturum yok", "Site doğrulama istiyor", "Oturum bilinmiyor";
+  Platformlar'da bir kez kısa açıklama: "Oturum bu uygulamanın içindeki tarayıcıda tutulur, sitenin uygulaması
+  gerekmez." "Telefonda bağlı" ifadesi kalkar.
+- Kapsam: linkedin, indeed, kariyernet, youthall, secretcv, techcareer, toptalent, anbeankampus. Her site için
+  member_url ve oturumsuz davranış curl ile doğrulanır (2 sn ara, az istek); sonuç tablo olarak rapora.
+- Testler: adres değişimiyle bağlı sayılmaz; Toptalent ana sayfası bağlı sayılmaz; kanıt varken bağlı; doğrulama
+  sayfası blocked; giriş ekranında kanıtsız "Girişi tamamladım" bağlamaz.
