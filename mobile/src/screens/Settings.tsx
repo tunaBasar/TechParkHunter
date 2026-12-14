@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
 import { apiUrl, authHeaders, requestBlob } from '@/api/client';
 import type { Settings as SettingsT } from '@/api/schemas';
+import { loadBubblePrefs, setBubbleEnabled, useBubblePrefs } from '@/features/assistant/store';
 import { PushStatusRow } from '@/features/push';
 import { NotifyCaptureCard, NOTIFY_TEXT } from '@/features/notify';
 import { useAuth } from '@/lib/auth';
@@ -172,6 +173,20 @@ export function AutoSubmitCard({ data }: { data: SettingsT }) {
 
 export const THEME_OPTIONS: [ThemePref, string][] = [['dark', 'Koyu'], ['light', 'Açık'], ['system', 'Sistem']];
 
+/** Asistan balonu aç/kapa, cihazda saklanır. Kapalıyken Ben > Asistan kalır. */
+export function BubbleToggle() {
+  const prefs = useBubblePrefs();
+  useEffect(() => {
+    if (!prefs.loaded) void loadBubblePrefs();
+  }, [prefs.loaded]);
+  return (
+    <Row style={{ justifyContent: 'space-between' }}>
+      <Txt style={{ flex: 1 }}>Asistan balonu</Txt>
+      <Toggle label="Asistan balonu" value={prefs.enabled} onChange={(v) => void setBubbleEnabled(v)} />
+    </Row>
+  );
+}
+
 export function AppearanceRow() {
   const { pref, setPref } = useTheme();
   return (
@@ -180,6 +195,7 @@ export function AppearanceRow() {
       <Row>
         {THEME_OPTIONS.map(([k, label]) => <Chip key={k} label={label} selected={pref === k} onPress={() => setPref(k)} />)}
       </Row>
+      <BubbleToggle />
     </>
   );
 }

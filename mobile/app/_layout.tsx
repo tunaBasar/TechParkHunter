@@ -7,6 +7,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import AssistantBubble from '@/features/assistant/Bubble';
 import { PushBootstrap } from '@/features/push';
 import { NotifyUploader } from '@/features/notify';
 import { PhoneCollectProvider } from '@/features/phonecollect/PhoneCollect';
@@ -83,6 +84,7 @@ function RootStack() {
           <Stack.Screen name="toplu" options={{ title: 'Toplu başvuru', gestureEnabled: false }} />
         </Stack.Protected>
       </Stack>
+      {authed ? <AssistantBubble /> : null}
       </View>
     </View>
   );

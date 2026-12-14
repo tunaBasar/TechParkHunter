@@ -6,6 +6,7 @@ import { ThemeProvider } from '@/theme';
 import { api } from '@/api';
 import { ApiError } from '@/api/client';
 import Assistant from '@/screens/Assistant';
+import { __resetAssistantStores } from '@/features/assistant/store';
 
 let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useLocalSearchParams: () => mockParams }));
@@ -36,6 +37,7 @@ const wrap = async () =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  __resetAssistantStores();
   mockParams = {};
   a.threads.mockResolvedValue([]);
   jobs.get.mockResolvedValue({ id: 'j1', title: 'Backend Geliştirici', company: 'Örnek A.Ş.' });
