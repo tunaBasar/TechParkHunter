@@ -769,3 +769,24 @@ DEĞİŞTİRİR.
   bilinen firma sitesinden (apply_url firmanın kendi alanıysa, kampanya firma kaydı, Kariyer.net firma sitesi); iş
   sitesi alanları (linkedin, indeed, kariyer.net, greenhouse, lever, ashby, workable, remoteok, weworkremotely ve benzeri)
   firma alanı sayılmaz, o zaman null ve mobil baş harf gösterir.
+
+## Yazım kalitesi: gerçek Claude denemesinden düzeltmeler (2026-12-14 09:45)
+
+`scripts/eval_writing.py` gerçek Claude ile çalıştı (sahte profil). Kampanya e-postaları temiz: kalıp yok, somut olgu,
+60-100 kelime, konu satırı iyi; bağımsız inceleme gerçek sorunları yakaladı (tekrar, yanlış zaman kipi) ve düzeltti.
+Bulunan sorunlar ve kararlar:
+- İmza tekrarı: kampanya taslaklarında "deniz@example.com" iki kez, bazılarında ad yok. Kural: model imza/iletişim satırı
+  YAZMAZ (istemde söylenir); kod gövde sonundaki ad/e-posta/telefon satırlarını temizler ve Başvuran bilgilerinden tek
+  standart imza ekler (ad, e-posta; telefon yalnız kullanıcı girdiyse). Ön yazı ve kampanya için aynı yardımcı.
+- Tekrarlanan cümle: aynı olgu iki paragrafta. Kod düzeyinde yakın-yinelenen cümle ayıklama (fold + kelime kümesi
+  benzerliği en az 0,8 olan ikinci cümle düşer), finalize_text sonunda, her yazım görevinde.
+- Ön yazı ve form cevapları zayıf: grounding 10 cümle çıkarınca metin kesik kesik kalıyor; "Eksiklerim de var" gibi
+  içi boş cümle few-shot yapısından kopyalanmış; cevap soruyu yanıtlamıyor. Kararlar: (1) finalize_text en az 3 cümle
+  çıkardıysa ya da metin hedef uzunluğun yarısının altına düştüyse bir kez yeniden yazdırır (kalan olgularla, yeni olgu
+  yok) ve yeniden denetler; (2) few-shot ve istem: "eksik yönden söz edeceksen somut adını ver, yoksa hiç yazma";
+  cevaplarda ilk cümle soruyu doğrudan yanıtlar; firma bağı yalnız verilen firma bilgisinde somut bir dayanak varsa,
+  yoksa o cümle yazılmaz; (3) ön yazıya da kampanyadaki bağımsız inceleme (`reviewer_rubric`, ön yazı ölçütleriyle:
+  150-250 kelime, ilandaki 1-2 gereksinim olguyla eşleşmiş) uygulanır; ön yazı yalnız istek üzerine üretildiği için
+  maliyeti kabul edilebilir. Form cevaplarına ek çağrı YOK (toplu başvuruda maliyet), yalnız kod denetimleri.
+- İngilizce kampanya gövdesi kim olduğunu ve ne istediğini söylemeden başlıyor: istem ve inceleme ölçütü ilk cümlede
+  kim olduğunu ve hangi rolü istediğini ister (TR ve EN).
