@@ -827,3 +827,18 @@ Kullanıcı Claude Desktop'ta yaptığı sohbeti uygulamada istiyor: "bu ilana b
   ekranda 3 öneri çipi: "Bu ilana başvurayım mı?" (ilan bağlıysa), "Gelen cevaplara bak", "Bu hafta neye odaklanayım?".
   Açık mor tema, sade, emoji yok.
 - Testler sahte sağlayıcıyla; gerçek sağlayıcı ÇAĞRILMAZ (bkz. "Claude harcaması yasak").
+
+## Yeni junior kaynakları (2026-12-14 11:10)
+
+Kullanıcı "yap, sorma" dedi; junior/staj/yeni mezun ilanları için yeni Türkçe kaynaklar eklenir: techcareer.net,
+toptalent.co (staj ve yeni mezun listeleri), anbeankampus.co (ilanlar). Youthall toplayıcısının kalıbıyla
+(`app/jobs/collectors/youthall.py`: liste + detay, JSON-LD varsa `apply_ld`, `run_browser_source` ya da düz HTTP).
+- robots.txt'e uy; izin yoksa o kaynak eklenmez ve rapor edilir. İstek hızı düşük (kaynak başına sayfa arası en az 2 sn),
+  kaynak bütçesi mevcut SOURCE_BUDGET ile.
+- Kaynak listesine `enabled: False` ile eklenir (diğer tarayıcı kaynakları gibi); Platformlar ekranında açılıp kapanır.
+  Arama planı önerisi (`/api/search-plan/suggest`) kullanıcının seviyeleri staj/yeni mezun/junior ise bu kaynakları
+  önerilenler arasında sayar. Şehir/seviye kodda gömülü değil, plandan gelir.
+- Başvuru türü: site içi başvuruysa sitenin başvuru adresi, firmanın kendi formuna gidiyorsa o adres (apply_resolve
+  zaten varsa ona bırakılır). İlanın firma alanı `company_domain` kuralına uyar (iş sitesi alanları hariç).
+- Test fikstürleri: her siteden en çok 3 ilanlık kırpılmış HTML, kişisel e-posta ve telefon ayıklanmış; testler ağa
+  çıkmaz. Fikstür üretmek için her siteye en çok birkaç istek.
