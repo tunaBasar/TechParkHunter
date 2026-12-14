@@ -797,3 +797,9 @@ Kullanıcı: "Claude tokenimden harcama sakın!" Kullanıcının hesabındaki ya
 başka) koordinatör ve çalışanlar tarafından HİÇ çağrılmaz: deneme betikleri (`scripts/eval_writing.py` dahil), duman
 testleri, sunucuda elle çalıştırılan kod. Yalnız kullanıcının kendisi uygulamada bir düğmeye basınca harcanır. Gerçek
 çıktı gerekirse kullanıcıdan açık onay alınır, onay yoksa sahte sağlayıcıyla test edilir.
+
+Ek (2026-12-14 09:52): "Yazım kalitesi: gerçek Claude denemesinden düzeltmeler" bölümündeki madde (3) DEĞİŞTİ: ön yazıya
+bağımsız inceleme çağrısı EKLENMEZ (kullanıcı Claude harcamasına duyarlı, toplu başvuruda ön yazı da üretilebiliyor).
+Ön yazı ve form cevapları için yalnız kod denetimleri ve koşullu tek yeniden yazım (3+ cümle düştüyse) kalır. Bağımsız
+inceleme yalnız kampanya e-postalarında, kullanıcının istediği gibi. Kodlama çalışanları başka bir hesapta çalışır;
+yasak yalnız kullanıcının uygulamadaki sağlayıcısı içindir.
