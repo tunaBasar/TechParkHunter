@@ -572,6 +572,9 @@ async def _eval_batch(todo: list, stats: dict, on_progress) -> dict:
     from app.ai import evaluate
 
     async def work(st):
+        # Sürmekte olan değerlendirmeden, kaynağı bu arada kapatılan ilanları çıkar.
+        keep = _store().drop_hidden(todo)
+        todo[:] = keep
         done = await evaluate.evaluate_jobs(todo, _store(), st, on_progress)
         applied = [job for job, result in done if result["decision"] == "apply"]
         if applied:

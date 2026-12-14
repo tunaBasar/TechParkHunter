@@ -348,8 +348,9 @@ async def eval_stats(store: JobStore = Depends(get_job_store)):
     from app.jobs.prefilter import is_prefilter_eval
 
     async with aiosqlite.connect(store.db_path) as db:
+        hsql, hparams = store.hidden_clause()
         cur = await db.execute("SELECT ai_eval FROM jobs WHERE COALESCE(status, 'new') "
-                               "NOT IN ('skipped', 'applied')")
+                               "NOT IN ('skipped', 'applied')" + (f" AND {hsql}" if hsql else ""), hparams)
         rows = await cur.fetchall()
     from app.ai.evaluate import evaluating
 

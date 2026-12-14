@@ -142,11 +142,57 @@ def _row_to_job(row: aiosqlite.Row) -> JobPosting:
 
 
 SEED_MARK = "seed"
+# Kaynağı kapalı olsa da gizlenmeyen durumlar (başvurulmuş / kullanıcının tuttuğu ilanlar).
+KEEP_STATUSES = ("applied", "shortlisted", "packet_ready", "interview", "rejected")
 
 
 class JobStore:
+    # Kapalı kaynak süzgeci: (kapalı `source` değerleri, korunacak ilan kimlikleri) döndüren işlev.
+    # deps.get_job_store atar; tek başına kurulan depoda yoktur, süzme yapılmaz.
+    hidden_provider = None
+
     def __init__(self, db_path: str):
         self.db_path = db_path
+
+    def hidden_clause(self, hide: bool = True) -> tuple[str, list]:
+        """Kapalı kaynak ilanlarını eleyen SQL parçası (başında AND yok). Başvurulmuş/kaydedilmiş
+        durumdaki ve kuyruktaki ilanlar elenmez. Eleme yoksa ("", [])."""
+        if not hide or self.hidden_provider is None:
+            return "", []
+        try:
+            sources, keep = self.hidden_provider()
+        except Exception:  # noqa: BLE001  süzgeç kurulamazsa ilan gizlenmez
+            return "", []
+        if not sources:
+            return "", []
+        marks = ",".join("?" * len(sources))
+        kept = ",".join(f"'{s}'" for s in KEEP_STATUSES)
+        sql = f"NOT (source IN ({marks}) AND COALESCE(status, 'new') NOT IN ({kept})"
+        params: list = sorted(sources)
+        if keep:
+            sql += f" AND id NOT IN ({','.join('?' * len(keep))})"
+            params += sorted(keep)
+        return sql + ")", params
+
+    def is_hidden(self, job: "JobPosting", _cache: tuple | None = None) -> bool:
+        """Python tarafı aynı kural (bellekteki listeleri süzmek için)."""
+        if self.hidden_provider is None:
+            return False
+        try:
+            sources, keep = _cache or self.hidden_provider()
+        except Exception:  # noqa: BLE001
+            return False
+        return (job.source in sources and job.status.value not in KEEP_STATUSES
+                and job.id not in keep)
+
+    def drop_hidden(self, jobs: list["JobPosting"]) -> list["JobPosting"]:
+        if self.hidden_provider is None:
+            return jobs
+        try:
+            cache = self.hidden_provider()
+        except Exception:  # noqa: BLE001
+            return jobs
+        return [j for j in jobs if not self.is_hidden(j, cache)]
 
     async def init(self) -> None:
         async with aiosqlite.connect(self.db_path) as db:
@@ -211,6 +257,7 @@ class JobStore:
         offset: int = 0,
         decision: Optional[str] = None,
         sort: Optional[str] = None,
+        include_hidden: bool = False,
     ) -> tuple[list[JobPosting], int]:
         where, params = [], []
         if status:
@@ -229,6 +276,10 @@ class JobStore:
             # Yapay zeka kararı (apply/maybe/skip); Arama Profiline göre verilir.
             where.append("json_extract(ai_eval, '$.decision') = ?")
             params.append(decision)
+        hsql, hparams = self.hidden_clause(not include_hidden)
+        if hsql:
+            where.append(hsql)
+            params += hparams
         clause = f"WHERE {' AND '.join(where)}" if where else ""
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
@@ -256,15 +307,17 @@ class JobStore:
     async def list_outdated_evals(self, version: int) -> list[JobPosting]:
         """Kararı olan ama `version` sürümüyle puanlanmamış, açık (skipped/applied değil) ilanlar;
         önceki puan azalan. Ön süzgeç süzmesi çağıranda (is_prefilter_eval)."""
+        hsql, hparams = self.hidden_clause()
+        extra = f"AND {hsql} " if hsql else ""
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             cur = await db.execute(
                 "SELECT * FROM jobs WHERE json_extract(ai_eval, '$.decision') IS NOT NULL "
                 "AND COALESCE(json_extract(ai_eval, '$.score_version'), 0) != ? "
                 "AND COALESCE(json_extract(ai_eval, '$.by'), '') != 'prefilter' "
-                "AND COALESCE(status, 'new') NOT IN ('skipped', 'applied') "
+                "AND COALESCE(status, 'new') NOT IN ('skipped', 'applied') " + extra +
                 "ORDER BY json_extract(ai_eval, '$.score') DESC NULLS LAST, ats_score DESC NULLS LAST, "
-                "collected_at DESC", (version,))
+                "collected_at DESC", (version, *hparams))
             return [_row_to_job(r) for r in await cur.fetchall()]
 
     async def update(self, job_id: str, fields: dict) -> bool:

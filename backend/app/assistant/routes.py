@@ -61,6 +61,8 @@ async def post_message(body: MessageIn, jobs: JobStore = Depends(get_job_store))
     job = await jobs.get(job_id) if job_id else None
     if job_id and job is None and body.job_id:
         raise HTTPException(404, "İlan bulunamadı.")
+    if job is not None and jobs.is_hidden(job):
+        job = None  # kaynağı kapalı ilan asistan bağlamına girmez
     # Yeni mesajla birlikte son HISTORY mesaj gönderilir.
     history = store.messages(thread["id"], last=HISTORY - 1) if thread else []
     from app.ai.router import run_task

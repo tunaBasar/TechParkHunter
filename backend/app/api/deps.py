@@ -56,5 +56,25 @@ def _job_store(path: str) -> JobStore:
     return JobStore(db_path=path)
 
 
+def _keep_job_ids() -> set[str]:
+    """Başvuru kuyruğundaki (toplu başvuru) ilanlar: kaynağı kapansa da görünür kalır."""
+    try:
+        from app.platform.db import connect
+
+        with connect() as c:
+            return {r[0] for r in c.execute("SELECT job_id FROM apply_batch_items")}
+    except Exception:  # noqa: BLE001  tablo yok
+        return set()
+
+
+def _hidden_provider():
+    from app.jobs.sources import hidden_job_sources
+
+    srcs = hidden_job_sources(get_settings().DATA_DIR)
+    return (srcs, _keep_job_ids() if srcs else set())
+
+
 def get_job_store() -> JobStore:
-    return _job_store(get_settings().DATABASE_URL)
+    store = _job_store(get_settings().DATABASE_URL)
+    store.hidden_provider = _hidden_provider
+    return store

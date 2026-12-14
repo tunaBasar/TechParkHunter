@@ -300,8 +300,26 @@ def update_source(data_dir: str, source_id: str, changes: dict) -> dict:
         if kind is int and not 1 <= value <= 50:
             raise ValueError(f"{key} 1-50 arasında olmalı")
         src[key] = value
+    if "enabled" in changes:
+        src["user_toggled"] = True  # kullanıcı kararı: telefon kaynağı kapalıysa ilanlar gizlenir
     save_sources(data_dir, cfg)
     return src
+
+
+def hidden_job_sources(data_dir: str) -> set[str]:
+    """Kapalı kaynakların ilanlarındaki `source` değerleri. Kaynak kimliği ilanın `source`udur
+    (wwr_fullstack...); telefon ilanları `<id>_phone`. Telefon kaynakları varsayılan kapalıdır
+    (sunucu toplamaz), bu yüzden yalnız kullanıcı kapattıysa (`user_toggled`) gizlenir.
+    manual/shared ve yapılandırmada olmayan kaynaklar asla gizlenmez."""
+    out: set[str] = set()
+    for src in load_sources(data_dir).get("sources", []):
+        if src.get("enabled"):
+            continue
+        out.add(src["id"])
+        if src.get("user_toggled"):
+            out.add(f"{src['id']}_phone")
+    out -= {"manual", "shared"}
+    return out
 
 
 def describe_sources(data_dir: str) -> dict:

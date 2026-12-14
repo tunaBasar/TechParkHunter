@@ -24,7 +24,8 @@ export function SourceRow({ s, onToggle }: { s: Source; onToggle: (v: boolean) =
 export function useSourceToggle() {
   const qc = useQueryClient();
   return useAction(({ id, enabled }: { id: string; enabled: boolean }) => api.jobs.setSource(id, { enabled }), {
-    invalidate: [['sources']],
+    // Kapalı kaynağın ilanları listelerden gizlenir, açılınca döner: ilan sorguları da tazelenir.
+    invalidate: [['sources'], ['jobs'], ['recommendations'], ['batch']],
     onError: () => {
       void qc.invalidateQueries({ queryKey: ['sources'] });
     },
