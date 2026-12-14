@@ -25,16 +25,20 @@ LIFE_DOC_MAX = 12000
 WRITE_SYSTEM = (
     "Bir teknoparktaki firmaya, açık ya da yakında açılacak bir pozisyon için kısa bir başvuru maili "
     "yazıyorsun. Gönderen kullanıcının kendisi, birinci tekil şahıs. Türkçe, 90-140 kelime, düz ve kişisel. "
-    "Firmanın adını doğru yaz; faaliyet alanı verilmişse onunla kullanıcının Hayat Belgesindeki gerçek bir "
-    "deneyimi arasında tek somut bağ kur. Yalnız Hayat Belgesi ve Başvuran bilgilerindeki olguları kullan, "
+    "İlk cümlede kim olduğunu ve hangi rolü istediğini söyle. Firmanın adını doğru yaz; verilen firma "
+    "bilgisinde somut bir dayanak varsa onunla kullanıcının Hayat Belgesindeki gerçek bir deneyimi arasında "
+    "tek somut bağ kur, dayanak yoksa firma cümlesi yazma. Aynı olguyu iki kez söyleme. Yalnız Hayat Belgesi ve Başvuran bilgilerindeki olguları kullan, "
     "yeni olgu ekleme. Parantez içi açıklama, büyük harfle vurgu, kalıp ve abartılı ifade kullanma. "
-    "CV ekliyse ekte olduğunu söyle. Selamlama ve ad soyadla kapanış ekle."
+    "CV ekliyse ekte olduğunu söyle. Selamlamayla başla. İmza, ad soyad, e-posta, telefon ya da "
+    "'bana şuradan ulaşabilirsiniz' satırı YAZMA; imzayı sistem ekler."
 )
 REVIEW_SYSTEM = (
     "Bir işe alım sorumlusunun gözüyle, sana verilen başvuru mailini bağımsız olarak inceliyorsun. "
     "Maili kimin nasıl yazdığını bilmiyorsun. Kurallar: kişi hakkındaki her iddia verilen HAYAT BELGESİNDE "
     "açıkça geçmeli; firma adı FİRMA bilgisindekiyle aynı olmalı; kalıp ya da yapay zeka kokan ifade, parantez "
-    "içi açıklama, büyük harf abartısı olmamalı; kısa ve kişisel olmalı. Sorun yoksa ok=true ve issues boş. "
+    "içi açıklama, büyük harf abartısı olmamalı; aynı olgu iki kez geçmemeli; ilk cümle kim olduğunu ve "
+    "hangi rolü istediğini söylemeli; kısa ve kişisel olmalı. İmza ve iletişim satırlarını sistem ekler, "
+    "onları inceleme ve düzeltilmiş body'ye yazma. Sorun yoksa ok=true ve issues boş. "
     "Sorun varsa ok=false, issues'a kısa Türkçe maddeler yaz ve düzeltilmiş subject ve body ver; düzeltmede "
     "yeni olgu ekleme, yalnız sorunlu kısmı düzelt."
 )
@@ -52,7 +56,7 @@ def review_system(lang: str = "tr") -> str:
         from app.ai.style.fewshot import reviewer_rubric  # writing-quality hattı
     except Exception:  # noqa: BLE001 - henüz yoksa yalnız temel kurallar
         return REVIEW_SYSTEM
-    rubric = (reviewer_rubric(lang) or "").strip()
+    rubric = (reviewer_rubric(lang, "outreach") or "").strip()
     return REVIEW_SYSTEM + ("\n\nÖLÇÜT:\n" + rubric if rubric else "")
 
 
@@ -138,6 +142,20 @@ def _life_doc() -> str:
         return ""
 
 
+def signed(body: str, profile) -> str:
+    """Modelin yazdığı imza/iletişim satırlarını atıp Başvuran bilgilerinden tek imza ekler."""
+    from app.ai.signature import sign
+
+    return sign(body, name=profile.name, email=getattr(profile, "email", "") or "",
+                phone=getattr(profile, "phone", "") or "", lang="tr")
+
+
+def unsigned(body: str, profile) -> str:
+    from app.ai.signature import strip_signature
+
+    return strip_signature(body or "", profile.name)[0]
+
+
 async def write_one(c: dict, park: dict, profile, life_doc: str, on_phase=lambda p: None) -> tuple[str, str, dict]:
     """(konu, gövde, review). ProviderLimited yukarı çıkar."""
     ctx = company_info(c, park)
@@ -145,7 +163,7 @@ async def write_one(c: dict, park: dict, profile, life_doc: str, on_phase=lambda
     data = await run_task("outreach", WRITE_SYSTEM, writer_prompt(c, park, profile), MAIL_SCHEMA, lang="tr",
                           knowledge_query=ctx)
     data = data if isinstance(data, dict) else {}
-    body = await finalize(data.get("body", ""), ctx)
+    body = await finalize(unsigned(data.get("body", ""), profile), ctx)
     subject = (data.get("subject") or "").strip().splitlines()[0][:120] if data.get("subject") else ""
     subject = subject or (f"{profile.role} başvurusu - {profile.name}" if profile.role else f"İş başvurusu - {profile.name}")
     on_phase("review")
@@ -157,16 +175,17 @@ async def write_one(c: dict, park: dict, profile, life_doc: str, on_phase=lambda
         raise
     except Exception as exc:  # noqa: BLE001 - inceleme yapılamadıysa taslak yine kuyruğa, uyarıyla
         log.warning("Kampanya incelemesi yapılamadı: %s", type(exc).__name__)
-        return subject, body, {"ok": False, "issues": ["İnceleme yapılamadı; elle kontrol et."], "revised": False}
+        return subject, signed(body, profile), {"ok": False, "issues": ["İnceleme yapılamadı; elle kontrol et."],
+                                                "revised": False}
     r = r if isinstance(r, dict) else {}
     review["ok"] = bool(r.get("ok"))
     review["issues"] = [str(x) for x in (r.get("issues") or [])][:10]
     if not review["ok"] and (r.get("body") or "").strip():
-        body = await finalize(r["body"], ctx)  # bir kez düzelt, yeniden doğrula
+        body = await finalize(unsigned(r["body"], profile), ctx)  # bir kez düzelt, yeniden doğrula
         if (r.get("subject") or "").strip():
             subject = r["subject"].strip().splitlines()[0][:120]
         review["revised"] = True
-    return subject, body, review
+    return subject, signed(body, profile), review
 
 
 # ---- arka plan işi ----

@@ -710,12 +710,13 @@ def test_ai_drafts_independent_review_and_concurrency(client, monkeypatch):
     q = {i["company"]: i for i in client.get("/api/queue?campaign=true", headers=_h(ta)).json()}
     fixed = q["Firma2 Yazılım"]
     assert fixed["subject"] == "Düzeltilmiş konu"
-    assert fixed["body"] == "Merhaba Firma2 ekibi, düzeltilmiş gövde. [doğrulandı]"  # düzeltme yeniden doğrulandı
+    sig = "\n\nDeniz Yılmaz\ndeniz@example.com\n+90 555 000 00 00"  # tek imza, Başvuran bilgilerinden
+    assert fixed["body"] == "Merhaba Firma2 ekibi, düzeltilmiş gövde. [doğrulandı]" + sig  # yeniden doğrulandı
     assert "Merhaba Firma2 ekibi, düzeltilmiş gövde." in finals
     assert fixed["review"] == {"ok": False, "issues": ["Parantez içi açıklama var"], "revised": True}
     ok = q["Firma0 Yazılım"]
     assert ok["review"] == {"ok": True, "issues": [], "revised": False} and ok["draft_source"] == "ai"
-    assert ok["body"].endswith("[doğrulandı]")
+    assert ok["body"].endswith("[doğrulandı]" + sig) and ok["body"].count("deniz@example.com") == 1
 
 
 def test_ai_unavailable_asks_template_consent(client, monkeypatch):

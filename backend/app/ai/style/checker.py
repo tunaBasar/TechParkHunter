@@ -37,6 +37,8 @@ BANNED_TR = [
     r"uzun suredir takip ediyorum", r"vizyonunuz\w*", r"misyonunuz\w*",
     r"basariniza katki\w*", r"kendimi [\w ]{1,40} olarak goruyorum",
     r"sirket kulturunuz\w*", r"ekibinizin bir parcasi olmak",
+    # adı verilmeyen içi boş eksik cümlesi ("Eksiklerim de var.")
+    r"eksik(?:lerim|yanlarim|yonlerim|lerim olsa da) (?:de |da )?(?:var|olabilir)\b(?!\s*:)",
 ]
 
 BANNED_EN = [
@@ -69,6 +71,7 @@ BANNED_EN = [
     r"what i have found most", r"what drew me", r"i admire your", r"your (?:company'?s )?mission",
     r"innovative culture", r"i look forward to the opportunity",
     r"would be a great fit", r"great fit for", r"keen interest", r"genuinely excited",
+    r"i (?:also |still )?have (?:some )?(?:gaps|weaknesses|areas to improve)\b(?!\s*:)",
 ]
 
 TEMPLATE_OPENINGS = {
@@ -189,8 +192,12 @@ def style_rules(lang: str) -> str:
         return ("Yazım kuralları: sade, somut, insan gibi yaz. Klişe ve abartılı sıfat kullanma "
                 f"(ör. {sample}). Parantez içinde açıklama ya da çeviri yazma. Uzun tire (—) "
                 "kullanma. Şablon açılış/kapanış cümlesi kurma; doğrudan konuya gir. Somut "
-                "olguları (proje, teknoloji, sonuç) kısa cümlelerle anlat.")
+                "olguları (proje, teknoloji, sonuç) kısa cümlelerle anlat. Aynı olguyu iki kez söyleme. "
+                "Eksik yönden söz edeceksen somut adını ver, yoksa hiç yazma. İmza, e-posta ya da "
+                "telefon satırı yazma.")
     return ("Writing rules: plain, specific, human. No cliches or inflated adjectives "
             f"(e.g. {sample}). No parenthetical explanations or translations. No em dashes. "
             "No template openings or closings; get to the point. State concrete facts "
-            "(projects, technologies, results) in short sentences.")
+            "(projects, technologies, results) in short sentences. Do not state a fact twice. "
+            "Mention a gap only by naming it concretely, otherwise leave it out. Do not write "
+            "signature, email or phone lines.")

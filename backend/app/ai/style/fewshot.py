@@ -65,8 +65,7 @@ GOOD: dict[str, dict[str, list[Example]]] = {
                     "okuma hatalarını haftada 40'tan 3'e indirdim.\n\n"
                     "Sitenizde enerji izleme kartları yaptığınızı gördüm. Benzer bir kartla "
                     "uğraştığım için test ve sürücü tarafında işinize yarayabilirim.\n\n"
-                    "CV'm ekte. Uygunsa 15 dakikalık bir görüşme isterim.\n\n"
-                    "Deniz Yılmaz\ndeniz@example.com"),
+                    "CV'm ekte. Uygunsa 15 dakikalık bir görüşme isterim."),
             ),
             Example(
                 subject="Poyraz Veri, yeni mezun veri analisti: 2 milyon satırlık satış verisi temizleme",
@@ -79,8 +78,7 @@ GOOD: dict[str, dict[str, list[Example]]] = {
                     "yüzde 18 düştü.\n\n"
                     "Perakende müşterilerinize raporlama yaptığınızı okudum, en çok bu tarafta "
                     "katkım olur.\n\n"
-                    "CV'mi ekledim. Bir ön görüşme mümkün mü?\n\n"
-                    "Deniz Yılmaz"),
+                    "CV'mi ekledim. Bir ön görüşme mümkün mü?"),
             ),
             Example(
                 subject="Tarçın Yazılım, junior backend: FastAPI ile randevu servisi",
@@ -90,8 +88,7 @@ GOOD: dict[str, dict[str, list[Example]]] = {
                     "geliştirici olarak yer almak istiyorum.\n\n"
                     "Serbest çalıştığım bir klinik için FastAPI ve PostgreSQL ile randevu servisi "
                     "kurdum. Günde yaklaşık 300 randevu bu servisten geçiyor.\n\n"
-                    "İlan yok, biliyorum. Yine de ekibiniz büyürse aklınızda olmak isterim.\n\n"
-                    "Deniz Yılmaz\ndeniz@example.com"),
+                    "İlan yok, biliyorum. Yine de ekibiniz büyürse aklınızda olmak isterim."),
             ),
         ],
         "en": [
@@ -106,8 +103,7 @@ GOOD: dict[str, dict[str, list[Example]]] = {
                     "and it now runs for 6 hours without dropping frames.\n\n"
                     "Your site lists motor controllers for light vehicles, which is close to "
                     "what I built.\n\n"
-                    "My CV is attached. Would a short call next week work?\n\n"
-                    "Deniz Yılmaz\ndeniz@example.com"),
+                    "My CV is attached. Would a short call next week work?"),
             ),
             Example(
                 subject="Brightmoor Analytics, junior data role: churn model for a gym chain",
@@ -120,8 +116,7 @@ GOOD: dict[str, dict[str, list[Example]]] = {
                     "it to pick 400 members for a call campaign, and cancellations in that group "
                     "fell by about a fifth.\n\n"
                     "You mention retail and fitness clients, so this may be relevant.\n\n"
-                    "CV attached. If there's someone better to ask, a name would help too.\n\n"
-                    "Deniz Yılmaz"),
+                    "CV attached. If there's someone better to ask, a name would help too."),
             ),
         ],
     },
@@ -138,8 +133,8 @@ GOOD: dict[str, dict[str, list[Example]]] = {
                     "İlandaki ikinci madde test yazmak. Projede Jest ile 140 test var ve her "
                     "birleştirme isteğinde çalışıyor. Bunu kurmak ilk başta işi yavaşlattı, sonra "
                     "hata bildirimleri belirgin biçimde azaldı.\n\n"
-                    "Eksik yanım da var: büyük bir ekipte kod incelemesi sürecinde hiç çalışmadım. "
-                    "Bunu iş başında öğrenmem gerekecek.\n\n"
+                    "Büyük bir ekipte kod incelemesi sürecinde hiç çalışmadım, bunu iş başında "
+                    "öğrenmem gerekecek.\n\n"
                     "Uygun görürseniz bir görüşmede projeyi ekranda gösterebilirim."),
             ),
             Example(
@@ -323,6 +318,33 @@ def _labels(lang: str) -> dict[str, str]:
             "subject": "Subject", "question": "Question", "head": "EXAMPLES"}
 
 
+# Göreve özgü yapı kuralı; örnek bloğunun başına eklenir (her dilde aynı anlam).
+TASK_RULES: dict[str, dict[str, str]] = {
+    "outreach": {
+        "tr": "İlk cümlede kim olduğunu ve hangi rolü istediğini söyle. Firmayla bağı yalnız verilen firma "
+              "bilgisinde somut bir dayanak varsa kur, yoksa o cümleyi yazma.",
+        "en": "The first sentence says who you are and which role you want. Link to the company only if the "
+              "given company info offers something concrete, otherwise leave that sentence out.",
+    },
+    "cover_letter": {
+        "tr": "İlk cümlede kim olduğunu ve hangi role başvurduğunu söyle. Eksik yönden söz edeceksen somut "
+              "adını ver, yoksa hiç yazma.",
+        "en": "The first sentence says who you are and which role you are applying for. Mention a gap only "
+              "by naming it concretely, otherwise leave it out.",
+    },
+    "answers": {
+        "tr": "Her cevabın ilk cümlesi soruyu doğrudan yanıtlar. Firmayla bağı yalnız ilan metninde somut bir "
+              "dayanak varsa kur.",
+        "en": "The first sentence of each answer answers the question directly. Link to the company only if "
+              "the posting offers something concrete.",
+    },
+}
+
+
+def task_rule(task: str, lang: str | None) -> str:
+    return TASK_RULES.get(task, {}).get(_lang(lang), "")
+
+
 def examples_block(task: str, lang: str | None) -> str:
     """Yalnız o görevin, yalnız o dildeki örnekleri. Görev desteklenmiyorsa boş metin."""
     if task not in FEWSHOT_TASKS:
@@ -330,6 +352,8 @@ def examples_block(task: str, lang: str | None) -> str:
     lg = _lang(lang)
     lb = _labels(lg)
     parts = [f"{lb['head']}: {PREAMBLE}"]
+    if task_rule(task, lg):
+        parts.insert(0, task_rule(task, lg))
     for i, ex in enumerate(good_examples(task, lg), 1):
         head = f"[{lb['good']} {i}]"
         if ex.subject:
@@ -348,48 +372,75 @@ def examples_block(task: str, lang: str | None) -> str:
     return "\n\n".join(parts)
 
 
-def reviewer_rubric(lang: str | None) -> str:
+def reviewer_rubric(lang: str | None, task: str = "outreach") -> str:
     """Bağımsız inceleme (görev `validate`) için sistem metni. Çıktı JSON:
-    {ok: bool, issues: [str], subject?: str, body?: str}."""
+    {ok: bool, issues: [str], subject?: str, body?: str}. task: outreach | cover_letter."""
+    cover = task == "cover_letter"
     if _lang(lang) == "tr":
+        what = "ön yazıyı" if cover else "başvuru e-postasını"
+        have = "taslak, ilan metni" if cover else "taslak, firma bilgisi"
+        length = ("Uzunluk: gövde 150-250 kelime; ilandaki 1-2 gereksinim Hayat Belgesindeki somut bir "
+                  "olguyla eşleşmiş olmalı, eşleşme yoksa sorun." if cover else
+                  "Kısa mı: gövde 60-120 kelime, konu satırı firma, rol ve en güçlü gerçek olguyu "
+                  "taşıyor, istek küçük ve net.")
+        src = "ilan metnine" if cover else "verilen firma bilgisine"
+        out = ('{"ok": bool, "issues": [str], "body": str?}' if cover else
+               '{"ok": bool, "issues": [str], "subject": str?, "body": str?}')
+        fix = "düzeltilmiş body ver" if cover else "düzeltilmiş subject ve body ver"
+        omit = "body verme" if cover else "subject ve body verme"
         return (
-            "Bir teknoloji firmasında işe alım yapan kişisin. Aşağıdaki başvuru e-postasını "
-            "30 saniyede okuyup karar verecek gibi incele. Elinde yalnız taslak, firma bilgisi ve "
+            f"Bir teknoloji firmasında işe alım yapan kişisin. Aşağıdaki {what} "
+            f"30 saniyede okuyup karar verecek gibi incele. Elinde yalnız {have} ve "
             "gönderenin Hayat Belgesi var.\n"
             "Kontrol et:\n"
             "1. Kişiye dair her olgu Hayat Belgesinde açıkça yazıyor mu? Olmayan ya da abartılan "
             "olgu sorun.\n"
-            "2. Firma adı birebir doğru mu, firma hakkındaki cümle verilen firma bilgisine dayanıyor "
-            "mu? Genel övgü, vizyon, misyon, kültür iltifatı sorun.\n"
+            f"2. Firma adı birebir doğru mu, firma hakkındaki cümle {src} somut olarak dayanıyor "
+            "mu? Dayanaksız bağ, genel övgü, vizyon, misyon, kültür iltifatı sorun; o cümle çıkmalı.\n"
             "3. Yapay zeka ya da şablon kokan her cümle: kalıp açılış ve kapanış, tutku ve heyecan "
-            "dili, düşünceli deneme tonu, tek tip olumlu ton, her firmaya gidebilecek cümle.\n"
+            "dili, düşünceli deneme tonu, tek tip olumlu ton, her firmaya gidebilecek cümle, adı "
+            "verilmeyen içi boş eksik cümlesi.\n"
             "4. Parantez içi açıklama, uzun tire, büyük harf abartısı, ünlem yok.\n"
-            "5. Kısa mı: gövde 60-120 kelime, konu satırı firma, rol ve en güçlü gerçek olguyu "
-            "taşıyor, istek küçük ve net. Uygun olgu yoksa o cümleyi abartma, çıkar.\n"
+            "5. İlk cümle kim olduğunu ve hangi rolü istediğini söylüyor mu? Aynı olgu iki kez "
+            "geçiyor mu?\n"
+            f"6. {length} Uygun olgu yoksa o cümleyi abartma, çıkar.\n"
+            "İmza ve iletişim satırlarını sistem ekler; bunları sorun sayma ve düzeltmeye yazma.\n"
             "Her sorun için sorunlu cümleyi tırnakla ve kısa gerekçesini yaz. Sorun varsa "
-            "düzeltilmiş subject ve body ver; yeni olgu ekleme, dili koru. Sorun yoksa ok true, "
-            "issues boş, subject ve body verme.\n"
-            'Yalnız JSON döndür: {"ok": bool, "issues": [str], "subject": str?, "body": str?}')
+            f"{fix}; yeni olgu ekleme, dili koru. Sorun yoksa ok true, issues boş, {omit}.\n"
+            f"Yalnız JSON döndür: {out}")
+    what = "cover letter" if cover else "application email"
+    have = "the draft, the job posting" if cover else "the draft, the company info"
+    length = ("Length: body 150-250 words; 1-2 requirements from the posting are matched with a "
+              "concrete fact from the Life Document, no match is an issue." if cover else
+              "Short: body 60-120 words, subject carries company, role and the strongest real "
+              "fact, the ask is small and clear.")
+    src = "the job posting" if cover else "the given company info"
+    out = ('{"ok": bool, "issues": [str], "body": str?}' if cover else
+           '{"ok": bool, "issues": [str], "subject": str?, "body": str?}')
+    fix = "a corrected body" if cover else "a corrected subject and body"
+    omit = "omit body" if cover else "omit subject and body"
     return (
-        "You are a recruiter at a technology company. Review the application email below as if "
-        "you had 30 seconds to decide. You only have the draft, the company info and the "
+        f"You are a recruiter at a technology company. Review the {what} below as if "
+        f"you had 30 seconds to decide. You only have {have} and the "
         "sender's Life Document.\n"
         "Check:\n"
         "1. Every fact about the sender is stated in the Life Document. Missing or inflated "
         "facts are issues.\n"
-        "2. The company name is exactly right and any sentence about the company rests on the "
-        "given company info. Generic praise of mission, vision or culture is an issue.\n"
+        f"2. The company name is exactly right and any sentence about the company rests on "
+        f"something concrete in {src}. An unfounded link or generic praise of mission, vision "
+        "or culture is an issue; that sentence goes.\n"
         "3. Every sentence that sounds AI-written or templated: stock openings and closings, "
         "passion and excitement language, reflective essay tone, uniform upbeat tone, lines "
-        "that could go to any company.\n"
+        "that could go to any company, a vague gap sentence that names nothing.\n"
         "4. No parenthetical asides, no em dashes, no all-caps emphasis, no exclamation marks.\n"
-        "5. Short: body 60-120 words, subject carries company, role and the strongest real "
-        "fact, the ask is small and clear. If no fitting fact exists, drop the line rather than "
-        "inflate it.\n"
+        "5. The first sentence says who the sender is and which role they want. No fact is "
+        "stated twice.\n"
+        f"6. {length} If no fitting fact exists, drop the line rather than inflate it.\n"
+        "The system adds the signature and contact lines; do not flag them or write them.\n"
         "For each issue quote the sentence and give a short reason. If there are issues, return "
-        "a corrected subject and body without adding facts, in the same language. If none, ok "
-        "is true, issues is empty, omit subject and body.\n"
-        'Return JSON only: {"ok": bool, "issues": [str], "subject": str?, "body": str?}')
+        f"{fix} without adding facts, in the same language. If none, ok "
+        f"is true, issues is empty, {omit}.\n"
+        f"Return JSON only: {out}")
 
 
 REVIEW_SCHEMA = {

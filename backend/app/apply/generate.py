@@ -13,7 +13,7 @@ import asyncio
 import logging
 import re
 
-from app.ai import grounding
+from app.ai import grounding, signature
 from app.ai.router import run_task
 
 log = logging.getLogger(__name__)
@@ -68,9 +68,13 @@ CV_SYSTEM = (
 )
 
 COVER_SYSTEM = (
-    "Bu ilan için kısa (180-250 kelime) bir cover letter yaz. Hitap ve kapanış dahil düz metin. "
-    "Yalnızca Hayat Belgesindeki olgular; şirket ve ilan hakkında ilan metninde yazanlar. "
-    "Arama Profilindeki yazım tarzına ve notlara uy. İmza satırına yalnızca ad soyad yaz."
+    "Bu ilan için kısa (180-250 kelime) bir cover letter yaz. Hitapla başlayan düz metin. "
+    "İlk cümlede kim olduğunu ve hangi role başvurduğunu söyle. İlandaki 1-2 gereksinimi Hayat "
+    "Belgesindeki somut olgularla eşleştir; aynı olguyu iki kez söyleme. Yalnızca Hayat Belgesindeki "
+    "olgular; şirket ve ilan hakkında yalnız ilan metninde yazanlar. Şirketle bağ kuran cümleyi yalnız "
+    "ilanda somut bir dayanak varsa yaz, yoksa hiç yazma. Eksik yönden söz edeceksen somut adını ver, "
+    "yoksa hiç yazma. Arama Profilindeki yazım tarzına ve notlara uy. Kapanış, imza, ad, e-posta ya da "
+    "telefon satırı YAZMA; imzayı sistem ekler."
 )
 
 ANSWER_KEYS = {
@@ -91,7 +95,10 @@ ANSWERS_SYSTEM = (
     "beklentisi), start_date (başlangıç), notice_period, work_authorization (çalışma izni), "
     "remote (uzaktan/şehir tercihi), relocation, years_experience, how_heard. Tercih cevaplarını "
     "(maaş, başlangıç, izin, konum, taşınma) yalnızca Arama Profilinden al; profilde yoksa cevabı "
-    "boş bırak. Kişi hakkındaki olgular yalnızca Hayat Belgesinden."
+    "boş bırak. Kişi hakkındaki olgular yalnızca Hayat Belgesinden. Her cevabın ilk cümlesi soruyu "
+    "doğrudan yanıtlasın. why_company'de şirketle bağı yalnız ilan metninde somut bir dayanak varsa kur, "
+    "yoksa o cümleyi yazma. Eksik yönden söz edeceksen somut adını ver, yoksa hiç yazma. Aynı olguyu "
+    "iki kez söyleme."
 )
 
 
@@ -227,52 +234,35 @@ async def generate_cv(job, lang_hint: str) -> tuple[dict, str, list]:
     return cv, lang, removed
 
 
-CLOSINGS = {"tr": "Saygılarımla,", "en": "Best regards,"}
-_CLOSING_RX = re.compile(r"^(saygılarımla|saygilarimla|sevgilerimle|iyi çalışmalar|teşekkürler|"
-                         r"best regards|kind regards|warm regards|regards|sincerely|yours sincerely|"
-                         r"best|thanks|thank you|cheers)[,.!]*$", re.I)
+CLOSINGS = signature.CLOSINGS
+_CLOSING_RX = signature.CLOSING_RX
 
 
-def split_signature(text: str) -> tuple[str, str]:
-    """Metnin sonundaki kapanış/imza satırlarını ayırır: (gövde, kapanış kalıbı)."""
-    lines = (text or "").rstrip().splitlines()
-    closing = ""
-    while lines:
-        last = lines[-1].strip()
-        if not last:
-            lines.pop()
-            continue
-        if _CLOSING_RX.match(last):
-            closing = last
-            lines.pop()
-            break
-        words = last.split()
-        name_like = (len(words) <= 4 and not re.search(r"[.!?:;]$", last)
-                     and all(w[:1].isupper() for w in words))
-        if name_like and not closing:
-            lines.pop()
-            continue
-        break
-    return "\n".join(lines).rstrip(), closing
+def split_signature(text: str, name: str = "") -> tuple[str, str]:
+    """Metnin sonundaki kapanış, ad ve iletişim satırlarını ayırır: (gövde, kapanış kalıbı)."""
+    return signature.strip_signature(text, name)
 
 
-def attach_signature(body: str, closing: str, name: str, lang: str) -> str:
-    closing = closing or CLOSINGS.get(lang, CLOSINGS["en"])
-    if not closing.endswith(","):
-        closing = closing.rstrip(".!") + ","
-    return body.rstrip() + "\n\n" + closing + (f"\n{name}" if name else "")
+def attach_signature(body: str, closing: str, name: str, lang: str, email: str = "",
+                     phone: str = "") -> str:
+    return signature.sign(body, name=name, email=email, phone=phone, lang=lang, closing=closing or "")
 
 
 async def generate_cover_letter(job, lang: str, applicant_name: str) -> tuple[str, list]:
+    """Yaz -> finalize (kod denetimleri, koşullu tek yeniden yazım) -> tek imza.
+    Bağımsız inceleme çağrısı YOK (yalnız kampanya e-postalarında)."""
     context = _job_context(job)
     raw = await run_task("cover_letter", COVER_SYSTEM,
-                         f"{context}\n\nDil: {lang}\nAd soyad: {applicant_name or '(boş)'}",
+                         f"{context}\n\nDil: {lang}",
                          None, lang=lang, knowledge_query=f"{job.title} {job.description[:1500]}")
     text = raw if isinstance(raw, str) else str(raw.get("text", "")) if isinstance(raw, dict) else ""
+    contact = signature.applicant_contact(applicant_name)
+    name = applicant_name or contact["name"]
     removed: list = []
-    body, closing = split_signature(text)  # imza doğrulayıcıya girmez
-    out = await _final(body, "cover_letter", lang, context, _corpus(), "cover_letter", removed)
-    return attach_signature(out, closing, applicant_name, lang), removed
+    body, closing = split_signature(text, name)  # imza doğrulayıcıya girmez
+    corpus_text = _corpus()
+    out = await _final(body, "cover_letter", lang, context, corpus_text, "cover_letter", removed)
+    return attach_signature(out, closing, name, lang, contact["email"], contact["phone"]), removed
 
 
 async def generate_answers(job, lang: str) -> tuple[list[dict], list]:

@@ -19,7 +19,8 @@ NOTE_QUOTA_WARNING = ("LinkedIn ücretsiz hesapta not hakkı bitmiş olabilir. N
 
 SYSTEM_MAIL = (
     "Bir iş başvurusu için işe alım/İK kişisine kısa bir mail yazıyorsun. Gönderen kullanıcının kendisi. "
-    "Metin 90-130 kelime, düz, samimi ve somut olsun. Verilen cover letter'daki olgulardan türet; yeni "
+    "Metin 90-130 kelime, düz, samimi ve somut olsun. İlk cümlede kim olduğunu ve hangi rolü istediğini "
+    "söyle. Aynı olguyu iki kez söyleme. Verilen cover letter'daki olgulardan türet; yeni "
     "olgu ekleme. CV'nin ekte olduğunu söyle. Selamlama ve kapanış ekle. Kalıp ve abartılı ifadelerden kaçın."
 )
 SYSTEM_NOTE = (

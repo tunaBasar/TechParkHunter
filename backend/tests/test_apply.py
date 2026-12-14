@@ -258,7 +258,8 @@ def test_packet_generation_grounded(client, env):
     assert "SahteElektroMakina" in removed and "Otomasyon yazılımı geliştirdim." in removed
     assert "rewrites" in p
     assert "NASA" not in p["cover_letter"] and "Hal Takip" in p["cover_letter"]
-    assert p["cover_letter"].endswith("Saygılarımla,\nDeniz Örnek")
+    # tek standart imza: Başvuran bilgilerinden ad, e-posta, telefon (girildiği için)
+    assert p["cover_letter"].endswith("Saygılarımla,\nDeniz Örnek\ndeniz@ornek.example\n+90 555 000 00 00")
     assert p["lang"] == "tr"
     pdf = client.get(f"/api/packets/{p['id']}/cv.pdf")
     assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"

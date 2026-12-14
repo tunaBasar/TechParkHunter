@@ -501,20 +501,96 @@ async def enforce_grounding(text: str, kind: str, context: str = "",
                            rewrites=rewrites, rewritten=rewritten, rounds=rounds)
 
 
-async def finalize_text(text: str, kind: str, lang: str, context: str = "",
-                        corpus_text: str | None = None) -> dict:
-    """Üretim hattının son adımı: üslup düzeltme -> doğrulama -> son üslup süzgeci.
-    Son süzgeçte hâlâ yasaklı kalıp içeren cümleler çıkarılır."""
+# Yakın-yinelenen cümle: fold edilmiş kelime kümelerinin Jaccard benzerliği bu eşiğin üstündeyse
+# ikinci cümle düşer. Çok kısa cümleler (selamlama vb.) karşılaştırılmaz.
+DUP_THRESHOLD = 0.8
+DUP_MIN_WORDS = 4
+# Hedef uzunluk (kelime). Doğrulama metni bunun yarısının altına düşürdüyse bir kez yeniden yazılır.
+KIND_TARGET_WORDS = {"cover_letter": 200, "outreach": 90, "answers": 40}
+REWRITE_MIN_REMOVED = 3
+
+REFLOW_NOTE = ("Doğrulanamayan cümleler çıkarıldı, metin kesik kaldı. Yalnız kalan olgularla akıcı, "
+               "bütün bir metin olarak yeniden yaz; olgu yetmiyorsa metin kısa kalsın.")
+
+
+def _word_set(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", fold(text).lower()))
+
+
+def _words_count(text: str) -> int:
+    return len(re.findall(r"\w+", text or ""))
+
+
+def dedupe_sentences(text: str, threshold: float = DUP_THRESHOLD) -> tuple[str, list[str]]:
+    """Önceki bir cümleyle kelime kümesi benzerliği >= threshold olan cümleleri çıkarır."""
+    sentences = split_sentences(text)
+    kept: list[set[str]] = []
+    drop: dict[int, str] = {}
+    for i, s in enumerate(sentences):
+        ws = _word_set(s.text)
+        if len(ws) < DUP_MIN_WORDS:
+            continue
+        if any(len(ws & k) / len(ws | k) >= threshold for k in kept):
+            drop[i] = ""
+        else:
+            kept.append(ws)
+    if not drop:
+        return text, []
+    return _rebuild(text, sentences, drop), [sentences[i].text for i in drop]
+
+
+async def _check_pass(text: str, kind: str, lang: str, context: str, corpus_text: str | None,
+                      max_rounds: int = 1, style_rounds: int = 2) -> tuple[str, GroundingReport, dict, list[str], list[str]]:
+    """Üslup -> doğrulama -> son üslup süzgeci -> yakın-yinelenen ayıklama."""
     from app.ai.style import check, enforce_style
 
-    style = await enforce_style(text, lang, KIND_TASK.get(kind, kind))
-    grounding = await enforce_grounding(style.text, kind, context, corpus_text, lang=lang)
+    style = await enforce_style(text, lang, KIND_TASK.get(kind, kind), max_rounds=style_rounds)
+    grounding = await enforce_grounding(style.text, kind, context, corpus_text, lang=lang,
+                                        max_rounds=max_rounds)
     out = grounding.text
     sentences = split_sentences(out)
     drop = {i: "" for i, s in enumerate(sentences) if check(s.text, lang)}
+    dropped = [sentences[i].text for i in drop]
     if drop:
         out = _rebuild(out, sentences, drop)
-    return {"text": out, "grounding": grounding.to_dict(),
-            "style": {"rounds": style.rounds, "issues": style.issues,
-                      "dropped": [sentences[i].text for i in drop]},
-            "passed": grounding.passed and not drop and not check(out, lang)}
+    out, dups = dedupe_sentences(out)
+    return out, grounding, {"rounds": style.rounds, "issues": style.issues}, dropped, dups
+
+
+async def finalize_text(text: str, kind: str, lang: str, context: str = "",
+                        corpus_text: str | None = None) -> dict:
+    """Üretim hattının son adımı: üslup düzeltme -> doğrulama -> son üslup süzgeci ->
+    yakın-yinelenen cümle ayıklama. Doğrulama en az 3 cümle çıkardıysa ya da metin hedef
+    uzunluğun yarısının altına düştüyse kalan metin enforce_style döngüsüyle BİR KEZ yeniden
+    yazdırılır (yeni olgu yok) ve yeniden denetlenir: ikinci turda üslup ve doğrulama düzeltme
+    çağrısı yapmaz, desteksiz cümle yalnız çıkarılır."""
+    from app.ai.style import check, enforce_style
+
+    task = KIND_TASK.get(kind, kind)
+    out, grounding, style, dropped, dups = await _check_pass(text, kind, lang, context, corpus_text)
+    n_removed = len(grounding.removed) + len(dropped)
+    target = KIND_TARGET_WORDS.get(kind, 0)
+    too_short = bool(target) and _words_count(text) >= target / 2 > _words_count(out)
+    reflowed = False
+    if out.strip() and (n_removed >= REWRITE_MIN_REMOVED or too_short):
+        try:
+            st = await enforce_style(out, lang, task, max_rounds=1, note=REFLOW_NOTE)
+            new = st.text.strip() if st.rounds else ""
+        except Exception:  # noqa: BLE001 - yeniden yazım yapılamazsa kalan metin kalır
+            new = ""
+        if new:
+            reflowed = True
+            out2, g2, st2, dr2, du2 = await _check_pass(new, kind, lang, context, corpus_text,
+                                                        max_rounds=0, style_rounds=0)
+            if out2.strip():
+                out = out2
+                grounding.removed += g2.removed
+                grounding.passed = False
+                dropped += dr2
+                dups += du2
+                style = {"rounds": style["rounds"] + 1, "issues": st2["issues"]}
+    rep = grounding.to_dict()
+    rep["reflowed"] = reflowed
+    return {"text": out, "grounding": rep,
+            "style": {**style, "dropped": dropped, "duplicates": dups},
+            "passed": grounding.passed and not dropped and not check(out, lang)}

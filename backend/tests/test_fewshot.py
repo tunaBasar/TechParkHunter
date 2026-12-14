@@ -18,7 +18,7 @@ def no_ctx(monkeypatch):
 @pytest.mark.parametrize("lang", ["tr", "en"])
 def test_examples_block_only_task_and_lang(task, lang):
     block = examples_block(task, lang)
-    assert block.splitlines()[0].endswith(PREAMBLE)
+    assert any(ln.endswith(PREAMBLE) for ln in block.splitlines()[:3])  # görev kuralı önde olabilir
     for ex in GOOD[task][lang]:
         assert ex.text in block
     assert BAD[task][lang].text in block
