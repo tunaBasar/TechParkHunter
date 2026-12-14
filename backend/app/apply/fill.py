@@ -299,6 +299,13 @@ async def answer_questions(job_id: str | None, url: str, lang: str | None, quest
 async def _answer_questions(job_id: str | None, url: str, lang: str | None, questions: list[dict],
                             tag: str = "", used_ai: list | None = None) -> list[dict]:
     job = await resolve_job(job_id, url)
+    if job is not None:
+        try:  # "Are you currently living in X" gibi sorular ilanın konum şartı sinyali olur
+            from app.jobs.location_gate import record_form_signals
+
+            await record_form_signals(job, questions, pk.job_store())
+        except Exception:  # noqa: BLE001  sinyal yazılamasa da cevaplama sürer
+            log.exception("Form konum sinyali yazılamadı")
     packet = pk.get_packet_for_job(job.id) if job else None
     if packet and packet.get("status") not in ("ready", "applied"):
         packet = None

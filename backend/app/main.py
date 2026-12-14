@@ -46,6 +46,10 @@ async def lifespan(app: FastAPI):
         mcp_server.init_user()
         assistant_store.init()
         profiles_store.init()
+        # Konum şartı: kayıtlı değerlendirmelere yapay zekasız geri dönük uygulama (idempotent).
+        from app.jobs.location_gate import regate_current_user
+
+        await regate_current_user()
 
     tenancy.register_user_initializer(_init_user_tables)
     await tenancy.for_each_user(tenancy.init_user_storage, label="şema")

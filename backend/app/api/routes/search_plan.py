@@ -28,9 +28,13 @@ async def get_plan():
 @router.put("")
 async def put_plan(body: PlanBody):
     try:
-        return sp.save_plan(body.model_dump(), "user")
+        plan = sp.save_plan(body.model_dump(), "user")
     except sp.PlanError as exc:
         raise HTTPException(400, str(exc)) from None
+    from app.jobs.location_gate import regate_current_user
+
+    await regate_current_user()  # plan yerleri taşınma/ülke bağlamına girer
+    return plan
 
 
 @router.post("/suggest")

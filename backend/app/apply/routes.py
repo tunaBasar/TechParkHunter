@@ -53,9 +53,13 @@ async def put_applicant(body: dict):
     if not isinstance(values, dict):
         raise HTTPException(422, "Geçersiz gövde.")
     try:
-        return {"values": applicant_mod.set_applicant(values), "fields": applicant_mod.schema()}
+        saved = applicant_mod.set_applicant(values)
     except ValueError as exc:
         raise HTTPException(422, str(exc))
+    from app.jobs.location_gate import regate_current_user
+
+    await regate_current_user()  # ülke/izin/taşınma değişti: konum şartı kararları yenilenir
+    return {"values": saved, "fields": applicant_mod.schema()}
 
 
 # --- Paketler -------------------------------------------------------------------
@@ -271,4 +275,3 @@ async def live_cookies(body: CookiesBody):
         raise HTTPException(502, f"Çerezler eklenemedi: {type(exc).__name__}")
     return {"ok": True, "site": body.site, "added": res["added"], "stored": True, "logged_in": res["logged_in"],
             "reason": res.get("reason", "error"), "rejected": rejected}
-

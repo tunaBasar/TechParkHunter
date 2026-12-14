@@ -18,6 +18,8 @@ export function evalOf(job: Pick<Job, 'ai_eval'>) {
     base: typeof e.base === 'number' ? e.base : 50,
     breakdown: breakdownOf(e.breakdown),
     notes: list(e.notes),
+    /** Konum/izin şartı karşılanmıyorsa Türkçe gerekçe (sunucu puanı 15'e indirir). */
+    gate: typeof e.gate_reason === 'string' ? e.gate_reason : '',
   };
 }
 
@@ -204,7 +206,7 @@ export function cardModel(job: Pick<Job, 'title' | 'company' | 'location' | 'sou
     when: ago(job.posted_at || job.collected_at, now),
     score: e.decision ? e.score : null,
     evaluated: !!e.decision,
-    why: fitSummary(e.breakdown) || e.reason || e.reasons[0] || '',
+    why: e.gate || fitSummary(e.breakdown) || e.reason || e.reasons[0] || '',
     prefilter: e.prefilter,
   };
 }

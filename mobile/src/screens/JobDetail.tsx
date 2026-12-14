@@ -232,7 +232,7 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
         {e.prefilter ? (
           <Txt muted>{e.reason ? `Elendi: ${e.reason}` : 'Elendi'}</Txt>
         ) : e.decision && e.breakdown.length ? (
-          <FitBreakdown score={e.score} base={e.base} items={e.breakdown} notes={e.notes} verdict={VERDICT[e.decision]} />
+          <FitBreakdown score={e.score} base={e.base} items={e.breakdown} notes={e.notes} verdict={e.gate ? 'Uygun değil' : VERDICT[e.decision]} />
         ) : e.decision ? (
           <>
             <Row style={{ alignItems: 'flex-start' }} gap={space.md}>

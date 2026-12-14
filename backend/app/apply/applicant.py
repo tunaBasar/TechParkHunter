@@ -22,6 +22,8 @@ FIELDS: list[tuple[str, str]] = [
     ("district", "İlçe"),
     ("postal_code", "Posta kodu"),
     ("country", "Ülke"),
+    ("work_permit_countries", "Çalışma izni olan diğer ülkeler (virgülle; ör. Almanya, AB)"),
+    ("relocation_countries", "Taşınmaya açık olduğun ülkeler (virgülle; her yer de olur)"),
     ("address", "Adres"),
     ("linkedin", "LinkedIn"),
     ("github", "GitHub"),
