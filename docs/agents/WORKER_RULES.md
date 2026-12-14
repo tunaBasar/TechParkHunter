@@ -978,3 +978,16 @@ Kullanıcı: "Sitedeyim, profilim açık, Girişi tamamladım'a basıyorum, olmu
    kullanıcının kendi kaydı; koordinatör sorun incelerken bunu okur.
 Testler: uçuşta kontrol varken basış sonuç verir; dil önekli/sorgulu son adres oturum açık; profil sayfasında e-posta
 alanı varken oturum açık; şifre alanı varken oturum yok; check-log kaydı ve sızıntı yok.
+
+## Kariyer.net oturum kontrolü: ana sayfa işaretleri (2026-12-14 16:35)
+
+Kariyer.net'te robots'un izin verdiği üye sayfası yok, bu yüzden "oturum bilinmiyor" kalıyordu. Kullanıcı bunu
+istemiyor. Yeni yöntem (yalnız member_url olmayan sitelerde): site kaydına `marker_check {url, logged_out: [...],
+logged_in: [...]}`; url herkese açık ve robots'un izin verdiği bir sayfa (ana sayfa). Gizli sayfada açılır;
+`logged_in` işaretlerinden biri (hesap menüsü, /hesabim ya da /cikis bağlantısı, "Çıkış" metni gibi seçici/metin)
+VAR ve `logged_out` işaretlerinin hiçbiri ("Giriş Yap", "Üye Ol" başlık düğmeleri, giriş sayfası bağlantısı) YOK
+ise oturum açık; tersi ise oturum yok; ikisi birden ya da hiçbiri ise bilinmiyor. Oturumsuz durum curl ile
+doğrulanır (logged_out işaretleri var, logged_in işaretleri yok). Oturumlu işaretler bizim tarafımızda doğrulanamaz:
+check-log kaydına hangi işaretlerin bulunduğu (yalnız işaret adı, sayfa metni değil) eklenir; koordinatör kullanıcı
+denedikten sonra kayıttan doğrular. Sayfa JS ile çiziliyorsa yerleşmeyi bekle (settled). Testler: oturumsuz fikstür
+oturum yok, sentetik oturumlu fikstür oturum açık, karışık fikstür bilinmiyor.
