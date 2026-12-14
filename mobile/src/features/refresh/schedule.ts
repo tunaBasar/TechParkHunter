@@ -16,7 +16,7 @@ export function sessionDropped(prev: Phone | null | undefined, now: Phone): bool
 }
 
 /** Telefonda bağlı, sunucu yeniden bağlanma istiyor, site sunucuya açık: çerezleri sessizce gönder. LinkedIn ve Indeed asla. */
-export function shouldResend(site: { site: string; server_reachable: boolean }, phone: Phone, needsReconnect: boolean): boolean {
+export function shouldResend(site: { site: string; server_reachable: boolean; store_cookies?: boolean }, phone: Phone, needsReconnect: boolean): boolean {
   if (!canSendCookies(site)) return false;
   return phone === 'logged_in' && needsReconnect;
 }

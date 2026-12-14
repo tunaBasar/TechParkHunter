@@ -301,6 +301,8 @@ export const LiveSite = z
     server_reachable: z.boolean().nullish().transform((v) => v ?? true),
     phone_collect: z.boolean().nullish().transform((v) => v ?? false),
     check: z.enum(['server', 'phone', 'none']).nullish().transform((v) => v ?? 'server'),
+    // false: oturum yalnız telefonda, sunucuya çerez gönderilmez.
+    store_cookies: z.boolean().nullish().transform((v) => v ?? true),
   })
   .loose();
 export const LiveSites = z.array(LiveSite);

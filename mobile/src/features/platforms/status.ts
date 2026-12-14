@@ -1,7 +1,8 @@
 /** Platformlar ekranı metinleri. Saf fonksiyonlar (birim testli). */
 import type { CheckReason, LiveSite, SiteStatus } from '@/api/schemas';
 import type { PhoneCheckResult } from '@/features/weblogin/nav';
-import { PHONE_ONLY_SITES } from '@/features/weblogin/cookies';
+import { canSendCookies } from '@/features/weblogin/cookies';
+import { fmtDateTime } from '@/lib/format';
 
 export type Tone = 'ok' | 'warn' | 'err' | 'info';
 
@@ -21,8 +22,11 @@ export const NEEDS_RECONNECT_TEXT = 'Sunucudaki oturum kopmuş, yeniden bağlan'
 export const PHONE_ONLY_TEXT = 'Telefonda bağlı';
 
 /** Sunucu satırı. Sunucuya erişemeyen sitede (Indeed) çerez gönderilmez, sunucu durumu gösterilmez. */
-export function serverLine(site: Pick<LiveSite, 'server_reachable'> & { check?: LiveSite['check']; site?: string }, st: SiteStatus | undefined): { tone: Tone; text: string } | null {
-  if (!site.server_reachable || (site.site && PHONE_ONLY_SITES.includes(site.site.toLowerCase()))) return null;
+export function serverLine(
+  site: Pick<LiveSite, 'server_reachable'> & { check?: LiveSite['check']; site?: string; store_cookies?: boolean },
+  st: SiteStatus | undefined,
+): { tone: Tone; text: string } | null {
+  if (!canSendCookies({ site: site.site ?? '', server_reachable: site.server_reachable, store_cookies: site.store_cookies })) return null;
   // Sunucu kontrolü olmayan sitede durum telefonda belirlenir.
   if (site.check === 'none') return st?.cookies_present ? { tone: 'info', text: 'Çerezler sunucuda, oturum telefonda kontrol edilir' } : { tone: 'info', text: 'Oturum telefonda kontrol edilir' };
   if (!st || (!st.cookies_present && !st.last_check)) return { tone: 'info', text: 'Sunucuda oturum yok, bağlan' };
@@ -73,4 +77,11 @@ export function connectButton(phone: PhoneCheckResult | 'checking' | 'none' | un
   // Telefon yoklaması olmayan hedefte (web) eski davranış.
   if (!phoneSupported) return { primary: true, title: 'Bağlan' };
   return { primary: false, title: 'Bağlan' };
+}
+
+/** Telefondaki son kontrol satırı: kontrol sürüyorsa söyler, yoksa son kesin sonucun saati. */
+export function lastCheckText(at: number | null | undefined, checking: boolean): string | null {
+  if (checking && at) return `Yeniden kontrol ediliyor, son kontrol: ${fmtDateTime(at)}`;
+  if (at) return `Son kontrol: ${fmtDateTime(at)}`;
+  return null;
 }

@@ -24,7 +24,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     name: 'TechPark Hunter',
     slug: 'techparkhunter',
     scheme: 'techparkhunter',
-    version: '1.5.4',
+    version: '1.5.5',
     orientation: 'portrait',
     icon: './assets/icon.png',
     userInterfaceStyle: 'automatic',
@@ -36,7 +36,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       package: 'dev.tunabasar.techparkhunter',
-      versionCode: 20,
+      versionCode: 21,
       adaptiveIcon: {
         backgroundColor: INK,
         foregroundImage: './assets/android-icon-foreground.png',

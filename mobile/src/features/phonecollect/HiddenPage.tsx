@@ -2,7 +2,7 @@
  * Gizli WebView: bir adresi telefonun kendi oturumu ve IP'siyle açar, enjekte edilen betiğin
  * mesajını bekler. Kullanıcıya görünmez (1x1, saydam), sayfa başına tek adres; site başına bir örnek.
  */
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { WebView as RNWebView } from 'react-native-webview';
 import type { AndroidWebViewProps } from 'react-native-webview/lib/WebViewTypes';
@@ -18,22 +18,32 @@ export function useHiddenPage() {
   const [cur, setCur] = useState<{ url: string; inject: string; n: number } | null>(null);
   const job = useRef<Job | null>(null);
   const n = useRef(0);
+  const mounted = useRef(true);
 
   const finish = useCallback((m: Record<string, unknown> | null) => {
     const j = job.current;
     if (!j) return;
     clearTimeout(j.timer);
     job.current = null;
-    setCur(null);
+    if (mounted.current) setCur(null);
     // Gezinilen adresler: yoklama, giriş ekranıyla aynı kanıtı (yönlendirme zinciri) kullanır.
     j.resolve(m ? { ...m, navs: j.navs } : j.navs.length ? { timeout: true, navs: j.navs } : null);
   }, []);
+
+  // Ekran kapanınca WebView de gider: bekleyen iş zaman aşımını beklemeden biter, ortak kuyruk tıkanmaz.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      finish(null);
+    };
+  }, [finish]);
 
   /** Adresi açar; betik mesajı ya da zaman aşımında (null) çözülür. */
   const load = useCallback(
     (url: string, inject: string, timeoutMs = 25_000) =>
       new Promise<Record<string, unknown> | null>((resolve) => {
-        if (!hiddenSupported) return resolve(null);
+        if (!hiddenSupported || !mounted.current) return resolve(null);
         if (job.current) finish(null);
         const timer = setTimeout(() => finish(null), timeoutMs);
         job.current = { url, inject, resolve, timer, navs: [] };
@@ -85,5 +95,8 @@ export function useHiddenPage() {
       </View>
     ) : null;
 
-  return { element, load, busy: !!cur };
+  /** Sayfa hâlâ ekranda mı. false iken gelen null sonuç yarım kalmış kontroldür, oturum hakkında bilgi vermez. */
+  const alive = useCallback(() => mounted.current, []);
+
+  return { element, load, alive, busy: !!cur };
 }

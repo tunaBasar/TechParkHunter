@@ -18,7 +18,8 @@ import { INJECT_PROBE, probeFromMessage, type PhoneCheckResult } from '@/feature
 import { hiddenSupported, useHiddenPage } from '@/features/phonecollect/HiddenPage';
 import { usePhoneCollect } from '@/features/phonecollect/PhoneCollect';
 import { hiddenQueue } from '@/features/refresh/schedule';
-import { connectButton, phoneLine, serverLine, type Tone } from './status';
+import { connectButton, lastCheckText, phoneLine, serverLine, type Tone } from './status';
+import { usePhoneStatus } from './lastPhone';
 import { lastCollectText, stopLine } from '@/features/phonecollect/lastCollect';
 import { linkedinAllEmpty } from '@/features/phonecollect/run';
 import { ALL_EMPTY_TEXT } from '@/features/phonecollect/linkedin';
@@ -45,18 +46,21 @@ export default function PlatformsScreen() {
   const qc = useQueryClient();
   const sites = useQuery({ queryKey: ['live-sites'], queryFn: api.live.sites, staleTime: 60_000 });
   const status = useQuery({ queryKey: ['live-status'], queryFn: api.live.status });
-  const { element, load } = useHiddenPage();
+  const { element, load, alive } = useHiddenPage();
   const collector = usePhoneCollect();
 
   /** Tek gizli sayfa: kontroller sırayla çalışır. */
   const probe = useCallback(
     (s: LiveSite) => {
       return hiddenQueue.run(async (): Promise<PhoneCheckResult | 'none'> => {
+        if (!alive()) throw new Error('aborted');
         const m = await load(s.login_url, INJECT_PROBE, 25_000);
+        // Ekran kontrol bitmeden kapandı: sonuç yok sayılır, son bilinen kalır.
+        if (!m && !alive()) throw new Error('aborted');
         return probeFromMessage(s.login_url, m);
       });
     },
-    [load],
+    [load, alive],
   );
 
   const refresh = useRefresh(() =>
@@ -125,19 +129,15 @@ function SiteCard({
   stopText?: string;
   onConnect: () => void;
 }) {
-  const phone = useQuery({
-    queryKey: ['phone-check', s.site],
-    queryFn: () => probe(s),
-    enabled: hiddenSupported,
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
+  const probeSite = useCallback(() => probe(s), [probe, s]);
+  const phone = usePhoneStatus(s.site, probeSite, hiddenSupported);
   const check = useAction(() => api.live.check(s.site), { invalidate: [['live-status']] });
 
-  const phoneState = !hiddenSupported ? undefined : phone.isFetching ? 'checking' : phone.data;
-  const pl = hiddenSupported ? phoneLine(s, phoneState) : null;
+  // Son bilinen sonuç hemen gösterilir; işaret ve düğme aynı durumdan gelir.
+  const pl = hiddenSupported ? phoneLine(s, phone.shown) : null;
   const sl = statusError ? null : serverLine(s, st);
-  const btn = connectButton(phone.isFetching ? 'checking' : phone.data, !!sl && st?.last_check?.reason === 'verified', hiddenSupported);
+  const btn = connectButton(hiddenSupported ? phone.shown : undefined, !!sl && st?.last_check?.reason === 'verified', hiddenSupported);
+  const checkedText = hiddenSupported ? lastCheckText(phone.known?.at, phone.checking) : null;
 
   return (
     <Card>
@@ -146,6 +146,7 @@ function SiteCard({
         {sl && st?.last_check?.at ? <Txt variant="tiny" muted>{fmtDateTime(st.last_check.at)}</Txt> : null}
       </Row>
       {pl ? <Line label="Telefon" tone={pl.tone} text={pl.text} /> : null}
+      {checkedText ? <Txt variant="tiny" muted>{checkedText}</Txt> : null}
       {sl ? <Line label="Sunucu" tone={sl.tone} text={sl.text} /> : null}
       {!sl && !hiddenSupported ? (
         <Line label="Sunucu" tone="info" text="Yalnız telefondan" />

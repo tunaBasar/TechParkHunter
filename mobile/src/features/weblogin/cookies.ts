@@ -2,12 +2,16 @@
  * Uygulama içi (WebView) giriş: çerez okuma sonucunu sunucu yüküne çevirme. Saf fonksiyonlar.
  * Çerez DEĞERLERİ hiçbir yerde loglanmaz/saklanmaz; bu modül yalnızca yükü kurar.
  */
-/** Sunucu bu sitelerin oturumunu hiç kullanmaz: çerez gönderilmez (LinkedIn ve Indeed yalnız telefonda). */
-export const PHONE_ONLY_SITES = ['linkedin', 'indeed'];
+/** Eski sunucu store_cookies alanını göndermezse de LinkedIn ve Indeed çerezi sunucuya gitmez. */
+const LEGACY_PHONE_ONLY = ['linkedin', 'indeed'];
 
-/** Genel kural: server_reachable false olan siteye ve yalnız telefon sitelerine çerez gönderilmez. */
-export function canSendCookies(site: { site: string; server_reachable: boolean }): boolean {
-  return site.server_reachable && !PHONE_ONLY_SITES.includes(site.site.toLowerCase());
+/**
+ * Yalnız telefon siteleri site kaydından gelir (store_cookies false). server_reachable false olan siteye de
+ * çerez gönderilmez.
+ */
+export function canSendCookies(site: { site: string; server_reachable: boolean; store_cookies?: boolean }): boolean {
+  if (!site.server_reachable || site.store_cookies === false) return false;
+  return !LEGACY_PHONE_ONLY.includes(site.site.toLowerCase());
 }
 
 export type CookieJar = Record<string, { name?: string; value?: string } | undefined>;
