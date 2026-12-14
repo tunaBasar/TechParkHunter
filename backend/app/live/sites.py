@@ -24,7 +24,7 @@ SITES: list[dict] = [
      "cookie_urls": ["https://secure.indeed.com", "https://www.indeed.com", "https://tr.indeed.com"],
      "check_url": None, "remote_login": False, "note": INDEED_NOTE,
      "server_reachable": False, "phone_collect": True, "check": "phone",
-     "domains": ["indeed.com"]},
+     "domains": ["indeed.com"], "store_cookies": False},
     # /tum-ozgecmisler robots.txt'te yasak; robots'a uyan oturumlu bir aday sayfası bulunamadı.
     {"site": "kariyernet", "label": "Kariyer.net", "login_url": "https://www.kariyer.net/aday/giris",
      "cookie_urls": ["https://www.kariyer.net"], "check_url": None,
@@ -38,6 +38,21 @@ SITES: list[dict] = [
     {"site": "secretcv", "label": "Secretcv", "login_url": "https://www.secretcv.com/giris-yap",
      "cookie_urls": ["https://www.secretcv.com"], "check_url": None,
      "server_reachable": True, "phone_collect": False, "check": "none"},
+    # Genç yetenek siteleri: ilanlar sunucuda herkese açık listeden toplanır, oturum yalnız telefonda kalır
+    # (uygulama içi başvuru için). Sunucuya çerez gönderilmez. Adresler 2026-12-14 curl ile denendi.
+    {"site": "techcareer", "label": "Techcareer", "login_url": "https://www.techcareer.net/auth/sign-in",
+     "cookie_urls": ["https://www.techcareer.net"], "check_url": None,
+     "server_reachable": True, "phone_collect": False, "check": "phone",
+     "domains": ["techcareer.net"], "store_cookies": False},
+    # Toptalent girişi ana sayfadaki pencerede açılır; ayrı giriş sayfası yok (/giris, /login 404).
+    {"site": "toptalent", "label": "Toptalent", "login_url": "https://toptalent.co/",
+     "cookie_urls": ["https://toptalent.co"], "check_url": None,
+     "server_reachable": True, "phone_collect": False, "check": "phone",
+     "domains": ["toptalent.co"], "store_cookies": False},
+    {"site": "anbeankampus", "label": "Anbean Kampüs", "login_url": "https://anbeankampus.co/giris",
+     "cookie_urls": ["https://anbeankampus.co"], "check_url": None,
+     "server_reachable": True, "phone_collect": False, "check": "phone",
+     "domains": ["anbeankampus.co"], "store_cookies": False},
 ]
 
 SITE_BY_NAME = {s["site"]: s for s in SITES}
@@ -55,7 +70,8 @@ def linkedin_server_enabled() -> bool:
 def public_sites() -> list[dict]:
     return [{**{k: s[k] for k in ("site", "label", "login_url", "cookie_urls")},
              "remote_login": s.get("remote_login", True), "note": s.get("note", ""),
-             **{k: s[k] for k in ("server_reachable", "phone_collect", "check")}} for s in SITES]
+             **{k: s[k] for k in ("server_reachable", "phone_collect", "check")},
+             "store_cookies": s.get("store_cookies", True)} for s in SITES]
 
 
 def origin_of(url: str) -> str:

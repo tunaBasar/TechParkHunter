@@ -102,7 +102,8 @@ def test_last_check_saved_and_status_opens_no_browser(client, monkeypatch):
     r = client.get("/api/live/sites/status", headers=client.h)
     assert r.status_code == 200
     by = {x["site"]: x for x in r.json()}
-    assert set(by) == {"linkedin", "indeed", "kariyernet", "youthall", "secretcv"}
+    assert set(by) == {"linkedin", "indeed", "kariyernet", "youthall", "secretcv",
+                       "techcareer", "toptalent", "anbeankampus"}
     assert all(x["last_check"] is None and x["cookies_present"] is False for x in by.values())
     monkeypatch.setattr(b, "browser_session", _fake_session(FakeCtx()))
     client.post("/api/live/cookies", json={"site": "linkedin", "cookies": [_ck()]}, headers=client.h)

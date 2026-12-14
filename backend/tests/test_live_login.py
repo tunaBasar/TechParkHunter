@@ -99,16 +99,34 @@ def test_sites_shape_and_auth(client):
     r = client.get("/api/live/sites", headers=client.h)
     assert r.status_code == 200
     data = r.json()
-    assert {s["site"] for s in data} == {"linkedin", "indeed", "kariyernet", "youthall", "secretcv"}
+    assert {s["site"] for s in data} == {"linkedin", "indeed", "kariyernet", "youthall", "secretcv",
+                                     "techcareer", "toptalent", "anbeankampus"}
     for s in data:
         assert set(s) == {"site", "label", "login_url", "cookie_urls", "remote_login", "note",
-                         "server_reachable", "phone_collect", "check"}
+                         "server_reachable", "phone_collect", "check", "store_cookies"}
         assert s["login_url"].startswith("https://") and s["cookie_urls"]
     by = {s["site"]: s for s in data}
     assert by["indeed"]["remote_login"] is False and "telefondan yap" in by["indeed"]["note"]
     assert by["youthall"]["remote_login"] is True and by["youthall"]["note"] == ""
     assert by["linkedin"]["note"]  # yalnız telefon açıklaması
     assert next(s for s in data if s["site"] == "linkedin")["login_url"] == "https://www.linkedin.com/login"
+    # Genç yetenek siteleri: giriş telefonda, sunucuya çerez yok, sunucu kontrolü yok.
+    for name, url in (("techcareer", "https://www.techcareer.net/auth/sign-in"),
+                      ("toptalent", "https://toptalent.co/"), ("anbeankampus", "https://anbeankampus.co/giris")):
+        assert by[name]["login_url"] == url
+        assert by[name]["check"] == "phone" and by[name]["store_cookies"] is False
+        assert by[name]["phone_collect"] is False
+    assert by["youthall"]["store_cookies"] is True
+
+
+def test_phone_only_sites_reject_cookies_and_server_check(client):
+    for site in ("techcareer", "toptalent", "anbeankampus"):
+        r = client.post("/api/live/cookies", headers=client.h,
+                        json={"site": site, "cookies": [{"name": "sid", "value": "x", "url": "https://example.com"}]})
+        assert r.status_code == 200 and r.json()["stored"] is False and r.json()["added"] == 0
+        assert client.post(f"/api/live/sites/{site}/check", headers=client.h).status_code == 409
+    st = {s["site"]: s for s in client.get("/api/live/sites/status", headers=client.h).json()}
+    assert st["techcareer"]["cookies_present"] is False and st["techcareer"]["last_check"] is None
 
 
 def test_cookies_requires_auth(client):
