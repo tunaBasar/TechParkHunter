@@ -19,9 +19,10 @@ import { space, useTheme } from '@/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { buildCookiePayload, canSendCookies } from './cookies';
 import { INJECT_NAV, decideNav, isLoginRedirect, loadErrorText, parsePageMsg } from './nav';
-import { checkSession } from './session';
+import { checkSessionDetail, singleFlight, type CheckDetail } from './session';
+import { postCheckLog } from './checklog';
 import { useHiddenPage } from '@/features/phonecollect/HiddenPage';
-import { NOT_VERIFIED_TEXT, NO_MEMBER_TEXT, PHONE_ONLY_TEXT, cookieResultText } from '@/features/platforms/status';
+import { NOT_VERIFIED_TEXT, NO_MEMBER_TEXT, PHONE_ONLY_TEXT, checkResultText, cookieResultText } from '@/features/platforms/status';
 import { clearAllCookies, clearSiteCookies, cookiesSupported, flushCookies, readCookies } from './nativeCookies';
 
 // WebViewProps (iOS & Android & Windows kesişimi) TS 6 ile `never`e indirgeniyor; yalnızca
@@ -112,7 +113,8 @@ function WebLogin({ s, verify }: { s: LiveSite; verify: boolean }) {
   const [checking, setChecking] = useState(false);
   const [checkMsg, setCheckMsg] = useState('');
   const hidden = useHiddenPage();
-  const busyCheck = useRef(false);
+  // Aynı anda tek kontrol; basış uçuştaki kontrole katılır.
+  const flight = useRef(singleFlight<CheckDetail>()).current;
   // Doğrulama istendiyse üye sayfası açılır: kullanıcı doğrulamayı görür.
   const startUrl = verify && s.member_url ? s.member_url : s.login_url;
   const urls = s.cookie_urls.length ? s.cookie_urls : [new URL(s.login_url).origin];
@@ -164,34 +166,44 @@ function WebLogin({ s, verify }: { s: LiveSite; verify: boolean }) {
 
   /**
    * Oturum kontrolü (Platformlar ile aynı karar): üye sayfası gizli sayfada açılır. Yalnız olumlu kanıtta bağlanır.
-   * manual: kullanıcı "Girişi tamamladım"a bastı, kanıt yoksa nedeni söylenir.
+   * manual: kullanıcı "Girişi tamamladım"a bastı; uçuşta kontrol varsa ona katılır, sonuç ve nedeni her zaman söylenir.
    */
   const check = useCallback(
     async (manual: boolean) => {
-      if (connected || busyCheck.current) return;
+      if (connected) return;
       if (!s.member_url) {
         if (manual) setCheckMsg(NO_MEMBER_TEXT);
         return;
       }
-      busyCheck.current = true;
-      if (manual) setChecking(true);
+      if (!manual && flight.busy()) return;
+      if (manual) {
+        setChecking(true);
+        setCheckMsg('');
+      }
       try {
-        await flushCookies();
-        const r = await checkSession(s, hidden.load, hidden.alive);
-        if (r === 'logged_in') {
+        const d = await flight.run(async () => {
+          await flushCookies();
+          const r = await checkSessionDetail(s, hidden.load, hidden.alive);
+          postCheckLog(s.site, r);
+          return r;
+        });
+        if (d.result === 'logged_in') {
           setCheckMsg('');
           onConnected();
         } else if (manual) {
-          setCheckMsg(r === 'blocked' ? 'Site doğrulama istiyor. Doğrulamayı bu sayfada tamamla.' : NOT_VERIFIED_TEXT);
+          setCheckMsg(
+            d.result === 'blocked'
+              ? 'Site doğrulama istiyor. Doğrulamayı bu sayfada tamamla.'
+              : `${checkResultText(d.reason)}. ${NOT_VERIFIED_TEXT}`,
+          );
         }
       } catch {
         if (manual) setCheckMsg(NOT_VERIFIED_TEXT);
       } finally {
-        busyCheck.current = false;
-        setChecking(false);
+        if (manual) setChecking(false);
       }
     },
-    [connected, s, hidden.load, hidden.alive, onConnected],
+    [connected, s, flight, hidden.load, hidden.alive, onConnected],
   );
 
   const reload = () => {

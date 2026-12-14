@@ -33,7 +33,7 @@ describe('doğrulama ve hata', () => {
     expect(sessionDecision(LI, { url: 'https://www.linkedin.com/uas/login?session_redirect=x' })).toBe('not_logged_in');
     expect(sessionDecision(IN, { url: 'https://secure.indeed.com/account/login?continue=x' })).toBe('not_logged_in');
     expect(sessionDecision(IN, { url: M, password: true })).toBe('not_logged_in');
-    expect(sessionDecision(IN, { url: M, email: true, settled: true })).toBe('not_logged_in');
+    expect(sessionDecision(IN, { url: M, email: true, form: true, settled: true })).toBe('not_logged_in');
     expect(probeFromMessage(IN, { timeout: true, navs: [M, 'https://secure.indeed.com/account/login?continue=x'] })).toBe('not_logged_in');
   });
   it('zincirde oturumlu adres görmek kanıt değil', () => {

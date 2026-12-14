@@ -15,7 +15,8 @@ import { fmtDateTime } from '@/lib/format';
 import { useTheme } from '@/theme';
 import { Button, Card, Empty, ErrorBox, Loading, Row, Screen, Txt } from '@/ui';
 import type { PhoneCheckResult } from '@/features/weblogin/nav';
-import { checkSession } from '@/features/weblogin/session';
+import { checkSessionDetail } from '@/features/weblogin/session';
+import { logged } from '@/features/weblogin/checklog';
 import { hiddenSupported, useHiddenPage } from '@/features/phonecollect/HiddenPage';
 import { usePhoneCollect } from '@/features/phonecollect/PhoneCollect';
 import { hiddenQueue } from '@/features/refresh/schedule';
@@ -55,7 +56,7 @@ export default function PlatformsScreen() {
     (s: LiveSite) => {
       // member_url yoksa sayfa açılmaz: oturum bilinmiyor.
       if (!s.member_url) return Promise.resolve<PhoneCheckResult>('unknown');
-      return hiddenQueue.run((): Promise<PhoneCheckResult | 'none'> => checkSession(s, load, alive));
+      return hiddenQueue.run((): Promise<PhoneCheckResult | 'none'> => logged(s.site, checkSessionDetail(s, load, alive)));
     },
     [load, alive],
   );

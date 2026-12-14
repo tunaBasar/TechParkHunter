@@ -1,6 +1,6 @@
 /** Platformlar ekranı metinleri. Saf fonksiyonlar (birim testli). */
 import type { CheckReason, LiveSite, SiteStatus } from '@/api/schemas';
-import type { PhoneCheckResult } from '@/features/weblogin/nav';
+import type { CheckReason as PhoneReason, PhoneCheckResult } from '@/features/weblogin/nav';
 import { canSendCookies } from '@/features/weblogin/cookies';
 import { fmtDateTime } from '@/lib/format';
 
@@ -26,6 +26,26 @@ export const SESSION_NOTE = 'Oturum bu uygulamanın içindeki tarayıcıda tutul
 
 /** Giriş ekranında kanıt yoksa. */
 export const NOT_VERIFIED_TEXT = 'Oturum doğrulanamadı. Giriş yaptıysan birkaç saniye sonra yeniden dene.';
+/** Giriş ekranında kontrol sonucunun nedeni. */
+const CHECK_RESULT_TEXT: Record<PhoneReason, string> = {
+  ok: PHONE_ONLY_TEXT,
+  no_member: 'Bu sitede oturum kontrol edilemiyor',
+  timeout: 'Sayfa 25 sn içinde açılmadı',
+  challenge: 'Site doğrulama istiyor',
+  http_error: 'Site hata verdi',
+  other_site: 'Üye sayfası başka bir siteye yönlendi',
+  redirect_login: 'Üye sayfası giriş sayfasına yönlendi',
+  password: 'Sayfada şifre alanı var',
+  login_form: 'Sayfada giriş formu var',
+  not_settled: 'Sayfa yerleşmedi',
+  home_page: 'Üye sayfası ana sayfaya yönlendi',
+  no_cookie: 'Oturum çerezi yok',
+};
+
+export function checkResultText(r: PhoneReason): string {
+  return CHECK_RESULT_TEXT[r];
+}
+
 export const NO_MEMBER_TEXT = 'Bu sitede oturum kontrol edilemiyor. Durum bilinmiyor olarak kalır.';
 
 /** Sunucu satırı. Sunucuya erişemeyen sitede (Indeed) çerez gönderilmez, sunucu durumu gösterilmez. */

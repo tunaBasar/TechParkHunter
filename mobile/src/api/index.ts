@@ -133,6 +133,9 @@ export const api = {
     cookies: (body: { site: string; cookies: { name: string; value: string; url: string }[]; user_agent?: string }) =>
       send('POST', '/live/cookies', S.CookieImport, body),
     status: () => get('/live/sites/status', S.SiteStatuses),
+    /** Oturum kontrolü özeti: çerez değeri ve sorgu dizesi yok. */
+    checkLog: (body: { site: string; result: string; reason: string; final_host: string; final_path: string; flags: Record<string, boolean | null> }) =>
+      send('POST', '/live/check-log', S.Ok, body),
     check: (site: string) => send('POST', `/live/sites/${encodeURIComponent(site)}/check`, S.SiteCheck),
   },
   fill: {

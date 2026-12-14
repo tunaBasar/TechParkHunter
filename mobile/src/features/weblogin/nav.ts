@@ -155,9 +155,15 @@ export const INJECT_PROBE = `(function(){
       var pw = any('input[type=password]');
       var ch = !!document.querySelector('#challenge-form,.cf-turnstile,iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha.com"],iframe[src*="recaptcha"],#captcha-internal,form[action*="checkpoint/challenge"]');
       var em = any('input[type=email],input[name*="email" i],input[autocomplete="username"]');
+      // Giriş formu: e-posta alanı + gönder düğmesi + giriş sözcükleri aynı formda.
+      var fm = em && Array.prototype.some.call(document.querySelectorAll('form'), function(f){
+        if (!vis(f) || !f.querySelector('input[type=email],input[name*="email" i],input[autocomplete="username"]')) return false;
+        if (!f.querySelector('button,input[type=submit]')) return false;
+        return /giriş|oturum aç|log ?in|sign ?in/i.test(f.innerText || '');
+      });
       var settled = Date.now() - t0 >= 9000;
       if (pw || ch || settled) {
-        window.ReactNativeWebView.postMessage(JSON.stringify({ k: 'probe', url: location.href, title: document.title || '', password: pw && !ch, challenge: ch, email: em && !ch, settled: settled }));
+        window.ReactNativeWebView.postMessage(JSON.stringify({ k: 'probe', url: location.href, title: document.title || '', password: pw && !ch, challenge: ch, email: em && !ch, form: !!fm && !ch, settled: settled }));
       } else setTimeout(tick, 700);
     };
     setTimeout(tick, 1500);
@@ -174,8 +180,10 @@ export type ProbeMsg = {
   password?: boolean;
   challenge?: boolean;
   status?: number;
-  /** Görünür e-posta/kullanıcı adı alanı (giriş formu). */
+  /** Görünür e-posta/kullanıcı adı alanı. Tek başına oturum yok sayılmaz. */
   email?: boolean;
+  /** Görünür giriş formu: e-posta alanı + gönder düğmesi + giriş sözcükleri. */
+  form?: boolean;
   /** Sayfa 9 sn beklendi, form ya da doğrulama çıkmadı. */
   settled?: boolean;
   /** Gezinilen adresler (yönlendirme zinciri). */
@@ -192,47 +200,85 @@ export function isLoginRedirect(url: string): boolean {
   return /[?&](returnurl|return_url|session_redirect|continue|next|redirect)=/i.test(url || '');
 }
 
+/** Kontrol sonucunun nedeni (metin: platforms/status checkResultText). */
+export type CheckReason =
+  | 'ok'
+  | 'no_member'
+  | 'timeout'
+  | 'challenge'
+  | 'http_error'
+  | 'other_site'
+  | 'redirect_login'
+  | 'password'
+  | 'login_form'
+  | 'not_settled'
+  | 'home_page'
+  | 'no_cookie';
+
+export type Verdict = { result: PhoneCheckResult; reason: CheckReason };
+
 /**
  * Tek karar fonksiyonu (gizli kontrol ve giriş ekranı). "Bağlı" yalnız olumlu kanıtla: member_url açıldı, son
- * adres hâlâ o sayfa, giriş/doğrulama yok, görünür giriş formu yok, sayfa yerleşti ve (tanımlıysa) oturum çerezi
- * var. Adres değişimi tek başına kanıt değildir.
+ * adres aynı sitede, giriş/doğrulama adresi değil, görünür şifre alanı ya da giriş formu yok, sayfa yerleşti ve
+ * (tanımlıysa) oturum çerezi var. Üye sayfası oturumsuzken girişe yönlendirdiği doğrulandığı için tam adres eşitliği
+ * aranmaz. Görünür e-posta alanı tek başına oturum yok sayılmaz.
  */
-export function sessionDecision(site: SessionSite, m: ProbeMsg | null): PhoneCheckResult {
+export function sessionVerdict(site: SessionSite, m: ProbeMsg | null): Verdict {
   const member = site.member_url;
-  if (!member || !m) return 'unknown';
-  if (isBlockTitle(m.title ?? '') || m.challenge || isChallengeUrl(m.url) || (m.navs ?? []).some(isChallengeUrl)) return 'blocked';
-  if (m.status === 429 || m.status === 999 || m.status === 403) return 'blocked';
-  if (m.status && m.status >= 400) return 'unknown';
-  const sameSite = baseDomain(hostOf(m.url)) === baseDomain(hostOf(member));
-  if (!sameSite) return 'unknown';
-  if (m.password || isLoginRedirect(m.url) || strip(m.url) === strip(site.login_url)) return 'not_logged_in';
-  if (m.email && m.settled) return 'not_logged_in';
-  const onMember = strip(m.url) === strip(member);
-  if (!onMember || !m.settled || m.email) return 'unknown';
-  if ((site.session_cookies ?? []).length && m.cookie !== true) return m.cookie === false ? 'not_logged_in' : 'unknown';
-  return 'logged_in';
+  if (!member) return { result: 'unknown', reason: 'no_member' };
+  if (!m) return { result: 'unknown', reason: 'timeout' };
+  if (isBlockTitle(m.title ?? '') || m.challenge || isChallengeUrl(m.url) || (m.navs ?? []).some(isChallengeUrl)) return { result: 'blocked', reason: 'challenge' };
+  if (m.status === 429 || m.status === 999 || m.status === 403) return { result: 'blocked', reason: 'challenge' };
+  if (m.status && m.status >= 400) return { result: 'unknown', reason: 'http_error' };
+  if (baseDomain(hostOf(m.url)) !== baseDomain(hostOf(member))) return { result: 'unknown', reason: 'other_site' };
+  if (isLoginRedirect(m.url) || strip(m.url) === strip(site.login_url)) return { result: 'not_logged_in', reason: 'redirect_login' };
+  if (m.password) return { result: 'not_logged_in', reason: 'password' };
+  if (m.form) return { result: 'not_logged_in', reason: 'login_form' };
+  if (!m.settled) return { result: 'unknown', reason: 'not_settled' };
+  // Ana sayfa (dil öneki dahil) herkese açıktır: üye sayfasından oraya dönmek kanıt değil.
+  if (/^https?:\/\/[^/?#]+(\/[a-z]{2}(-[a-z]{2})?)?\/?([?#]|$)/i.test(m.url)) return { result: 'unknown', reason: 'home_page' };
+  if ((site.session_cookies ?? []).length && m.cookie !== true) return { result: m.cookie === false ? 'not_logged_in' : 'unknown', reason: 'no_cookie' };
+  return { result: 'logged_in', reason: 'ok' };
 }
 
-/** Gizli sayfanın ham mesajından (null: zaman aşımı) sonuç. Zaman aşımı ve yükleme hatası: bilinmiyor. */
-export function probeFromMessage(site: SessionSite, m: Record<string, unknown> | null, cookie?: boolean): PhoneCheckResult {
-  if (!m) return 'unknown';
-  const status = typeof m.status === 'number' ? m.status : undefined;
-  const navs = Array.isArray(m.navs) ? m.navs.filter((x): x is string => typeof x === 'string') : [];
-  if (typeof m.url !== 'string') {
-    if (status === 429 || status === 999) return 'blocked';
-    if (navs.some(isChallengeUrl)) return 'blocked';
-    // Zaman aşımı: yönlendirme zinciri giriş sayfasına gittiyse oturum yok, aksi bilinmiyor.
-    return site.member_url && navs.some((u) => isLoginRedirect(u) && baseDomain(hostOf(u)) === baseDomain(hostOf(site.member_url!))) ? 'not_logged_in' : 'unknown';
-  }
-  return sessionDecision(site, {
-    navs,
+export function sessionDecision(site: SessionSite, m: ProbeMsg | null): PhoneCheckResult {
+  return sessionVerdict(site, m).result;
+}
+
+/** Ham mesajı ProbeMsg'e çevirir; url yoksa (zaman aşımı, yükleme hatası) null. */
+export function toProbeMsg(m: Record<string, unknown> | null, cookie?: boolean): ProbeMsg | null {
+  if (!m || typeof m.url !== 'string') return null;
+  return {
+    navs: Array.isArray(m.navs) ? m.navs.filter((x): x is string => typeof x === 'string') : [],
     url: m.url,
     title: typeof m.title === 'string' ? m.title : '',
     password: m.password === true,
     challenge: m.challenge === true,
     email: m.email === true,
+    form: m.form === true,
     settled: m.settled === true,
-    status,
+    status: typeof m.status === 'number' ? m.status : undefined,
     cookie,
-  });
+  };
+}
+
+/** Gizli sayfanın ham mesajından (null: zaman aşımı) sonuç ve neden. Zaman aşımı ve yükleme hatası: bilinmiyor. */
+export function probeVerdict(site: SessionSite, m: Record<string, unknown> | null, cookie?: boolean): Verdict {
+  if (!site.member_url) return { result: 'unknown', reason: 'no_member' };
+  if (!m) return { result: 'unknown', reason: 'timeout' };
+  const status = typeof m.status === 'number' ? m.status : undefined;
+  const navs = Array.isArray(m.navs) ? m.navs.filter((x): x is string => typeof x === 'string') : [];
+  if (typeof m.url !== 'string') {
+    if (status === 429 || status === 999) return { result: 'blocked', reason: 'challenge' };
+    if (navs.some(isChallengeUrl)) return { result: 'blocked', reason: 'challenge' };
+    // Zaman aşımı: yönlendirme zinciri giriş sayfasına gittiyse oturum yok, aksi bilinmiyor.
+    const member = site.member_url;
+    if (navs.some((u) => isLoginRedirect(u) && baseDomain(hostOf(u)) === baseDomain(hostOf(member)))) return { result: 'not_logged_in', reason: 'redirect_login' };
+    return { result: 'unknown', reason: m.timeout === true || !status ? 'timeout' : 'http_error' };
+  }
+  return sessionVerdict(site, toProbeMsg(m, cookie));
+}
+
+export function probeFromMessage(site: SessionSite, m: Record<string, unknown> | null, cookie?: boolean): PhoneCheckResult {
+  return probeVerdict(site, m, cookie).result;
 }
