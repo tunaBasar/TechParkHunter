@@ -957,3 +957,24 @@ Yeni kurallar:
   member_url ve oturumsuz davranış curl ile doğrulanır (2 sn ara, az istek); sonuç tablo olarak rapora.
 - Testler: adres değişimiyle bağlı sayılmaz; Toptalent ana sayfası bağlı sayılmaz; kanıt varken bağlı; doğrulama
   sayfası blocked; giriş ekranında kanıtsız "Girişi tamamladım" bağlamaz.
+
+## "Girişi tamamladım" çalışmıyor (2026-12-14 16:05)
+
+Kullanıcı: "Sitedeyim, profilim açık, Girişi tamamladım'a basıyorum, olmuyor." Kod okumasıyla bulunan kusurlar
+(WebLoginScreen.check, nav.sessionDecision):
+1. Her sayfa geçişinde otomatik kontrol `busyCheck`i 25 sn'ye kadar tutuyor; bu sırada düğmeye basmak sessizce
+   `return` ediyor: geri bildirim yok. Düzeltme: düğme uçuştaki kontrole katılır (aynı promise), dönen düğme ve sonuç
+   mesajı gösterilir; basış asla sessiz kalmaz.
+2. `onMember` katı eşitlik: üye sayfası aynı site içinde başka bir adrese (dil öneki, sorgu, SPA yönlendirmesi) geçerse
+   "bilinmiyor". Üye sayfası oturumsuzken girişe yönlendirdiği DOĞRULANMIŞ olduğundan kanıt şudur: member_url açıldı,
+   son adres aynı sitede, giriş/doğrulama adresi değil, görünür şifre alanı yok, sayfa yerleşti (ve tanımlıysa oturum
+   çerezi var). Tam adres eşitliği aranmaz.
+3. Görünür e-posta alanı tek başına "oturum yok" sayılmaz (profil ve bülten formlarında da olur); yalnız şifre alanı,
+   giriş adresi ya da giriş formu (e-posta + gönder düğmesi + giriş sözcükleri) oturum yok sayılır.
+4. Tanı: sonuç mesajı nedeni söyler: "Üye sayfası giriş sayfasına yönlendi", "Sayfada giriş formu var", "Sayfa 25 sn
+   içinde açılmadı", "Site doğrulama istiyor". Ayrıca telefon her kontrolün özetini sunucuya yazar:
+   `POST /api/live/check-log {site, result, reason, final_host, final_path, flags: {password, email, challenge,
+   settled, cookie}}` (çerez değeri, sorgu dizesi, sayfa içeriği YOK), kullanıcı başına son 50 kayıt, admin değil
+   kullanıcının kendi kaydı; koordinatör sorun incelerken bunu okur.
+Testler: uçuşta kontrol varken basış sonuç verir; dil önekli/sorgulu son adres oturum açık; profil sayfasında e-posta
+alanı varken oturum açık; şifre alanı varken oturum yok; check-log kaydı ve sızıntı yok.
