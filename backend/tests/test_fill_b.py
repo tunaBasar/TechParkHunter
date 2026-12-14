@@ -21,11 +21,16 @@ JOB_TEXT = "Backend Developer ilanı. Python ve FastAPI ile servis geliştirme y
 @pytest.fixture(autouse=True)
 def _restore_state():
     from app.platform import portability, scheduler
+    from app.apply import fill as _fill
 
+    _fill.reset_answers_guard()
     saved, jobs = dict(portability._sections), dict(scheduler._jobs)
     yield
     portability._sections.clear()
     portability._sections.update(saved)
+    from app.apply import fill as _fill
+
+    _fill.reset_answers_guard()
     scheduler._jobs.clear()
     scheduler._jobs.update(jobs)
     from app.ai.providers.registry import set_registry
@@ -153,7 +158,7 @@ def test_fill_answers_sources_and_rules(ab, monkeypatch):
         return {"text": text}
 
     monkeypatch.setattr("app.ai.router.run_task", fake_run_task)
-    monkeypatch.setattr("app.ai.grounding.finalize_text", fake_final)
+    monkeypatch.setattr("app.apply.fill._code_check", lambda t, lang, corpus: t)
     qs = [_q("li", "LinkedIn profiliniz"),
           _q("work", "Çalışma Şekli", "select", ["Ofis", "Hibrit", "Uzaktan"]),          # saved, seçenek eşleşir
           _q("sal", "Maaş beklentiniz nedir?", "textarea"),                              # packet (anahtar eşleme)
@@ -195,7 +200,7 @@ def test_fill_answers_no_provider_and_ungrounded(ab, monkeypatch):
         return {"text": ""}  # doğrulayıcı hepsini çıkardı
 
     monkeypatch.setattr("app.ai.router.run_task", fake_run_task)
-    monkeypatch.setattr("app.ai.grounding.finalize_text", empty_final)
+    monkeypatch.setattr("app.apply.fill._code_check", lambda t, lang, corpus: "")
     r = c.post("/api/fill/answers", headers=ha, json={"url": "", "questions": [_q("a", "Kendinizi tanıtın")]})
     assert r.json()["answers"][0] == {"key": "a", "value": None, "source": "none"}
 
@@ -527,3 +532,55 @@ def test_parse_ats_title_dash_in_title():
     assert t == "2027 Summer Internship, Research Scientist - PhD, Content Platform (London)" and c == "Spotify"
     t, c = parse_ats_title("Backend Engineer - Platform - Acme", "https://apply.workable.com/acme/j/1")
     assert t == "Backend Engineer - Platform" and c == "Acme"
+
+
+def test_fill_answers_single_call_cache_coalesce_limit(ab, monkeypatch):
+    """Bir /fill/answers = en çok 1 sağlayıcı çağrısı (validate/yeniden yazım yok); aynı soru kümesi
+    önbellekten; eşzamanlı aynı istek paylaşılır; iş başına 10 dk'da 3 çağrı, sonra 429 ve çağrı yok."""
+    import asyncio
+
+    from app.apply import fill
+
+    c, a, b, ha, hb = ab
+    jid = _job(c, ha)
+    calls = []
+
+    async def fake_run_task(task, system, prompt, schema=None, **kw):
+        calls.append(task)
+        await asyncio.sleep(0.05)
+        return {"answers": [{"key": "0", "answer": "Python ile servis geliştirdim."}]}
+
+    monkeypatch.setattr("app.ai.router.run_task", fake_run_task)
+    body = {"job_id": jid, "url": "", "questions": [_q("a", "Deneyiminizi anlatın", "textarea")]}
+    r = c.post("/api/fill/answers", headers=ha, json=body)
+    assert r.status_code == 200 and calls == ["answers"]           # tek çağrı, validate yok
+    for _ in range(5):                                             # döngü: aynı sorular yeniden -> önbellek
+        assert c.post("/api/fill/answers", headers=ha, json=body).json() == r.json()
+    assert len(calls) == 1
+    # başka kullanıcı önbelleği paylaşmaz
+    c.post("/api/fill/answers", headers=hb, json=body)
+    assert len(calls) == 2
+
+    # eşzamanlı aynı istek birleşir
+    fill.reset_answers_guard()
+    calls.clear()
+
+    async def both():
+        with tenancy.use_user(a["user"]["id"]):
+            qs = [_q("z", "Neden biz?", "textarea")]
+            return await asyncio.gather(*[fill.answer_questions(jid, "", None, qs) for _ in range(4)])
+
+    res = asyncio.run(both())
+    assert len(calls) == 1 and all(x == res[0] for x in res)
+
+    # sınır: farklı soru kümeleriyle 3 çağrı, 4. 429 ve çağrı yok
+    fill.reset_answers_guard()
+    calls.clear()
+    for i in range(3):
+        assert c.post("/api/fill/answers", headers=ha, json={**body, "questions": [_q("a", f"Soru {i} nedir")]}).status_code == 200
+    r = c.post("/api/fill/answers", headers=ha, json={**body, "questions": [_q("a", "Dördüncü soru nedir")]})
+    assert r.status_code == 429 and "sınır" in r.json()["detail"] and r.json()["retry_after"] > 0
+    assert len(calls) == 3
+    # sorusu kayıtlı/paketten gelen istek sınırdan etkilenmez
+    c.post("/api/fill/saved-answers", headers=ha, json={"items": [{"question": "Ehliyet var mı", "value": "Evet"}]})
+    assert c.post("/api/fill/answers", headers=ha, json={**body, "questions": [_q("e", "Ehliyet var mı")]}).status_code == 200

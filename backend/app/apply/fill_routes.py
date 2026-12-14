@@ -61,8 +61,13 @@ class AnswersBody(BaseModel):
 
 @router.post("/fill/answers")
 async def fill_answers(body: AnswersBody):
-    answers = await fill.answer_questions(body.job_id, body.url, body.lang,
-                                          [q.model_dump() for q in body.questions])
+    try:
+        answers = await fill.answer_questions(body.job_id, body.url, body.lang,
+                                              [q.model_dump() for q in body.questions])
+    except fill.AnswersRateLimited as exc:
+        return JSONResponse(status_code=429, headers={"Retry-After": str(exc.retry_after)}, content={
+            "detail": "Bu ilan için yapay zeka cevap sınırına ulaşıldı (10 dakikada 3). Biraz sonra yeniden dene "
+                      "ya da soruları elle doldur.", "retry_after": exc.retry_after})
     return {"answers": answers}
 
 

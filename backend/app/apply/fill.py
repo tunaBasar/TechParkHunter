@@ -212,7 +212,92 @@ async def resolve_job(job_id: str | None, url: str):
     return None
 
 
+# --- /fill/answers koruması: birleştirme, önbellek, iş başına sınır -----------------------------
+ANSWERS_CACHE_TTL = 30 * 60
+AI_LIMIT_CALLS = 3
+AI_LIMIT_WINDOW = 10 * 60
+_inflight: dict[str, "asyncio.Future"] = {}
+_cache: dict[str, tuple[float, list[dict]]] = {}
+_ai_calls: dict[str, list[float]] = {}
+
+
+class AnswersRateLimited(Exception):
+    def __init__(self, retry_after: int):
+        super().__init__("rate_limited")
+        self.retry_after = max(1, int(retry_after))
+
+
+def reset_answers_guard() -> None:
+    _inflight.clear()
+    _cache.clear()
+    _ai_calls.clear()
+
+
+def _user_tag() -> str:
+    from app.platform import tenancy
+
+    ctx = tenancy.current_or_none()
+    return "legacy" if ctx is None or ctx.legacy else str(ctx.id)
+
+
+def _job_tag(job_id: str | None, url: str) -> str:
+    if job_id:
+        return "j:" + job_id
+    from app.jobs.manual import normalize_url
+
+    return "u:" + (normalize_url(url) if url else "")
+
+
+def _qset_key(lang: str | None, questions: list[dict]) -> str:
+    norm = sorted(
+        [q.get("key") or "", normalize_question(q.get("label") or ""), (q.get("type") or "").lower(),
+         [str(o) for o in (q.get("options") or [])]] for q in questions)
+    return hashlib.sha1(repr((lang or "", norm)).encode()).hexdigest()
+
+
+def _ai_budget(tag: str) -> None:
+    """İş başına 10 dakikada en çok 3 yapay zeka çağrısı; aşınca AnswersRateLimited, çağrı yok."""
+    import time as _t
+
+    now = _t.monotonic()
+    hist = [x for x in _ai_calls.get(tag, []) if now - x < AI_LIMIT_WINDOW]
+    _ai_calls[tag] = hist
+    if len(hist) >= AI_LIMIT_CALLS:
+        raise AnswersRateLimited(AI_LIMIT_WINDOW - (now - hist[0]))
+    hist.append(now)
+
+
 async def answer_questions(job_id: str | None, url: str, lang: str | None, questions: list[dict]) -> list[dict]:
+    """Aynı kullanıcı + iş + soru kümesi: uçuştaki istek paylaşılır, sonuç 30 dk önbellekte."""
+    import time as _t
+
+    tag = _user_tag() + "|" + _job_tag(job_id, url)
+    key = tag + "|" + _qset_key(lang, questions)
+    hit = _cache.get(key)
+    if hit and _t.monotonic() - hit[0] < ANSWERS_CACHE_TTL:
+        return [dict(x) for x in hit[1]]
+    fut = _inflight.get(key)
+    if fut is not None:
+        return [dict(x) for x in await asyncio.shield(fut)]
+    fut = asyncio.get_running_loop().create_future()
+    _inflight[key] = fut
+    try:
+        used_ai: list[bool] = []
+        out = await _answer_questions(job_id, url, lang, questions, tag, used_ai)
+        if used_ai:
+            _cache[key] = (_t.monotonic(), [dict(x) for x in out])
+        fut.set_result(out)
+        return out
+    except BaseException as exc:
+        fut.set_exception(exc)
+        fut.exception()  # bekleyen yoksa "never retrieved" uyarısı çıkmasın
+        raise
+    finally:
+        _inflight.pop(key, None)
+
+
+async def _answer_questions(job_id: str | None, url: str, lang: str | None, questions: list[dict],
+                            tag: str = "", used_ai: list | None = None) -> list[dict]:
     job = await resolve_job(job_id, url)
     packet = pk.get_packet_for_job(job.id) if job else None
     if packet and packet.get("status") not in ("ready", "applied"):
@@ -242,14 +327,15 @@ async def answer_questions(job_id: str | None, url: str, lang: str | None, quest
             continue
         need_ai.append((i, q))
     if need_ai:
-        await _ai_answers(out, need_ai, job, lang)
+        if await _ai_answers(out, need_ai, job, lang, tag) and used_ai is not None:
+            used_ai.append(True)
     return out
 
 
-async def _ai_answers(out: list[dict], need: list[tuple[int, dict]], job, lang: str | None) -> None:
+async def _ai_answers(out: list[dict], need: list[tuple[int, dict]], job, lang: str | None, tag: str = "") -> bool:
+    """TEK sağlayıcı çağrısı; metin cevapları yalnız kodla denetlenir (validate/yeniden yazım çağrısı yok)."""
     from app.ai.providers.base import ProviderNotConfigured
     from app.ai.router import run_task
-    from app.ai import grounding
     from app.apply.generate import _corpus, _job_context, detect_lang
 
     lang = lang if lang in ("tr", "en") else (detect_lang(f"{job.title}\n{job.description}") if job else "tr")
@@ -260,14 +346,16 @@ async def _ai_answers(out: list[dict], need: list[tuple[int, dict]], job, lang: 
                      f"zorunlu: {bool(q.get('required'))}" + (f"; seçenekler: {', '.join(map(str, opts))}" if opts else ""))
     context = _job_context(job) if job else ""
     prompt = (f"{context}\n\n" if context else "") + f"Dil: {lang}\nSORULAR\n" + "\n".join(lines)
+    _ai_budget(tag)
     try:
         raw = await run_task("answers", AI_SYSTEM, prompt, AI_SCHEMA, lang=lang,
                              knowledge_query=(job.title if job else None))
     except ProviderNotConfigured:
-        return
+        _ai_calls.get(tag, [None]).pop()  # sağlayıcı yok: çağrı olmadı
+        return False
     except Exception as exc:
         log.warning("Yapay zeka cevapları üretilemedi: %s", type(exc).__name__)
-        return
+        return False
     by_key = {str(a.get("key")): a.get("answer") for a in (raw or {}).get("answers") or [] if isinstance(a, dict)}
     corpus_text = _corpus()
     for n, (i, q) in enumerate(need):
@@ -281,13 +369,34 @@ async def _ai_answers(out: list[dict], need: list[tuple[int, dict]], job, lang: 
                 out[i].update(value=v, source="ai")
             continue
         try:
-            res = await grounding.finalize_text(ans.strip(), "answers", lang, context, corpus_text=corpus_text)
-        except Exception as exc:
-            log.warning("Cevap doğrulanamadı: %s", type(exc).__name__)
+            text = _code_check(ans.strip(), lang, corpus_text)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Cevap denetlenemedi: %s", type(exc).__name__)
             continue
-        text = (res.get("text") or "").strip()
         if text:
             out[i].update(value=text[:MAX_VALUE], source="ai")
+    return True
+
+
+def _code_check(text: str, lang: str, corpus_text: str) -> str:
+    """Yalnız kod denetimi (app/profiles/prepare.py kalıbı): Hayat Belgesinde dayanağı olmayan ve
+    üslup sorunlu cümleler düşer, yakın-yinelenenler ayıklanır. Sağlayıcı çağrısı yok."""
+    from app.ai import grounding
+    from app.ai.style import check
+
+    text = re.sub(r"\s*—\s*", ", ", (text or "").strip())
+    if not text:
+        return ""
+    corpus = grounding.Corpus(corpus_text or "")
+    sentences = grounding.split_sentences(text)
+    drop: dict[int, str] = {}
+    for i, s in enumerate(sentences):
+        hard, _soft, _terms = grounding.deterministic_check(s.text, corpus)
+        if hard or check(s.text, lang):
+            drop[i] = ""
+    out = grounding._rebuild(text, sentences, drop) if drop else text
+    out, _dups = grounding.dedupe_sentences(out)
+    return out.strip()
 
 
 # --- Gözlenen başvuru -------------------------------------------------------------------------
