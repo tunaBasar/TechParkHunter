@@ -134,6 +134,28 @@ def _from_html(html: str, base: JobPosting) -> JobPosting:
     return job.model_copy(update=upd)
 
 
+# Ayrıntı ayrıştırıcısı herkese açık sayfada çalışan iş siteleri: paylaşılan bağlantı onunla doldurulur.
+SHARED_SITE_PARSERS = ("techcareer", "toptalent", "anbeankampus")
+
+
+def _site_detail(html: str, url: str, base: JobPosting) -> JobPosting | None:
+    """Bilinen iş sitesinin ilan sayfasıysa o sitenin parse_detail'i; değilse None."""
+    from app.jobs.manual import SITE_PARSERS, detect_site
+
+    site = detect_site(url)
+    if site not in SHARED_SITE_PARSERS:
+        return None
+    try:
+        job = SITE_PARSERS[site].parse_detail(html, base)
+    except Exception as exc:  # noqa: BLE001  biçim değiştiyse genel okuyucuya düşülür
+        log.info("Paylaşılan %s sayfası ayrıştırılamadı: %s", site, type(exc).__name__)
+        return None
+    if len(job.description) < 80:
+        return None
+    return job.model_copy(update={"source": base.source, "external_id": base.external_id, "url": base.url,
+                                  "tags": list(dict.fromkeys([*job.tags, f"kaynak:{site}"]))})
+
+
 async def build_shared_job(url: str, title: str = "", text: str = "", fetch=fetch_page) -> JobPosting:
     url = (url or "").strip()
     p = urlparse(url)
@@ -154,7 +176,9 @@ async def build_shared_job(url: str, title: str = "", text: str = "", fetch=fetc
     except Exception as exc:
         html = ""
         log.info("Paylaşılan sayfa çekilemedi: %s", type(exc).__name__)
-    job = _from_html(html, base) if html else base
+    job = _site_detail(html, url, base) if html else None
+    if job is None:
+        job = _from_html(html, base) if html else base
     if not title and not text and not html:
         raise ManualJobError("Sayfa okunamadı. Başlık ya da ilan metni de paylaşmalısın.")
     if title and job.title == "İlan":  # sayfadan başlık çıkmadı: istemci başlığı

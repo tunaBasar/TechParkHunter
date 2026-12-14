@@ -179,9 +179,28 @@ def canonical(site: str, url: str) -> tuple[str, str] | None:
         if len(segs) >= 2 and re.search(r"_\d+$", segs[-1]) and segs[0] not in _YOUTHALL_NON_JOB:
             ext = "/".join(segs)
             return ext, f"https://www.youthall.com/tr/{ext}/"
+    elif site == "techcareer" and host.endswith("techcareer.net"):
+        m = re.fullmatch(r"/(?:en/)?jobs/detail/([a-z0-9-]*-\d{5,})/?", path)
+        if m:
+            return m.group(1), f"https://www.techcareer.net/jobs/detail/{m.group(1)}"
+    elif site == "toptalent" and host.endswith("toptalent.co"):
+        m = re.fullmatch(r"/([a-z0-9-]+-\d{5,})/?", path)
+        if m:
+            return m.group(1), f"https://toptalent.co/{m.group(1)}"
+    elif site == "anbeankampus" and host.endswith("anbeankampus.co"):
+        segs = [x for x in path.split("/") if x]
+        if (len(segs) == 2 and segs[0] not in _ANBEAN_NON_JOB
+                and all(re.fullmatch(r"[a-z0-9-]+", s) for s in segs)):
+            ext = "/".join(segs)
+            return ext, f"https://anbeankampus.co/{ext}/"
     return None
 
 
+# Anbean Kampüs ilanı /<firma>/<ilan>/; bu ilk bölümler ilan değil.
+_ANBEAN_NON_JOB = {"blog", "ilanlar", "meslek-testi", "etkinlikler", "sirketler", "sertifika", "panel",
+                   "accounts", "giris", "kayitol", "popups", "api", "content", "user", "payments",
+                   "ogrenci-indirimleri", "universite-taban-puanlari", "universite-burslari",
+                   "online-sertifika-programlari", "sirketler-icin", "cdn-cgi"}
 _YOUTHALL_NON_JOB = {"jobs", "blog", "events", "etkinlik", "youth", "company", "about", "login", "signup"}
 
 APPLY_SUBJECT_RX = re.compile(r"^\s*(indeed başvuru|indeed apply|indeed application)\b", re.I)

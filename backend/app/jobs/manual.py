@@ -9,15 +9,19 @@ from typing import Awaitable, Callable, Optional
 from urllib.parse import urlparse, urlunparse
 
 from app.alerts.parser import canonical
-from app.jobs.collectors import indeed, jobgether, kariyernet, linkedin, youthall
+from app.jobs.collectors import (
+    anbeankampus, indeed, jobgether, kariyernet, linkedin, techcareer, toptalent, youthall,
+)
 from app.jobs.collectors.common import block_reason, clean, ldjson_jobposting
 from app.jobs.htmlq import Node, parse_html, to_html
 from app.jobs.models import JobPosting
 
 SITE_PARSERS = {"linkedin": linkedin, "indeed": indeed, "kariyernet": kariyernet,
-                "youthall": youthall, "jobgether": jobgether}
+                "youthall": youthall, "jobgether": jobgether, "techcareer": techcareer,
+                "toptalent": toptalent, "anbeankampus": anbeankampus}
 SITE_HOSTS = {"linkedin.com": "linkedin", "indeed.com": "indeed", "kariyer.net": "kariyernet",
-              "youthall.com": "youthall", "jobgether.com": "jobgether"}
+              "youthall.com": "youthall", "jobgether.com": "jobgether", "techcareer.net": "techcareer",
+              "toptalent.co": "toptalent", "anbeankampus.co": "anbeankampus"}
 MAX_TEXT = 20000
 
 
@@ -135,7 +139,8 @@ async def build_manual_job(url: str = "", text: str = "", title: str = "", compa
         ld = ldjson_jobposting(parse_html(html))
         ptitle = clean(ld.get("title") or "") or readable_text(html)[0]
         parsed = parsed.model_copy(update={
-            "title": title or ptitle or parsed.title, "source": "manual", "external_id": ext, "url": norm,
+            # Ayrıştırıcı başlığı bulduysa (Techcareer, Toptalent, Anbean) o; değilse sayfa başlığı.
+            "title": title or (parsed.title if parsed.title != base.title else "") or ptitle or parsed.title, "source": "manual", "external_id": ext, "url": norm,
             "company": company or parsed.company, "location": location or parsed.location,
             "tags": [*parsed.tags, f"kaynak:{site}"]})
     if parsed is None or len(parsed.description) < 80:

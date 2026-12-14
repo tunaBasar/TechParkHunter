@@ -47,6 +47,8 @@ def parse_detail(html: str, job: JobPosting) -> JobPosting:
     ld = ldjson_jobposting(root)
     job = apply_ld(job, ld)
     upd: dict = {}
+    if clean(ld.get("title") or ""):
+        upd["title"] = clean(ld["title"])
     # Başvuru Toptalent içinde (giriş + "Şimdi Başvur"); firmanın formuna yönlendirme yok.
     if ld or root.find(None, cls="LoginBtn") or root.find(None, id="KvkkApplyBtn"):
         upd["apply_type"] = ApplyType.EASY_APPLY

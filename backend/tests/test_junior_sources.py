@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_tenancy import app_client, multiuser  # noqa: F401
+
 from app.jobs import search_plan as sp
 from app.jobs import sources
 from app.jobs.collectors import BROWSER_COLLECTORS, anbeankampus, techcareer, toptalent
@@ -154,3 +156,78 @@ def test_suggest_returns_suggested_sources(monkeypatch):
     out = asyncio.run(sp.suggest(run_task=fake_task))
     assert out["suggested_sources"] == ["techcareer", "toptalent", "anbeankampus"]
     assert "suggested_sources" not in saved["p"]  # kaydedilen plana yazılmaz
+
+
+# --- Elle ekleme, paylaşılan bağlantı ve /api/jobs/lookup ---
+
+MANUAL_CASES = [
+    ("techcareer", "https://www.techcareer.net/jobs/detail/it-support-specialist-4614249?utm_source=x",
+     "https://www.techcareer.net/jobs/detail/it-support-specialist-4614249", "IT Support Specialist"),
+    ("toptalent", "https://toptalent.co/levance-digital-business-development-intern-121812/",
+     "https://toptalent.co/levance-digital-business-development-intern-121812", "Business Development (Intern)"),
+    ("anbeankampus", "https://anbeankampus.co/fibabanka/fibabanka-fintern-future-talent-program-2026",
+     "https://anbeankampus.co/fibabanka/fibabanka-fintern-future-talent-program-2026/",
+     "Fibabanka Fintern Future Talent Program 2026"),
+]
+
+
+def test_canonical_and_detect_site():
+    from app.alerts.parser import canonical
+    from app.jobs import manual
+
+    for site, url, norm, _ in MANUAL_CASES:
+        assert manual.detect_site(url) == site
+        assert manual.normalize_url(url) == norm
+        assert canonical(site, url)[1] == norm
+    # ilan olmayan sayfalar
+    assert canonical("techcareer", "https://www.techcareer.net/jobs/stajyer") is None
+    assert canonical("toptalent", "https://toptalent.co/is-ilanlari/staj-ilanlari") is None
+    assert canonical("anbeankampus", "https://anbeankampus.co/blog/cv-nasil-yazilir/") is None
+    assert canonical("anbeankampus", "https://anbeankampus.co/ilanlar/") is None
+
+
+def test_manual_add_uses_site_parser_single_fetch():
+    from app.jobs import manual
+
+    for site, url, norm, title in MANUAL_CASES:
+        calls = []
+
+        async def fetch(u, s, _site=site):
+            calls.append((u, s))
+            return fx(f"{_site}_detail.html")
+
+        job = asyncio.run(manual.build_manual_job(url=url, fetch=fetch))
+        assert calls == [(url, site)], site  # tek istek
+        assert job.source == "manual" and job.url == norm and job.title == title, site
+        assert len(job.description) > 100 and f"kaynak:{site}" in job.tags
+        if site == "anbeankampus":
+            assert job.apply_type == ApplyType.EXTERNAL and job.apply_url.startswith("https://coderspace.io/")
+        else:
+            assert job.apply_type == ApplyType.EASY_APPLY and job.apply_url == norm
+
+
+def test_shared_link_uses_site_parser():
+    from app.jobs import save_url
+
+    for site, url, norm, title in MANUAL_CASES:
+        async def fetch(u, _site=site):
+            return fx(f"{_site}_detail.html")
+
+        job = asyncio.run(save_url.build_shared_job(url, fetch=fetch))
+        assert job.source == "shared" and job.url == norm and job.title == title, site
+        assert len(job.description) > 100 and f"kaynak:{site}" in job.tags
+
+
+def test_lookup_matches_junior_site_links(app_client):
+    from tests.test_tenancy import _h, _two_users
+
+    c = app_client
+    a, _ = _two_users(c)
+    ha = _h(a["token"])
+    url = "https://toptalent.co/levance-digital-business-development-intern-121812"
+    r = c.post("/api/jobs/manual", headers=ha, json={"url": url, "text": "Business Development (Intern) ilanı. " * 5,
+                                                      "title": "Business Development (Intern)"})
+    assert r.status_code in (200, 201), r.text
+    jid = r.json()["id"]
+    for variant in (url + "/", url + "?utm_source=paylas", url.replace("https://", "http://")):
+        assert c.get("/api/jobs/lookup", params={"url": variant}, headers=ha).json() == {"job_id": jid}, variant

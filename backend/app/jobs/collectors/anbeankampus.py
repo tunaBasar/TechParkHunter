@@ -59,6 +59,9 @@ def parse_detail(html: str, job: JobPosting) -> JobPosting:
 
     root = parse_html(html)
     upd: dict = {}
+    h1 = root.find("h1")
+    if h1 and clean(h1.text()):
+        upd["title"] = clean(h1.text())
     body = root.find("div", cls="joblisting-detail-content-text")
     if body:
         text = html_to_text(to_html(body))

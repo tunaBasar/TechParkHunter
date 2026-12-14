@@ -68,6 +68,8 @@ def parse_detail(html: str, job: JobPosting) -> JobPosting:
     if not head:
         return job
     upd: dict = {}
+    if clean(head.get("title") or ""):
+        upd["title"] = clean(head["title"])
     desc = html_to_text(content.get("description") or "")
     if desc:
         upd["description"] = desc
