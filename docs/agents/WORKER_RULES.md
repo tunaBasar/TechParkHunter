@@ -902,3 +902,22 @@ bağlan' değil 'Bağlan' çıkıyor, yalnız düğme değişiyor."
   "son kontrol: saat" satırı); düğme metni bilinen duruma göre: bağlıysa "Yeniden bağlan", değilse "Bağlan"; yenileme
   yalnız metni değil işareti de doğru günceller. Birim testleri: ekrandan çıkıp girince işaret kalır, kontrol hatasında
   son bilinen kalır, düğme metni durumla tutarlı.
+
+## ACİL: Başvur ekranında doldurmama ve tekrarlanan Claude çağrıları (2026-12-14 13:52)
+
+Kullanıcı Başvur'a bastı (ilan wwr_fullstack, başvuru adresi job-boards.greenhouse.io/<firma>/jobs/<id>, yeni Greenhouse
+"job-boards" React formu). Sunucu günlüğü: fill-context 200, cv.pdf 200, ilk POST /api/fill/answers 200, sonra
+`answers -> Claude` çağrıları 7-10 sn arayla durmadan başlıyor (2 dakikada 8), yanıt satırı yok (eşzamanlı birikiyor).
+Form alanları dolmuyor. Bu kullanıcının Claude kotasını yakıyor: en yüksek öncelik.
+- Kök neden bulunur (tahmin: React kontrollü input değeri yanlış yöntemle yazılıyor, React yeniden çizince alan boşalıyor,
+  motor boş alan görüp yeniden doldurmaya ve yeniden cevap istemeye giriyor; MutationObserver/yeniden tarama döngüsü).
+  Gerçek sayfada doğrula: `engine/scripts/e2e.py` kalıbıyla Playwright Chromium, gerçek Greenhouse job-boards ilan
+  sayfası (herkese açık), sahte kişi Deniz Yılmaz ve SAHTE cevap sunucusu (gerçek yapay zeka YOK). Hiçbir gönder
+  düğmesine basılmaz, form gönderilmez; yalnız alanlar yazılır ve okunur. Sayfaya en az istek.
+- Düzeltmeler: (1) motor React kontrollü input/textarea/select/combobox için yerel değer ayarlayıcı + input/change/blur
+  olayları, yazdıktan sonra değeri doğrular; (2) motor sayfa başına cevap isteğini tekilleştirir: aynı soru kümesi için
+  uçuşta istek varsa yenisini atmaz, bir sayfada en çok 2 cevap isteği, sonuçları önbellekte tutar, yeniden taramada
+  aynı soruları yeniden sormaz; (3) sunucu `/api/fill/answers`: kullanıcı + iş + normalize soru kümesi için uçuştaki
+  isteği paylaşır, sonucu 30 dk önbellekler, iş başına 10 dakikada en çok 3 yapay zeka çağrısı, aşınca 429 Türkçe neden
+  ve çağrı yok. Testler: döngü yeniden üretilir ve düzeltmeyle tek çağrı; sunucu birleştirme/önbellek/sınır.
+- ENGINE_VERSION yükselir, `npm run build`, eklenti `npm run zip` (motoru da derler).
