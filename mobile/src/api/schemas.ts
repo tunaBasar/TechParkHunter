@@ -303,6 +303,10 @@ export const LiveSite = z
     check: z.enum(['server', 'phone', 'none']).nullish().transform((v) => v ?? 'server'),
     // false: oturum yalnız telefonda, sunucuya çerez gönderilmez.
     store_cookies: z.boolean().nullish().transform((v) => v ?? true),
+    // Yalnız üyelerin görebildiği sayfa; yoksa telefondaki oturum hep bilinmiyor.
+    member_url: z.string().url().nullish().transform((v) => v ?? null),
+    // Oturum çerezi adları (yalnız varlık kontrolü).
+    session_cookies: z.array(z.string()).nullish().transform((v) => v ?? []),
   })
   .loose();
 export const LiveSites = z.array(LiveSite);

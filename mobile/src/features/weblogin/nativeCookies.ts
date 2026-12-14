@@ -46,3 +46,17 @@ export async function clearAllCookies(): Promise<void> {
 export async function flushCookies(): Promise<void> {
   await CookieManager.flush().catch(() => {});
 }
+
+/** Tanımlı oturum çerezlerinden biri var mı. Yalnız ad bakılır, değer okunmaz ve dönmez. Ad listesi boşsa undefined. */
+export async function hasSessionCookie(urls: string[], names: string[] | undefined): Promise<boolean | undefined> {
+  if (!names?.length) return undefined;
+  try {
+    for (const url of urls) {
+      const jar = ((await CookieManager.get(url)) ?? {}) as CookieJar;
+      if (Object.entries(jar).some(([k, c]) => names.includes(c?.name || k) && !!c?.value)) return true;
+    }
+    return false;
+  } catch {
+    return undefined;
+  }
+}

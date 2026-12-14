@@ -9,7 +9,7 @@ import { useAuth } from '@/lib/auth';
 import { getItem, setItem } from '@/lib/storage';
 import { showLocal } from '@/features/push/device';
 import { hiddenSupported, useHiddenPage } from '@/features/phonecollect/HiddenPage';
-import { INJECT_PROBE, probeFromMessage } from '@/features/weblogin/nav';
+import { checkSession } from '@/features/weblogin/session';
 import { buildCookiePayload } from '@/features/weblogin/cookies';
 import { runRefresh, type Memo, type SiteInfo } from './run';
 import { hiddenQueue, type Phone } from './schedule';
@@ -41,14 +41,10 @@ export function SessionRefresh({ children }: { children?: ReactNode }) {
       busy.current = true;
       try {
         await runRefresh({
-          sites: async () => (await api.live.sites()).map((s): SiteInfo => ({ site: s.site, label: s.label, server_reachable: s.server_reachable, cookie_urls: s.cookie_urls, login_url: s.login_url })),
+          sites: async () => (await api.live.sites()).map((s): SiteInfo => ({ site: s.site, label: s.label, server_reachable: s.server_reachable, cookie_urls: s.cookie_urls, login_url: s.login_url, member_url: s.member_url, session_cookies: s.session_cookies })),
           status: async () => (await api.live.status()).map((s) => ({ site: s.site, needs_reconnect: s.needs_reconnect })),
           probe: (s) =>
-            hiddenQueue.run(async (): Promise<Phone> => {
-              const url = s.login_url;
-              const m = await loadRef.current(url, INJECT_PROBE, 25_000);
-              return probeFromMessage(url, m);
-            }),
+            s.member_url ? hiddenQueue.run((): Promise<Phone> => checkSession(s, (u, i, t) => loadRef.current(u, i, t))) : Promise.resolve<Phone>('unknown'),
           resend: async (s) => {
             const { readCookies } = await import('@/features/weblogin/nativeCookies');
             const jars = await readCookies(s.cookie_urls);

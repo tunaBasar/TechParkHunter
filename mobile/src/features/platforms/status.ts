@@ -19,7 +19,14 @@ const REASON_TONE: Record<CheckReason, Tone> = { verified: 'ok', not_logged_in: 
 
 export const NEEDS_RECONNECT_TEXT = 'Sunucudaki oturum kopmuş, yeniden bağlan';
 
-export const PHONE_ONLY_TEXT = 'Telefonda bağlı';
+export const PHONE_ONLY_TEXT = 'Uygulamada oturum açık';
+
+/** Platformlar'da bir kez gösterilir. */
+export const SESSION_NOTE = 'Oturum bu uygulamanın içindeki tarayıcıda tutulur, sitenin uygulaması gerekmez.';
+
+/** Giriş ekranında kanıt yoksa. */
+export const NOT_VERIFIED_TEXT = 'Oturum doğrulanamadı. Giriş yaptıysan birkaç saniye sonra yeniden dene.';
+export const NO_MEMBER_TEXT = 'Bu sitede oturum kontrol edilemiyor. Durum bilinmiyor olarak kalır.';
 
 /** Sunucu satırı. Sunucuya erişemeyen sitede (Indeed) çerez gönderilmez, sunucu durumu gösterilmez. */
 export function serverLine(
@@ -36,20 +43,19 @@ export function serverLine(
   return { tone: REASON_TONE[st.last_check.reason], text: REASON_TEXT[st.last_check.reason] };
 }
 
-export function phoneLine(site: Pick<LiveSite, 'server_reachable'>, r: PhoneCheckResult | 'checking' | 'none' | undefined): { tone: Tone; text: string } {
+export function phoneLine(_site: Pick<LiveSite, 'server_reachable'>, r: PhoneCheckResult | 'checking' | 'none' | undefined): { tone: Tone; text: string } {
   switch (r) {
     case 'logged_in':
-      return site.server_reachable ? { tone: 'ok', text: 'Telefonda oturum açık' } : { tone: 'ok', text: PHONE_ONLY_TEXT };
+      return { tone: 'ok', text: PHONE_ONLY_TEXT };
     case 'not_logged_in':
-      return { tone: 'warn', text: 'Telefonda oturum yok, bağlan' };
+      return { tone: 'warn', text: 'Uygulamada oturum yok' };
     case 'blocked':
-      return { tone: 'warn', text: 'Site doğrulama istiyor, açıp doğrula' };
+      return { tone: 'warn', text: 'Site doğrulama istiyor' };
     case 'checking':
-      return { tone: 'info', text: 'Telefondaki oturum kontrol ediliyor' };
+      return { tone: 'info', text: 'Oturum kontrol ediliyor' };
     case 'none':
-      return { tone: 'info', text: 'Telefonda kontrol yok' };
     default:
-      return { tone: 'info', text: 'Telefondaki oturum bilinmiyor' };
+      return { tone: 'info', text: 'Oturum bilinmiyor' };
   }
 }
 

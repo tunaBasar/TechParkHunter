@@ -11,3 +11,6 @@ export async function clearSiteCookies(_urls: string[]): Promise<number> {
 export async function clearAllCookies(): Promise<void> {}
 
 export async function flushCookies(): Promise<void> {}
+export async function hasSessionCookie(_urls: string[], _names: string[] | undefined): Promise<boolean | undefined> {
+  return undefined;
+}

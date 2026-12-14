@@ -49,19 +49,6 @@ function hostOf(url: string): string {
   return m ? m[1].toLowerCase() : '';
 }
 
-/**
- * Girişten sonra sayfa sitenin oturumlu bir adresine geçti mi? Site alanındaysa ve giriş/doğrulama
- * sayfasında değilsek giriş tamam sayılır. Doğrulama sayfaları (captcha, 2FA) /checkpoint altında
- * olduğundan beklemede kalır.
- */
-export function looksLoggedIn(loginUrl: string, url: string): boolean {
-  const h = hostOf(url);
-  if (!h || !WEB_RE.test(url)) return false;
-  if (baseDomain(h) !== baseDomain(hostOf(loginUrl))) return false;
-  if (isLoginUrl(url)) return false;
-  return true;
-}
-
 export type PhoneCheckResult = 'logged_in' | 'not_logged_in' | 'blocked' | 'unknown';
 
 const BLOCK_TITLES = [
@@ -90,14 +77,6 @@ export function isChallengeUrl(url: string): boolean {
 export function isBlockTitle(title: string): boolean {
   const t = (title || '').toLowerCase();
   return BLOCK_TITLES.some((m) => t.includes(m));
-}
-
-/** Gizli WebView'ın son durumundan telefondaki oturumu çıkarır. */
-export function phoneCheckResult(checkUrl: string, finalUrl: string, title: string): PhoneCheckResult {
-  if (isBlockTitle(title) || isChallengeUrl(finalUrl)) return 'blocked';
-  if (isLoginUrl(finalUrl)) return 'not_logged_in';
-  if (looksLoggedIn(checkUrl, finalUrl)) return 'logged_in';
-  return 'unknown';
 }
 
 /**
@@ -162,8 +141,8 @@ export function loadErrorText(desc: string | undefined, status?: number): string
 }
 
 /**
- * Gizli oturum kontrolü (her site): login_url açılır, JS yönlendirmeleri bitsin diye beklenir; son adres,
- * başlık, görünür şifre alanı ve çıkış/hesap bağlantısı bildirilir.
+ * Gizli oturum kontrolü: member_url açılır, JS yönlendirmeleri bitsin diye beklenir; son adres, başlık,
+ * görünür şifre/giriş alanı ve doğrulama (captcha, Cloudflare) bildirilir.
  */
 export const INJECT_PROBE = `(function(){
   try {
@@ -171,86 +150,89 @@ export const INJECT_PROBE = `(function(){
     var t0 = Date.now();
     var vis = function(e){ var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
     var any = function(sel){ return Array.prototype.some.call(document.querySelectorAll(sel), vis); };
-    // Karar verdiren bir şey görünene ya da 9 sn dolana kadar her 700 ms bakar. Bu sırada sayfa
-    // yönlendirirse (oturum canlıysa giriş sayfası başka yere gider) yeni belgede baştan başlar.
+    // Şifre ya da doğrulama görünene veya 9 sn dolana kadar her 700 ms bakar.
     var tick = function(){
       var pw = any('input[type=password]');
       var ch = !!document.querySelector('#challenge-form,.cf-turnstile,iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha.com"],iframe[src*="recaptcha"],#captcha-internal,form[action*="checkpoint/challenge"]');
-      var out = !!document.querySelector('a[href*="logout" i],a[href*="signout" i],a[href*="sign-out" i],a[href*="cikis" i],a[href*="logoff" i],form[action*="logout" i],[data-testid*="logout" i]');
       var em = any('input[type=email],input[name*="email" i],input[autocomplete="username"]');
       var settled = Date.now() - t0 >= 9000;
-      if (pw || ch || out || settled) {
-        window.ReactNativeWebView.postMessage(JSON.stringify({ k: 'probe', url: location.href, title: document.title || '', password: pw && !ch, logout: out, challenge: ch, email: em && !ch, settled: settled }));
+      if (pw || ch || settled) {
+        window.ReactNativeWebView.postMessage(JSON.stringify({ k: 'probe', url: location.href, title: document.title || '', password: pw && !ch, challenge: ch, email: em && !ch, settled: settled }));
       } else setTimeout(tick, 700);
     };
     setTimeout(tick, 1500);
   } catch(e) {}
 })(); true;`;
 
+/** Kontrol için site bilgisi: member_url yoksa oturum hep bilinmiyor. */
+export type SessionSite = { login_url: string; member_url?: string | null; session_cookies?: string[] };
+
+/** Gizli sayfada member_url açıldıktan sonraki durum. */
 export type ProbeMsg = {
   url: string;
   title?: string;
   password?: boolean;
-  logout?: boolean;
   challenge?: boolean;
   status?: number;
-  /** Giriş sayfasında 9 sn beklendi, yönlendirme olmadı, görünür e-posta alanı var (Indeed e-posta önce formu). */
+  /** Görünür e-posta/kullanıcı adı alanı (giriş formu). */
   email?: boolean;
+  /** Sayfa 9 sn beklendi, form ya da doğrulama çıkmadı. */
   settled?: boolean;
-  /** Bu yoklamada gezinilen adresler (yönlendirme zinciri). */
+  /** Gezinilen adresler (yönlendirme zinciri). */
   navs?: string[];
+  /** Tanımlı oturum çerezlerinden biri var mı (yalnız ad kontrolü). undefined: kontrol yok. */
+  cookie?: boolean;
 };
 
-/**
- * login_url açıldıktan sonraki durumdan telefondaki oturum: doğrulama sayfası -> blocked; görünür şifre
- * alanı -> oturum yok; giriş sayfasından uzaklaştırıldı ya da çıkış bağlantısı var -> oturum açık.
- */
-/** Gezinilen adreslerden biri giriş/doğrulama dışı, aynı sitede ve giriş adresinden farklı mı? */
-export function passedLoggedIn(loginUrl: string, navs: string[] | undefined): boolean {
-  const strip = (u: string) => u.split(/[?#]/)[0].replace(/\/+$/, '').toLowerCase();
-  return (navs ?? []).some((u) => strip(u) !== strip(loginUrl) && !isChallengeUrl(u) && looksLoggedIn(loginUrl, u));
+const strip = (u: string) => (u || '').split(/[?#]/)[0].replace(/\/+$/, '').toLowerCase();
+
+/** Giriş yönlendirmesi: adreste giriş işareti ya da dönüş parametresi (ReturnUrl, session_redirect, continue, next). */
+export function isLoginRedirect(url: string): boolean {
+  if (isLoginUrl(url)) return true;
+  return /[?&](returnurl|return_url|session_redirect|continue|next|redirect)=/i.test(url || '');
 }
 
-export function probeResult(loginUrl: string, m: ProbeMsg): PhoneCheckResult {
-  // Yanlış "oturum yok" üretmesin: doğrulama, sınırlama ve sunucu hatası oturum hakkında bilgi vermez.
+/**
+ * Tek karar fonksiyonu (gizli kontrol ve giriş ekranı). "Bağlı" yalnız olumlu kanıtla: member_url açıldı, son
+ * adres hâlâ o sayfa, giriş/doğrulama yok, görünür giriş formu yok, sayfa yerleşti ve (tanımlıysa) oturum çerezi
+ * var. Adres değişimi tek başına kanıt değildir.
+ */
+export function sessionDecision(site: SessionSite, m: ProbeMsg | null): PhoneCheckResult {
+  const member = site.member_url;
+  if (!member || !m) return 'unknown';
   if (isBlockTitle(m.title ?? '') || m.challenge || isChallengeUrl(m.url) || (m.navs ?? []).some(isChallengeUrl)) return 'blocked';
   if (m.status === 429 || m.status === 999 || m.status === 403) return 'blocked';
   if (m.status && m.status >= 400) return 'unknown';
-  const foreign = baseDomain(hostOf(m.url)) !== baseDomain(hostOf(loginUrl));
-  if (foreign) return passedLoggedIn(loginUrl, m.navs) ? 'logged_in' : 'unknown';
-  if (m.password) return 'not_logged_in';
-  if (m.logout) return 'logged_in';
-  // Giriş ekranının kullandığı kanıt: yönlendirme zincirinde sitenin oturumlu bir adresi göründüyse oturum açık.
-  if (passedLoggedIn(loginUrl, m.navs)) return 'logged_in';
-
-  const strip = (u: string) => u.split(/[?#]/)[0].replace(/\/+$/, '').toLowerCase();
-  if (looksLoggedIn(loginUrl, m.url) && strip(m.url) !== strip(loginUrl)) return 'logged_in';
-  // Aynı giriş sayfasında form yoksa (henüz çizilmemiş olabilir) karar verilmez.
-  if (strip(m.url) !== strip(loginUrl) && isLoginUrl(m.url)) return 'not_logged_in';
-  // Giriş sayfasında yeterince beklendi, yönlendirme yok, giriş formu görünüyor: oturum yok.
-  if (m.settled && m.email && isLoginUrl(m.url)) return 'not_logged_in';
-  return 'unknown';
+  const sameSite = baseDomain(hostOf(m.url)) === baseDomain(hostOf(member));
+  if (!sameSite) return 'unknown';
+  if (m.password || isLoginRedirect(m.url) || strip(m.url) === strip(site.login_url)) return 'not_logged_in';
+  if (m.email && m.settled) return 'not_logged_in';
+  const onMember = strip(m.url) === strip(member);
+  if (!onMember || !m.settled || m.email) return 'unknown';
+  if ((site.session_cookies ?? []).length && m.cookie !== true) return m.cookie === false ? 'not_logged_in' : 'unknown';
+  return 'logged_in';
 }
 
-/** Gizli sayfanın ham mesajından (null: zaman aşımı) yoklama sonucu. Zaman aşımı ve yükleme hatası: bilinmiyor. */
-export function probeFromMessage(loginUrl: string, m: Record<string, unknown> | null): PhoneCheckResult {
+/** Gizli sayfanın ham mesajından (null: zaman aşımı) sonuç. Zaman aşımı ve yükleme hatası: bilinmiyor. */
+export function probeFromMessage(site: SessionSite, m: Record<string, unknown> | null, cookie?: boolean): PhoneCheckResult {
   if (!m) return 'unknown';
   const status = typeof m.status === 'number' ? m.status : undefined;
   const navs = Array.isArray(m.navs) ? m.navs.filter((x): x is string => typeof x === 'string') : [];
   if (typeof m.url !== 'string') {
     if (status === 429 || status === 999) return 'blocked';
-    // Zaman aşımı: yine de yönlendirme zinciri oturumu gösterebilir.
-    return passedLoggedIn(loginUrl, navs) ? 'logged_in' : 'unknown';
+    if (navs.some(isChallengeUrl)) return 'blocked';
+    // Zaman aşımı: yönlendirme zinciri giriş sayfasına gittiyse oturum yok, aksi bilinmiyor.
+    return site.member_url && navs.some((u) => isLoginRedirect(u) && baseDomain(hostOf(u)) === baseDomain(hostOf(site.member_url!))) ? 'not_logged_in' : 'unknown';
   }
-  return probeResult(loginUrl, {
+  return sessionDecision(site, {
     navs,
-    email: m.email === true,
-    settled: m.settled === true,
     url: m.url,
     title: typeof m.title === 'string' ? m.title : '',
     password: m.password === true,
-    logout: m.logout === true,
     challenge: m.challenge === true,
+    email: m.email === true,
+    settled: m.settled === true,
     status,
+    cookie,
   });
 }

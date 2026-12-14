@@ -4,7 +4,7 @@
  */
 import { dueForRefresh, sessionDropped, shouldResend, type Phone } from './schedule';
 
-export type SiteInfo = { site: string; label: string; login_url: string; server_reachable: boolean; cookie_urls: string[] };
+export type SiteInfo = { site: string; label: string; login_url: string; server_reachable: boolean; cookie_urls: string[]; member_url?: string | null; session_cookies?: string[] };
 export type ServerStatus = { site: string; needs_reconnect: boolean };
 export type SiteMemo = { at: number; state: Phone; resent?: number };
 export type Memo = Record<string, SiteMemo>;

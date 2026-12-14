@@ -18,8 +18,10 @@ import { Button, Empty, Loading, Notice, Row, Txt } from '@/ui';
 import { space, useTheme } from '@/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { buildCookiePayload, canSendCookies } from './cookies';
-import { INJECT_NAV, decideNav, loadErrorText, looksLoggedIn, parsePageMsg } from './nav';
-import { PHONE_ONLY_TEXT, cookieResultText } from '@/features/platforms/status';
+import { INJECT_NAV, decideNav, isLoginRedirect, loadErrorText, parsePageMsg } from './nav';
+import { checkSession } from './session';
+import { useHiddenPage } from '@/features/phonecollect/HiddenPage';
+import { NOT_VERIFIED_TEXT, NO_MEMBER_TEXT, PHONE_ONLY_TEXT, cookieResultText } from '@/features/platforms/status';
 import { clearAllCookies, clearSiteCookies, cookiesSupported, flushCookies, readCookies } from './nativeCookies';
 
 // WebViewProps (iOS & Android & Windows kesişimi) TS 6 ile `never`e indirgeniyor; yalnızca
@@ -48,7 +50,7 @@ function errorText(e: unknown): Phase {
   return { k: 'error', text: 'Çerezler okunamadı ya da gönderilemedi.' };
 }
 
-export default function WebLoginScreen({ site }: { site: string }) {
+export default function WebLoginScreen({ site, verify = false }: { site: string; verify?: boolean }) {
   const sites = useQuery({ queryKey: ['live-sites'], queryFn: api.live.sites, retry: false, staleTime: 60_000 });
   if (!cookiesSupported || Platform.OS === 'web') {
     return (
@@ -84,7 +86,7 @@ export default function WebLoginScreen({ site }: { site: string }) {
       </Centered>
     );
   }
-  return <WebLogin s={s} />;
+  return <WebLogin s={s} verify={verify} />;
 }
 
 function Centered({ children }: { children: React.ReactNode }) {
@@ -92,7 +94,7 @@ function Centered({ children }: { children: React.ReactNode }) {
   return <View style={{ flex: 1, justifyContent: 'center', padding: space.xl, backgroundColor: c.bg }}>{children}</View>;
 }
 
-function WebLogin({ s }: { s: LiveSite }) {
+function WebLogin({ s, verify }: { s: LiveSite; verify: boolean }) {
   const { c } = useTheme();
   const qc = useQueryClient();
   const insets = useSafeAreaInsets();
@@ -107,6 +109,12 @@ function WebLogin({ s }: { s: LiveSite }) {
   const [webKey, setWebKey] = useState(0);
   const [cleared, setCleared] = useState<'' | 'site' | 'partial' | 'all'>('');
   const [noteOpen, setNoteOpen] = useState(true);
+  const [checking, setChecking] = useState(false);
+  const [checkMsg, setCheckMsg] = useState('');
+  const hidden = useHiddenPage();
+  const busyCheck = useRef(false);
+  // Doğrulama istendiyse üye sayfası açılır: kullanıcı doğrulamayı görür.
+  const startUrl = verify && s.member_url ? s.member_url : s.login_url;
   const urls = s.cookie_urls.length ? s.cookie_urls : [new URL(s.login_url).origin];
   const title = s.label || s.site;
 
@@ -143,7 +151,7 @@ function WebLogin({ s }: { s: LiveSite }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s]);
 
-  /** Giriş tamam: sayfa yerine "Bağlandı" ekranı. Sunucuya erişemeyen sitede çerez gönderilmez. */
+  /** Olumlu kanıt geldi: sayfa yerine "oturum açık" ekranı. Sunucuya erişemeyen sitede çerez gönderilmez. */
   const onConnected = useCallback(() => {
     if (connected) return;
     setConnected(true);
@@ -153,6 +161,38 @@ function WebLogin({ s }: { s: LiveSite }) {
     void qc.invalidateQueries({ queryKey: ['phone-check', s.site] });
     if (canSendCookies(s)) void submit();
   }, [connected, qc, s, submit]);
+
+  /**
+   * Oturum kontrolü (Platformlar ile aynı karar): üye sayfası gizli sayfada açılır. Yalnız olumlu kanıtta bağlanır.
+   * manual: kullanıcı "Girişi tamamladım"a bastı, kanıt yoksa nedeni söylenir.
+   */
+  const check = useCallback(
+    async (manual: boolean) => {
+      if (connected || busyCheck.current) return;
+      if (!s.member_url) {
+        if (manual) setCheckMsg(NO_MEMBER_TEXT);
+        return;
+      }
+      busyCheck.current = true;
+      if (manual) setChecking(true);
+      try {
+        await flushCookies();
+        const r = await checkSession(s, hidden.load, hidden.alive);
+        if (r === 'logged_in') {
+          setCheckMsg('');
+          onConnected();
+        } else if (manual) {
+          setCheckMsg(r === 'blocked' ? 'Site doğrulama istiyor. Doğrulamayı bu sayfada tamamla.' : NOT_VERIFIED_TEXT);
+        }
+      } catch {
+        if (manual) setCheckMsg(NOT_VERIFIED_TEXT);
+      } finally {
+        busyCheck.current = false;
+        setChecking(false);
+      }
+    },
+    [connected, s, hidden.load, hidden.alive, onConnected],
+  );
 
   const reload = () => {
     setLoadErr('');
@@ -175,9 +215,9 @@ function WebLogin({ s }: { s: LiveSite }) {
   if (connected) {
     return (
       <View style={{ flex: 1, backgroundColor: c.bg, padding: space.lg, paddingBottom: Math.max(insets.bottom, space.lg), gap: space.md, justifyContent: 'center' }}>
-        <RouterStack.Screen options={{ title: `${title} bağlandı` }} />
-        <Empty icon="checkmark-circle-outline" title={`${title} bağlandı`}>
-          {canSendCookies(s) ? 'Çerezler sunucuya aktarılıyor' : PHONE_ONLY_TEXT}
+        <RouterStack.Screen options={{ title: `${title}, oturum açık` }} />
+        <Empty icon="checkmark-circle-outline" title={PHONE_ONLY_TEXT}>
+          {canSendCookies(s) ? 'Çerezler sunucuya aktarılıyor' : 'Oturum bu uygulamanın içindeki tarayıcıda tutulur.'}
         </Empty>
         {canSendCookies(s) ? (
           phase.k === 'sending' ? (
@@ -222,7 +262,7 @@ function WebLogin({ s }: { s: LiveSite }) {
         <WebView
           key={webKey}
           ref={web}
-          source={{ uri: s.login_url }}
+          source={{ uri: startUrl }}
           style={{ flex: 1 }}
           // Yeni pencere/popup (target=_blank, window.open) aynı WebView'da açılır.
           setSupportMultipleWindows={false}
@@ -240,7 +280,6 @@ function WebLogin({ s }: { s: LiveSite }) {
             if (d.allow) return true;
             // intent:, linkedin:, market:, voyager: ... uygulamaya geçme, sayfada kal.
             setBlocked(true);
-            if (looksLoggedIn(s.login_url, req.mainDocumentURL || '')) onConnected();
             return false;
           }}
           injectedJavaScript={INJECT_NAV}
@@ -248,8 +287,7 @@ function WebLogin({ s }: { s: LiveSite }) {
             const m = parsePageMsg(e.nativeEvent.data);
             if (!m) return;
             if (m.ua) ua.current = m.ua;
-            if (m.url && looksLoggedIn(s.login_url, m.url)) onConnected();
-            else if (m.empty && m.url && !/^about:/i.test(m.url)) setBlank(true);
+            if (m.empty && m.url && !/^about:/i.test(m.url)) setBlank(true);
           }}
           onLoadStart={() => {
             setLoadErr('');
@@ -261,11 +299,13 @@ function WebLogin({ s }: { s: LiveSite }) {
           renderError={() => <View />}
           onNavigationStateChange={(n: WebViewNavigation) => {
             canBack.current = n.canGoBack;
-            if (!n.loading && looksLoggedIn(s.login_url, n.url)) onConnected();
+            // Adres değişimi kanıt değil; yalnız kontrolü tetikler.
+            if (!n.loading && /^https?:/i.test(n.url) && !isLoginRedirect(n.url)) void check(false);
           }}
           accessibilityLabel={`${title} giriş sayfası`}
           testID="weblogin-webview"
         />
+        {hidden.element}
         {loadErr || blank ? (
           <View style={{ position: 'absolute', inset: 0, backgroundColor: c.bg, justifyContent: 'center', padding: space.xl }}>
             <Empty
@@ -281,7 +321,8 @@ function WebLogin({ s }: { s: LiveSite }) {
       <View style={{ padding: space.md, paddingBottom: Math.max(insets.bottom, space.md), gap: space.sm, borderTopWidth: 1, borderColor: c.border, backgroundColor: c.surface }}>
         {blocked ? <Txt variant="tiny" muted>Site uygulamaya geçmek istedi; sayfa burada kaldı.</Txt> : null}
         {phase.k === 'error' ? <Notice kind="err">{phase.text}</Notice> : null}
-        <Button kind="primary" icon="checkmark-done" title="Girişi tamamladım" onPress={onConnected} testID="weblogin-done" />
+        {checkMsg ? <Notice kind="warn">{checkMsg}</Notice> : null}
+        <Button kind="primary" icon="checkmark-done" title="Girişi tamamladım" busy={checking} onPress={() => void check(true)} testID="weblogin-done" />
         <Row>
           <Button style={{ flex: 1 }} small icon="refresh" title="Yeniden yükle" onPress={reload} />
           <Button style={{ flex: 1 }} small icon="arrow-back" title="Vazgeç" onPress={() => router.back()} />
