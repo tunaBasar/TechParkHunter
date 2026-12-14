@@ -182,6 +182,7 @@ class CheckLogIn(BaseModel):
     final_host: str = Field(default="", max_length=300)
     final_path: str = Field(default="", max_length=2000)
     flags: dict = Field(default_factory=dict)
+    markers: list = Field(default_factory=list, max_length=40)
 
 
 @live_router.post("/check-log")
@@ -192,7 +193,7 @@ async def live_check_log_add(body: CheckLogIn):
 
     if body.site not in {s["site"] for s in SITES}:
         raise HTTPException(400, "Bilinmeyen site")
-    checklog.add(body.site, body.result, body.reason, body.final_host, body.final_path, body.flags)
+    checklog.add(body.site, body.result, body.reason, body.final_host, body.final_path, body.flags, body.markers)
     return {"ok": True}
 
 

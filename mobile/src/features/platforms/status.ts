@@ -40,6 +40,9 @@ const CHECK_RESULT_TEXT: Record<PhoneReason, string> = {
   not_settled: 'Sayfa yerleşmedi',
   home_page: 'Üye sayfası ana sayfaya yönlendi',
   no_cookie: 'Oturum çerezi yok',
+  markers_out: 'Sayfada giriş düğmesi var',
+  markers_mixed: 'Oturum işaretleri çelişkili',
+  no_markers: 'Oturum işareti bulunamadı',
 };
 
 export function checkResultText(r: PhoneReason): string {

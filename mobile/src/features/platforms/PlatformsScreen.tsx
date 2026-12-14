@@ -14,7 +14,7 @@ import { useAction, useRefresh } from '@/lib/hooks';
 import { fmtDateTime } from '@/lib/format';
 import { useTheme } from '@/theme';
 import { Button, Card, Empty, ErrorBox, Loading, Row, Screen, Txt } from '@/ui';
-import type { PhoneCheckResult } from '@/features/weblogin/nav';
+import { canCheckSession, type PhoneCheckResult } from '@/features/weblogin/nav';
 import { checkSessionDetail } from '@/features/weblogin/session';
 import { logged } from '@/features/weblogin/checklog';
 import { hiddenSupported, useHiddenPage } from '@/features/phonecollect/HiddenPage';
@@ -55,7 +55,7 @@ export default function PlatformsScreen() {
   const probe = useCallback(
     (s: LiveSite) => {
       // member_url yoksa sayfa açılmaz: oturum bilinmiyor.
-      if (!s.member_url) return Promise.resolve<PhoneCheckResult>('unknown');
+      if (!canCheckSession(s)) return Promise.resolve<PhoneCheckResult>('unknown');
       return hiddenQueue.run((): Promise<PhoneCheckResult | 'none'> => logged(s.site, checkSessionDetail(s, load, alive)));
     },
     [load, alive],

@@ -34,3 +34,11 @@ def test_check_log_validation(app_client):
     assert app_client.post("/api/live/check-log", json=dict(BASE, site="yok"), headers=_h(a["token"])).status_code == 400
     assert app_client.post("/api/live/check-log", json=dict(BASE, result="x"), headers=_h(a["token"])).status_code == 422
     assert app_client.post("/api/live/check-log", json=BASE).status_code == 401
+
+
+def test_check_log_markers_names_only(app_client):
+    a, _ = _two_users(app_client)
+    body = dict(BASE, site="kariyernet", markers=["in:profile_area", "out:login_link", "Merhaba Deniz", "in:<b>"])
+    assert app_client.post("/api/live/check-log", json=body, headers=_h(a["token"])).status_code == 200
+    row = app_client.get("/api/live/check-log", headers=_h(a["token"])).json()[0]
+    assert row["markers"] == ["in:profile_area", "out:login_link"]

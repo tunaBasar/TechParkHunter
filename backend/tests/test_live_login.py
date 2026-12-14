@@ -104,7 +104,7 @@ def test_sites_shape_and_auth(client):
     for s in data:
         assert set(s) == {"site", "label", "login_url", "cookie_urls", "remote_login", "note",
                          "server_reachable", "phone_collect", "check", "store_cookies",
-                         "member_url", "session_cookies"}
+                         "member_url", "marker_check", "session_cookies"}
         assert s["login_url"].startswith("https://") and s["cookie_urls"]
     by = {s["site"]: s for s in data}
     assert by["indeed"]["remote_login"] is False and "telefondan yap" in by["indeed"]["note"]
@@ -123,6 +123,9 @@ def test_sites_shape_and_auth(client):
     assert by["linkedin"]["member_url"] == "https://www.linkedin.com/feed/"
     assert by["linkedin"]["session_cookies"] == ["li_at"]
     assert by["kariyernet"]["member_url"] is None
+    mc = by["kariyernet"]["marker_check"]
+    assert mc["url"] == "https://www.kariyer.net/" and mc["logged_out"] and mc["logged_in"]
+    assert all(by[n]["marker_check"] is None for n in by if n != "kariyernet")
     assert by["secretcv"]["member_url"] == "https://www.secretcv.com/kariyer-yolu/profil"
     assert by["techcareer"]["member_url"] == "https://www.techcareer.net/account/applications/jobs"
     assert by["anbeankampus"]["member_url"] == "https://anbeankampus.co/ucretsiz-cv-indir/"

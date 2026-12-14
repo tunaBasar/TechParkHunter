@@ -305,6 +305,15 @@ export const LiveSite = z
     store_cookies: z.boolean().nullish().transform((v) => v ?? true),
     // Yalnız üyelerin görebildiği sayfa; yoksa telefondaki oturum hep bilinmiyor.
     member_url: z.string().url().nullish().transform((v) => v ?? null),
+    // member_url yoksa herkese açık sayfadaki oturum işaretleri (seçici ya da katlanmış metin).
+    marker_check: z
+      .object({
+        url: z.string().url(),
+        logged_out: z.array(z.object({ name: z.string(), selector: z.string().optional(), text: z.string().optional() })),
+        logged_in: z.array(z.object({ name: z.string(), selector: z.string().optional(), text: z.string().optional() })),
+      })
+      .nullish()
+      .transform((v) => v ?? null),
     // Oturum çerezi adları (yalnız varlık kontrolü).
     session_cookies: z.array(z.string()).nullish().transform((v) => v ?? []),
   })

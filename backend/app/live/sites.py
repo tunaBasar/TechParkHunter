@@ -10,6 +10,20 @@ INDEED_NOTE = ("Indeed, sunucu tarayıcısını güvenlik kontrolünde durduruyo
 LINKEDIN_NOTE = ("LinkedIn oturumu yalnız telefonda kalır; sunucu LinkedIn çerezlerini saklamaz. "
                  "LinkedIn ilanları telefondan herkese açık arama sayfalarıyla toplanır.")
 
+KARIYERNET_MARKERS = {
+    "url": "https://www.kariyer.net/",
+    "logged_out": [
+        {"name": "not_login_area", "selector": '[data-test="main-menu-not-login-container"]'},
+        {"name": "login_link", "selector": 'a[href="/aday/giris"]'},
+        {"name": "login_text", "text": "giris yap / uye ol"},
+    ],
+    "logged_in": [
+        {"name": "profile_area", "selector": '[data-test="main-menu-profile-container"],[data-test="main-menu-mobile-profile-container"]'},
+        {"name": "logout_button", "selector": '[data-test="main-menu-logout"]'},
+        {"name": "account_link", "selector": 'a[href="/hesabim"]'},
+    ],
+}
+
 # check_url: oturum isteyen sayfa (giriş yoksa giriş sayfasına yönlenir). None: kontrol edilemez.
 # check: "server" (sunucu tarayıcısı kontrol eder) | "phone" (yalnız telefon) | "none" (güvenilir adres yok).
 # Kontrol adresleri robots.txt'e uyar ve oturumsuz açılınca giriş sayfasına yönlenir (2026-12-08 denemesi).
@@ -20,6 +34,10 @@ LINKEDIN_NOTE = ("LinkedIn oturumu yalnız telefonda kalır; sunucu LinkedIn çe
 #   secretcv /kariyer-yolu/profil -> /giris-yap, techcareer /account/applications/jobs -> /auth/sign-in,
 #   anbeankampus /ucretsiz-cv-indir/ -> /giris?next=... (302, form).
 #   kariyernet: üye sayfaları robots.txt'te yasak, izinli adaylar (/basvurularim, /favori-ilanlarim) 404; null.
+# marker_check: member_url olmayan sitede herkese açık, robots'un izin verdiği sayfadaki oturum işaretleri.
+#   {url, logged_out: [işaret], logged_in: [işaret]}; işaret {name, selector} ya da {name, text}. text Türkçe
+#   karakterleri katlanmış küçük harf ("giris yap"); telefon sayfa metnini aynı biçimde katlar. Karar
+#   (mobile weblogin/nav markerVerdict): logged_in var ve logged_out yok -> açık; tersi -> yok; ikisi/hiçbiri -> bilinmiyor.
 # session_cookies: güvenilir bilinen oturum çerezi adları (yalnız varlık kontrolü, değer okunmaz).
 SITES: list[dict] = [
     # LinkedIn yalnız telefonda: veri merkezi IP'sinden kullanılan li_at iptal ediliyor (2026-12-09).
@@ -34,7 +52,12 @@ SITES: list[dict] = [
      "server_reachable": False, "phone_collect": True, "check": "phone",
      "domains": ["indeed.com"], "store_cookies": False},
     # /tum-ozgecmisler robots.txt'te yasak; robots'a uyan oturumlu bir aday sayfası bulunamadı.
-    {"site": "kariyernet", "member_url": None, "label": "Kariyer.net", "login_url": "https://www.kariyer.net/aday/giris",
+    # Ana sayfa işaretleri (2026-12-14): oturumsuz işaretler curl ile ana sayfanın SSR çıktısında doğrulandı.
+    # Oturumlu işaretler sitenin kendi paketinden (aday-spage.mncdn.com Knet_05fda29.js): Header bileşeni
+    # `user ? HeaderProfileArea : HeaderNotLoginArea`; HeaderProfileArea data-test "main-menu-profile-container"
+    # (mobil "main-menu-mobile-profile-container"), HeaderProfileDropdown "Çıkış Yap" düğmesi data-test
+    # "main-menu-logout", loginArea.linkList ilk bağlantı href "/hesabim". Oturumsuz ana sayfada üçü de yok.
+    {"site": "kariyernet", "member_url": None, "marker_check": KARIYERNET_MARKERS, "label": "Kariyer.net", "login_url": "https://www.kariyer.net/aday/giris",
      "cookie_urls": ["https://www.kariyer.net"], "check_url": None,
      "server_reachable": True, "phone_collect": False, "check": "none"},
     # Oturumsuz: /tr/youth/applications/ -> /login (302).
@@ -80,7 +103,7 @@ def public_sites() -> list[dict]:
              "remote_login": s.get("remote_login", True), "note": s.get("note", ""),
              **{k: s[k] for k in ("server_reachable", "phone_collect", "check")},
              "store_cookies": s.get("store_cookies", True),
-             "member_url": s.get("member_url"), "session_cookies": list(s.get("session_cookies") or [])}
+             "member_url": s.get("member_url"), "marker_check": s.get("marker_check"), "session_cookies": list(s.get("session_cookies") or [])}
             for s in SITES]
 
 

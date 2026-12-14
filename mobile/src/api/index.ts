@@ -134,7 +134,7 @@ export const api = {
       send('POST', '/live/cookies', S.CookieImport, body),
     status: () => get('/live/sites/status', S.SiteStatuses),
     /** Oturum kontrolü özeti: çerez değeri ve sorgu dizesi yok. */
-    checkLog: (body: { site: string; result: string; reason: string; final_host: string; final_path: string; flags: Record<string, boolean | null> }) =>
+    checkLog: (body: { site: string; result: string; reason: string; final_host: string; final_path: string; flags: Record<string, boolean | null>; markers?: string[] }) =>
       send('POST', '/live/check-log', S.Ok, body),
     check: (site: string) => send('POST', `/live/sites/${encodeURIComponent(site)}/check`, S.SiteCheck),
   },

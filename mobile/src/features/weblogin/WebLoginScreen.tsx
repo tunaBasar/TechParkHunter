@@ -18,7 +18,7 @@ import { Button, Empty, Loading, Notice, Row, Txt } from '@/ui';
 import { space, useTheme } from '@/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { buildCookiePayload, canSendCookies } from './cookies';
-import { INJECT_NAV, decideNav, isLoginRedirect, loadErrorText, parsePageMsg } from './nav';
+import { INJECT_NAV, canCheckSession, checkUrl, decideNav, isLoginRedirect, loadErrorText, parsePageMsg } from './nav';
 import { checkSessionDetail, singleFlight, type CheckDetail } from './session';
 import { postCheckLog } from './checklog';
 import { useHiddenPage } from '@/features/phonecollect/HiddenPage';
@@ -116,7 +116,7 @@ function WebLogin({ s, verify }: { s: LiveSite; verify: boolean }) {
   // Aynı anda tek kontrol; basış uçuştaki kontrole katılır.
   const flight = useRef(singleFlight<CheckDetail>()).current;
   // Doğrulama istendiyse üye sayfası açılır: kullanıcı doğrulamayı görür.
-  const startUrl = verify && s.member_url ? s.member_url : s.login_url;
+  const startUrl = verify ? (checkUrl(s) ?? s.login_url) : s.login_url;
   const urls = s.cookie_urls.length ? s.cookie_urls : [new URL(s.login_url).origin];
   const title = s.label || s.site;
 
@@ -171,7 +171,7 @@ function WebLogin({ s, verify }: { s: LiveSite; verify: boolean }) {
   const check = useCallback(
     async (manual: boolean) => {
       if (connected) return;
-      if (!s.member_url) {
+      if (!canCheckSession(s)) {
         if (manual) setCheckMsg(NO_MEMBER_TEXT);
         return;
       }

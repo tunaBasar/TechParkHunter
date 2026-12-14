@@ -12,7 +12,7 @@ const WebView = RNWebView as unknown as React.ComponentType<AndroidWebViewProps>
 
 export const hiddenSupported = Platform.OS !== 'web';
 
-type Job = { url: string; inject: string; resolve: (m: Record<string, unknown> | null) => void; timer: ReturnType<typeof setTimeout>; status?: number; navs: string[] };
+type Job = { url: string; inject: string; resolve: (m: Record<string, unknown> | null) => void; timer: ReturnType<typeof setTimeout>; status?: number; navs: string[]; last?: Record<string, unknown> };
 
 export function useHiddenPage() {
   const [cur, setCur] = useState<{ url: string; inject: string; n: number } | null>(null);
@@ -45,7 +45,11 @@ export function useHiddenPage() {
       new Promise<Record<string, unknown> | null>((resolve) => {
         if (!hiddenSupported || !mounted.current) return resolve(null);
         if (job.current) finish(null);
-        const timer = setTimeout(() => finish(null), timeoutMs);
+        // Zaman aşımı: oturum yoklamasının son ara durumu (varsa) karara girer.
+        const timer = setTimeout(() => {
+          const last = job.current?.last;
+          finish(last ? { ...last, timeout: true, settled: false } : null);
+        }, timeoutMs);
         job.current = { url, inject, resolve, timer, navs: [] };
         n.current += 1;
         setCur({ url, inject, n: n.current });
@@ -65,6 +69,8 @@ export function useHiddenPage() {
           domStorageEnabled
           setSupportMultipleWindows={false}
           injectedJavaScript={cur.inject}
+          // Oturum yoklaması belge başında da verilir: yükleme hiç bitmeyen sayfada da çalışsın (betik çift çalışmaz).
+          injectedJavaScriptBeforeContentLoaded={cur.inject.includes('__tphProbe') ? cur.inject : undefined}
           onShouldStartLoadWithRequest={(r) => {
             const ok = decideNav(r.url).allow;
             // Uygulamaya geçiş (intent://, voyager://) engellenir; o anki ana belge adresi kanıttır.
@@ -79,7 +85,13 @@ export function useHiddenPage() {
             try {
               const m = JSON.parse(e.nativeEvent.data) as Record<string, unknown>;
               const st = job.current?.status;
-              if (m && typeof m === 'object' && typeof m.url === 'string' && !/^about:/i.test(m.url)) finish(st ? { ...m, status: st } : m);
+              if (!m || typeof m !== 'object' || typeof m.url !== 'string' || /^about:/i.test(m.url)) return;
+              // Ara durum: saklanır, iş sürer.
+              if (m.interim === true) {
+                if (job.current) job.current.last = st ? { ...m, status: st } : m;
+                return;
+              }
+              finish(st ? { ...m, status: st } : m);
             } catch {
               // yok say
             }

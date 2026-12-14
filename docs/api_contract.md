@@ -1070,3 +1070,12 @@ Kullanıcının ana CV dosyası (`application/pdf`); yoksa 404 `{"detail": "Önc
 - Karar gevşetildi: "oturum açık" için son adresin üye sayfasıyla tam eşit olması aranmaz; aynı site, giriş ya da
   doğrulama adresi değil, görünür şifre alanı ve giriş formu yok, sayfa yerleşti, tanımlıysa oturum çerezi var.
   Görünür e-posta alanı tek başına "oturum yok" sayılmaz.
+
+## Oturum işaretleri ve ara durum (2026-12-14 16:35)
+
+- `GET /api/live/sites` öğelerine `marker_check` (nesne|null) eklendi: `{url, logged_out: [{name, selector|text}],
+  logged_in: [...]}`. member_url olmayan sitede telefon `url`'i açar; text Türkçe karakterleri katlanmış küçük harftir.
+  Karar: oturumlu işaret var ve oturumsuz yok → açık; tersi → yok; ikisi/hiçbiri → bilinmiyor. Yalnız kariyernet.
+- `POST /api/live/check-log` isteğe bağlı `markers` (`"in:<ad>"|"out:<ad>"`, en çok 12; başka biçim düşer);
+  `GET` kayıtlarında `markers` listesi. Yeni `reason`: `markers_out|markers_mixed|no_markers`.
+- Yoklama her 1,5 sn ara durum yollar; zaman aşımında son ara durum karara girer. Doğrulama yalnız görünür öğeyle.
