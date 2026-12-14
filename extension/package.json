@@ -8,7 +8,7 @@
     "dev": "npm run engine && wxt",
     "build": "npm run engine && wxt build",
     "build:firefox": "npm run engine && wxt build -b firefox --mv3",
-    "zip": "wxt zip",
+    "zip": "npm run engine && wxt zip",
     "zip:firefox": "wxt zip -b firefox --mv3",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
