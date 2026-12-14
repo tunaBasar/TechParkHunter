@@ -862,3 +862,26 @@ alt sayfa (yarım ekran) açılır, konuşma orada; köşedeki "Tam ekran" simge
 - Sürüm 1.5.4 / versionCode 20. Erişilebilirlik: balon etiketi "Asistan", rol button. Testler: dokunma alt sayfayı
   açar, sürükleme açmaz ve konumu kaydeder, kenara yapışma hesabı, gizlenme koşulları, ilan otomatik bağlama, ayar kapalıyken
   balon yok.
+
+## Site profilleri: LinkedIn, Indeed, Kariyer.net (2026-12-14 11:20)
+
+Amaç: kullanıcının bu sitelerdeki profilini Hayat Belgesinden doldurmasını kolaylaştırmak ve CV'yi yüklemek. Kurallar:
+olgular yalnız Hayat Belgesinden (uydurma yok), KAYDET/GÖNDER düğmesine motor BASMAZ (kullanıcı basar), parola/TC alanı
+yok, pazarlama kutuları boş, yapay zeka çağrısı yalnız kullanıcı "Hazırla"ya basınca (site başına tek çağrı).
+- Sunucu: `POST /api/profiles/{site}/prepare` (site: linkedin | indeed | kariyernet) tek çağrı (görev `cv`
+  yönlendirmesiyle, yeni görev açılmaz), çıktı site alanlarına göre JSON: linkedin {headline <=220, about <=2600,
+  experiences[{title, company, start, end, description <=2000}], education[{school, degree, field, start, end}],
+  skills[<=50]}, indeed {headline, summary, experiences, education, skills}, kariyernet {ozet/hakkimda, deneyimler,
+  egitim, yetenekler, yabanci_diller}. finalize_text ile grounding ve üslup denetimi; sınırlar kodda kesilir.
+  `GET /api/profiles/{site}` son hazırlanan paketi döner (kullanıcı başına saklanır), `DELETE` siler. Sağlayıcı
+  sınırı ya da yok: mevcut 409 biçimi. CV dosyası: kullanıcının ana CV'si (mevcut CV üretim/önbellek yolu, yoksa
+  "Önce CV oluştur" nedeni).
+- Motor: yeni `profileFill(pack, site)` modu. Profil düzenleme sayfalarında görünen alanları etiket/aria/placeholder ile
+  eşleştirip doldurur (başlık, özet, beceri girişi), dosya girişine CV'yi ekler; deneyim/eğitim gibi çoklu kayıt
+  formlarında yalnız açık olan formu doldurur, yeni kayıt açmak için düğmeye basmaz. Kaydet/Gönder/Save/Submit/
+  Paylaş/Post düğmelerine asla dokunmaz (safe.ts denetimi bu modda da geçerli). Doldurduğu ve dolduramadığı
+  alanları döner. ENGINE_VERSION yükselir, `npm run build` mobil üretilmiş dosyayı günceller; eklenti de aynı motoru
+  kullanır.
+- Mobil (asistan balonu işinden SONRA): Ben altında "Site profilleri": site seçimi, "Hazırla" (tek çağrı, maliyet
+  satırı), alan alan metinler ve her birinde Kopyala, "Siteyi aç" (uygulama içi tarayıcıda profil düzenleme sayfası,
+  açılınca motor profileFill çalışır ve "N alan dolduruldu, kaydetmeyi sen yap" satırı), CV yükleme ipucu.
