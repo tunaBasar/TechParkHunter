@@ -803,3 +803,27 @@ bağımsız inceleme çağrısı EKLENMEZ (kullanıcı Claude harcamasına duyar
 Ön yazı ve form cevapları için yalnız kod denetimleri ve koşullu tek yeniden yazım (3+ cümle düştüyse) kalır. Bağımsız
 inceleme yalnız kampanya e-postalarında, kullanıcının istediği gibi. Kodlama çalışanları başka bir hesapta çalışır;
 yasak yalnız kullanıcının uygulamadaki sağlayıcısı içindir.
+
+## Uygulama içi asistan (2026-12-14 10:20)
+
+Kullanıcı Claude Desktop'ta yaptığı sohbeti uygulamada istiyor: "bu ilana başvurayım mı", "bu soruya ne yazayım",
+"dönen maillere bak". Kullanıcının kendi sağlayıcısıyla, yalnız kullanıcı mesaj gönderince çağrı (mesaj başına tek çağrı).
+- Görev: `TASKS`'a `assistant` eklenir; yönlendirme ekranında atanabilir, atanmamışsa `evaluate`'in sağlayıcısı kullanılır.
+  WRITING_TASKS'a girmez ama yazım kuralları (style_rules) sistem metnine eklenir; Hayat Belgesi ilgili parçaları
+  (KNOWLEDGE) ve Arama Profili girer. ProviderLimited ve sağlayıcı yok durumları mevcut 409 biçimiyle döner.
+- Bağlam (sunucu kurar, kısa tutar): seçili ilan varsa başlık, firma, konum, açıklamanın ilk 3000 karakteri, fit puanı
+  ve gerekçesi; son 15 başvuru (firma, rol, aşama, tarih); son 10 gelen cevap ya da geri dönüş (firma, konu, ilk 300
+  karakter, tarih; e-posta adresleri maskelenir); arama planı özeti. Parolalar, TC, sırlar, çerezler ASLA girmez.
+- Uçlar: `POST /api/assistant/messages {thread_id?, job_id?, text}` -> `{thread_id, message: {id, role, text,
+  created_at}}`; `GET /api/assistant/threads` (son 30, başlık ilk kullanıcı mesajından 60 karakter, job_id, updated_at);
+  `GET /api/assistant/threads/{id}`; `DELETE /api/assistant/threads/{id}`. Konuşma geçmişinden son 12 mesaj gönderilir.
+  Kullanıcı başına tph.db tabloları `assistant_threads`, `assistant_messages`. Metin en çok 4000 karakter (400).
+- Sistem istemi: Türkçe cevap (kullanıcı başka dilde yazarsa o dil), kısa ve somut, yalnız verilen bağlamdaki olgular,
+  bilmediğini söyler; başvuru ya da e-posta GÖNDERMEZ, gönderilecek metin isterse taslak verir; "başvurayım mı"
+  sorusunda evet/hayır/belki ile başlar ve 2-3 gerekçe; form sorusu cevaplarında Hayat Belgesi dışı olgu yok.
+- Mobil: Ben altında "Asistan" satırı ve ilan detayında küçük "Asistana sor" düğmesi (ilanı bağlam olarak bağlar,
+  üstte ilan çipi). Ekran: sohbet listesi, giriş kutusu, Gönder, yazıyor göstergesi, asistan mesajında Kopyala.
+  Üstte "Yeni sohbet" ve geçmiş sohbetler listesi (sil). Sınır doluysa sunucunun Türkçe nedeni tek satır. Boş
+  ekranda 3 öneri çipi: "Bu ilana başvurayım mı?" (ilan bağlıysa), "Gelen cevaplara bak", "Bu hafta neye odaklanayım?".
+  Açık mor tema, sade, emoji yok.
+- Testler sahte sağlayıcıyla; gerçek sağlayıcı ÇAĞRILMAZ (bkz. "Claude harcaması yasak").
