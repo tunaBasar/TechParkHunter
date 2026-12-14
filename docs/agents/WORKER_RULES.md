@@ -991,3 +991,28 @@ doğrulanır (logged_out işaretleri var, logged_in işaretleri yok). Oturumlu i
 check-log kaydına hangi işaretlerin bulunduğu (yalnız işaret adı, sayfa metni değil) eklenir; koordinatör kullanıcı
 denedikten sonra kayıttan doğrular. Sayfa JS ile çiziliyorsa yerleşmeyi bekle (settled). Testler: oturumsuz fikstür
 oturum yok, sentetik oturumlu fikstür oturum açık, karışık fikstür bilinmiyor.
+
+## Konum şartı puanı düşürür; kapalı kaynak ilanları gizlenir (2026-12-14 16:47)
+
+Kullanıcı: "BeyondTrust ilanı aslında İngiltere'de yaşamayı gerektiriyor ('halihazırda İngiltere'de mi yaşıyorsun'
+diye soruyor). Bunların puanı bir anda düşmeli. WWR gibi kaynakları kapatınca o ilanlar uygulamada gösterilmesin,
+yapay zeka da dikkate almasın."
+A) Konum/ikamet/çalışma izni şartı (hat `location-gate`):
+- Kullanıcının ülkesi ve izinleri kendi verisinden: Arama Profili/arama planı konumları, Başvuran bilgileri (çalışma
+  izni, taşınma isteği). Hiçbir ülke kodda gömülü değil.
+- İlandaki şart: (1) kodla, yapay zekasız: açıklama ve başlıkta "must be based/located/reside in X", "X only",
+  "X residents", "right to work in X", "eligible to work in X", "not able to sponsor", "US/UK/EU/Canada only",
+  saat dilimi şartı ("within UTC-5..-8") vb. kalıplar; ülke/bölge adları normalize. (2) değerlendirme çağrısının mevcut
+  JSON çıktısına `location_requirement {regions: [...], residence: bool, work_permit: bool, timezone: str|null}` alanı
+  eklenir (yeni çağrı YOK). (3) başvuru formunda motorun gördüğü "Are you currently living in X / located in X /
+  authorized to work in X" soruları da sinyal olarak ilan kaydına yazılır (fill-context/answers yolu, yeni çağrı yok).
+- Karar kodda: şart var ve kullanıcının ülkesi/izni karşılamıyor (ve kullanıcı o ülkeye taşınmaya açık değil) ise
+  puan en çok 15, karar "Uygun değil", gerekçe satırı "İngiltere'de yaşama şartı" gibi Türkçe. Şart belirsizse puan
+  düşmez, yalnız uyarı satırı. Mevcut değerlendirilmiş ilanlara yapay zekasız geri dönük uygulama (kod kalıpları ve
+  kayıtlı form sinyalleri), sıralama ve Bugün buna göre güncellenir.
+B) Kapalı kaynak (hat `disabled-sources`):
+- Platformlar'da kapatılan kaynağın ilanları Bugün'de, aramada ve listelerde gösterilmez (silinmez; kaynak yeniden
+  açılınca geri gelir). Başvuru yapılmış/kuyrukta/kaydedilmiş ilanlar Başvurularım'da kalır.
+- Değerlendirme kuyruğu kapalı kaynak ilanlarını almaz, sürmekte olan değerlendirmeden çıkarır; toplama da o kaynağı
+  çalıştırmaz. Asistan bağlamına da girmez. Mobil kaynak aç/kapa sonrası ilan listesi tazelenir.
+Testler her iki hatta; gerçek yapay zeka çağrısı yok.
