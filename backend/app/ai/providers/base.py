@@ -9,7 +9,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-TASKS = ("evaluate", "cv", "cover_letter", "answers", "outreach", "alerts", "enrich", "validate")
+TASKS = ("evaluate", "cv", "cover_letter", "answers", "outreach", "alerts", "enrich", "validate",
+         "assistant")
+# Atanmamış görev bu görevin sağlayıcısını kullanır.
+TASK_FALLBACK = {"assistant": "evaluate"}
 
 
 class ProviderError(Exception):

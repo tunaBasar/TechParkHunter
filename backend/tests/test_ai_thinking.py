@@ -36,14 +36,14 @@ def test_catalog_schema():
     for p in data["providers"]:
         assert p["label"] and p["note"]
         assert p["sources"] and all(u.startswith("https://") for u in p["sources"])
-        assert set(p["tasks"]) == set(TASKS) and len(p["tasks"]) == 8
+        assert set(p["tasks"]) == set(TASKS) and len(p["tasks"]) == 9
         for t, r in p["tasks"].items():
             assert r["model"] and r["thinking"] in LEVELS
             assert r["reason"].strip() and "(" not in r["reason"] and "—" not in r["reason"]
         th_by = {t: r["thinking"] for t, r in p["tasks"].items()}
         assert th_by == {"cv": "high", "cover_letter": "high", "evaluate": "medium",
                          "validate": "medium", "enrich": "medium", "answers": "low",
-                         "outreach": "low", "alerts": "off"}
+                         "outreach": "low", "alerts": "off", "assistant": "medium"}
 
 
 def test_catalog_models_kept():

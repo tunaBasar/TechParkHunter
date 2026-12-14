@@ -91,7 +91,7 @@ Ayar anahtarları (varsayılanlar): `ai_eval_threshold` (40),
 | POST | `/api/ai/providers` | `{"type": "anthropic"\|"openai"\|"gemini", "mode": "api_key"\|"cli", "label", "secret": "..."}` |
 | POST | `/api/ai/providers/{id}/test` | bağlantı denemesi |
 | DELETE | `/api/ai/providers/{id}` | siler |
-| GET/PUT | `/api/ai/routing` | GET: `{"evaluate": id\|null, "cv": ..., "cover_letter": ..., "answers": ..., "outreach": ..., "alerts": ..., "enrich": ..., "validate": ..., "models": {görev: model\|null, 8 görev}, "thinking": {görev: "off"\|"low"\|"medium"\|"high"\|null, 8 görev}}`. PUT gövdesi `{görev: id\|null}` (eski biçim) ve isteğe bağlı `"models"` ile `"thinking"`; GET yanıtı olduğu gibi PUT'a verilebilir. Yanıt GET ile aynı biçimdedir. Bkz. "Görev bazlı model" ve "Düşünme seviyesi" |
+| GET/PUT | `/api/ai/routing` | GET: `{"evaluate": id\|null, "cv": ..., "cover_letter": ..., "answers": ..., "outreach": ..., "alerts": ..., "enrich": ..., "validate": ..., "assistant": ..., "models": {görev: model\|null, 9 görev}, "thinking": {görev: "off"\|"low"\|"medium"\|"high"\|null, 9 görev}}`. `assistant` atanmamışsa (null) asistan `evaluate`'in sağlayıcısını, modelini ve düşünme seviyesini kullanır. PUT gövdesi `{görev: id\|null}` (eski biçim) ve isteğe bağlı `"models"` ile `"thinking"`; GET yanıtı olduğu gibi PUT'a verilebilir. Yanıt GET ile aynı biçimdedir. Bkz. "Görev bazlı model" ve "Düşünme seviyesi" |
 | POST | `/api/ai/routing/preset` | `{"provider_id": id, "tasks": [...]?}` önerilen model ve düşünme seviyesini uygular, GET biçiminde döner. Bilinmeyen sağlayıcı 404, bilinmeyen görev 400 |
 | GET | `/api/ai/recommendations` | sağlayıcı başına görev bazlı model + düşünme önerisi (giriş ister). Bkz. "Düşünme seviyesi" |
 | POST | `/api/jobs/{id}/evaluate` | yapay zeka uyum puanı (50 + artı/eksi döküm, puansız notlar, karar) |
@@ -920,3 +920,61 @@ de aynı dosyayı kullanır) ve bir daha önerilmez.
   (linkedin, indeed, kariyer.net, greenhouse, lever, ashby, workable, remoteok, weworkremotely, youthall, jobgether ve benzerleri,
   `app/jobs/company_domain.py` `BOARD_DOMAINS`) firma alanı sayılmaz, `null` döner. Kariyer.net'in "firma sitesinden başvur"
   bağlantısı `apply_url` olarak kaydedildiği için aynı yoldan gelir.
+
+## Uygulama içi asistan (`assistant-backend`, 2026-12-14)
+
+Kullanıcının kendi sağlayıcısıyla sohbet. Yalnız kullanıcı mesaj gönderince ve mesaj başına TEK sağlayıcı çağrısı.
+Görev `assistant` (`/api/ai/routing`); atanmamışsa `evaluate`'in sağlayıcısı kullanılır. Sistem metnine güvenlik
+kuralları, Arama Profili, Hayat Belgesinin ilgili parçaları ve yazım kuralları girer. Sunucunun kurduğu bağlam:
+seçili ilan (başlık, firma, konum, açıklamanın ilk 3000 karakteri, uyum puanı ve gerekçesi), son 15 başvuru
+(firma, rol, aşama, tarih), son 10 gelen cevap ya da geri dönen mail (firma, konu, ilk 300 karakter, tarih),
+arama planı özeti. E-posta adresleri maskelenir (`i***@ornek.com`); parola, TC, sır, çerez girmez.
+Konuşmadan yeni mesajla birlikte son 12 mesaj gönderilir. Kullanıcı başına tph.db tabloları `assistant_threads`,
+`assistant_messages`.
+
+### `POST /api/assistant/messages`
+
+```json
+{"thread_id": null, "job_id": "manual_3f2a9c1b7d4e", "text": "Bu ilana başvurayım mı?"}
+```
+
+`thread_id` boş ya da yoksa yeni sohbet açılır (başlık: ilk mesajın ilk 60 karakteri). `job_id` isteğe bağlı;
+verilmezse sohbetin bağlı ilanı kullanılır. Yanıt 200:
+
+```json
+{"thread_id": "9b1c0e5f6a7d4c3b8e2f1a0d9c8b7a6e",
+ "message": {"id": 42, "role": "assistant", "text": "Evet. 1) Python ve FastAPI deneyimin ilanla örtüşüyor...",
+             "created_at": "2026-12-14T07:30:00+00:00"}}
+```
+
+Hatalar (`{"detail": "Türkçe neden"}`): metin boş ya da 4000 karakterden uzun 400; bilinmeyen `thread_id` ya da
+`job_id` 404; sağlayıcı atanmamış ya da kullanım sınırında 409 (mevcut biçim, sağlayıcı çağrılmaz, hiçbir şey
+kaydedilmez); sağlayıcı hatası 502. Hata durumunda kullanıcı mesajı kaydedilmez, istemci yeniden gönderebilir.
+
+### `GET /api/assistant/threads`
+
+Son 30 sohbet, en son güncellenen önce:
+
+```json
+[{"id": "9b1c0e5f6a7d4c3b8e2f1a0d9c8b7a6e", "title": "Bu ilana başvurayım mı?",
+  "job_id": "manual_3f2a9c1b7d4e", "updated_at": "2026-12-14T07:30:00+00:00"}]
+```
+
+### `GET /api/assistant/threads/{id}`
+
+```json
+{"id": "9b1c0e5f6a7d4c3b8e2f1a0d9c8b7a6e", "title": "Bu ilana başvurayım mı?", "job_id": "manual_3f2a9c1b7d4e",
+ "updated_at": "2026-12-14T07:30:00+00:00",
+ "messages": [{"id": 41, "role": "user", "text": "Bu ilana başvurayım mı?", "created_at": "2026-12-14T07:29:58+00:00"},
+              {"id": 42, "role": "assistant", "text": "Evet. ...", "created_at": "2026-12-14T07:30:00+00:00"}]}
+```
+
+Yoksa 404.
+
+### `DELETE /api/assistant/threads/{id}`
+
+`{"ok": true}`; yoksa 404. Sohbet ve mesajları silinir.
+
+### Gelen kutusu `outreach_inbox.snippet`
+
+Yeni sütun: cevap gövdesinin ilk 300 karakteri (adresler `[e-posta]` ile değiştirilmiş). Eski kayıtlarda boş.

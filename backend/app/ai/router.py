@@ -18,7 +18,9 @@ logger = logging.getLogger(__name__)
 WRITING_TASKS = {"cv", "cover_letter", "answers", "outreach"}
 # Arama Profili tüm görevlere girer; doğrulayıcı yalnızca Hayat Belgesine bakar.
 PROFILE_TASKS = set(TASKS) - {"validate"}
-KNOWLEDGE_TASKS = {"evaluate", "cv", "cover_letter", "answers", "outreach"}
+KNOWLEDGE_TASKS = {"evaluate", "cv", "cover_letter", "answers", "outreach", "assistant"}
+# Yazım görevi değil ama yazım kuralları sistem metnine girer (taslak isteyebilir).
+STYLE_RULE_TASKS = {"assistant"}
 KNOWLEDGE_CHUNKS = 10
 # Değerlendirmenin sabit sistem metnine giren Hayat Belgesi üst sınırı (karakter).
 EVAL_KNOWLEDGE_MAX = 30000
@@ -108,6 +110,10 @@ def build_system(task: str, system: str, prompt: str, lang: str | None = None,
         block = examples_block(task, lg)
         if block:
             parts.append(block)
+    elif task in STYLE_RULE_TASKS:
+        from app.ai.style.checker import style_rules
+
+        parts.append(style_rules(lang or "tr"))
     parts.append("GÖREV:\n" + system)
     return "\n\n---\n\n".join(parts)
 

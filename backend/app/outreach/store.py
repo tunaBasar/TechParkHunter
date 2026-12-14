@@ -86,6 +86,9 @@ def init(db_path: str | None = None) -> None:
         for col in ("campaign", "review", "draft_source"):
             if col not in cols:
                 c.execute(f"ALTER TABLE outreach_queue ADD COLUMN {col} TEXT DEFAULT ''")
+        icols = {r[1] for r in c.execute("PRAGMA table_info(outreach_inbox)")}
+        if "snippet" not in icols:  # gelen cevabın ilk 300 karakteri (asistan bağlamı)
+            c.execute("ALTER TABLE outreach_inbox ADD COLUMN snippet TEXT DEFAULT ''")
 
 
 def _row(r: sqlite3.Row | None) -> dict | None:

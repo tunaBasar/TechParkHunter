@@ -71,6 +71,11 @@
           "model": "sonnet",
           "thinking": "medium",
           "reason": "Üretilen metindeki her iddiayı yalnızca Hayat Belgesine göre denetler, ilana bakmaz. Belgede olmayan ya da abartılan iddiayı yakalamak için orta düşünme yeter."
+        },
+        "assistant": {
+          "model": "sonnet",
+          "thinking": "medium",
+          "reason": "Uygulama içi asistan: ilan, başvuru ve gelen cevaplar hakkında kısa sohbet. Değerlendirmeyle aynı dengeli ayar, mesaj başına tek çağrı."
         }
       }
     },
@@ -124,6 +129,11 @@
           "model": "claude-sonnet-5-5",
           "thinking": "medium",
           "reason": "Üretilen metindeki her iddiayı yalnızca Hayat Belgesine göre denetler, ilana bakmaz. Belgede olmayan ya da abartılan iddiayı yakalamak için orta düşünme yeter."
+        },
+        "assistant": {
+          "model": "claude-sonnet-5-5",
+          "thinking": "medium",
+          "reason": "Uygulama içi asistan: ilan, başvuru ve gelen cevaplar hakkında kısa sohbet. Değerlendirmeyle aynı dengeli ayar, mesaj başına tek çağrı."
         }
       }
     },
@@ -176,6 +186,11 @@
           "model": "gpt-6.2-sol",
           "thinking": "medium",
           "reason": "Üretilen metindeki her iddiayı yalnızca Hayat Belgesine göre denetler, ilana bakmaz. Belgede olmayan ya da abartılan iddiayı yakalamak için orta düşünme yeter."
+        },
+        "assistant": {
+          "model": "gpt-6.2-sol",
+          "thinking": "medium",
+          "reason": "Uygulama içi asistan: ilan, başvuru ve gelen cevaplar hakkında kısa sohbet. Değerlendirmeyle aynı dengeli ayar, mesaj başına tek çağrı."
         }
       }
     },
@@ -228,6 +243,11 @@
           "model": "gpt-6.2-sol",
           "thinking": "medium",
           "reason": "Üretilen metindeki her iddiayı yalnızca Hayat Belgesine göre denetler, ilana bakmaz. Belgede olmayan ya da abartılan iddiayı yakalamak için orta düşünme yeter."
+        },
+        "assistant": {
+          "model": "gpt-6.2-sol",
+          "thinking": "medium",
+          "reason": "Uygulama içi asistan: ilan, başvuru ve gelen cevaplar hakkında kısa sohbet. Değerlendirmeyle aynı dengeli ayar, mesaj başına tek çağrı."
         }
       }
     },
@@ -281,6 +301,11 @@
           "model": "gemini-3.5-flash-lite",
           "thinking": "medium",
           "reason": "Üretilen metindeki her iddiayı yalnızca Hayat Belgesine göre denetler, ilana bakmaz. Belgede olmayan ya da abartılan iddiayı yakalamak için orta düşünme yeter. Ücretsiz katmanda bu modelin günlük sınırı daha yüksektir."
+        },
+        "assistant": {
+          "model": "gemini-3.5-flash-lite",
+          "thinking": "medium",
+          "reason": "Uygulama içi asistan: ilan, başvuru ve gelen cevaplar hakkında kısa sohbet. Değerlendirmeyle aynı dengeli ayar, mesaj başına tek çağrı."
         }
       }
     },
@@ -335,6 +360,11 @@
           "model": "gemini-3.5-flash-lite",
           "thinking": "medium",
           "reason": "Üretilen metindeki her iddiayı yalnızca Hayat Belgesine göre denetler, ilana bakmaz. Belgede olmayan ya da abartılan iddiayı yakalamak için orta düşünme yeter. Ücretsiz katmanda bu modelin günlük sınırı daha yüksektir."
+        },
+        "assistant": {
+          "model": "gemini-3.5-flash-lite",
+          "thinking": "medium",
+          "reason": "Uygulama içi asistan: ilan, başvuru ve gelen cevaplar hakkında kısa sohbet. Değerlendirmeyle aynı dengeli ayar, mesaj başına tek çağrı."
         }
       }
     }

@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from app.ai.providers.api import AnthropicAPIProvider, GeminiAPIProvider, OpenAIAPIProvider
-from app.ai.providers.base import (TASKS, Provider, ProviderError, ProviderLimited,
+from app.ai.providers.base import (TASK_FALLBACK, TASKS, Provider, ProviderError, ProviderLimited,
                                    ProviderNotConfigured, redact)
 from app.ai.providers.presets import preset_model, preset_thinking
 from app.ai.providers.thinking import LEVELS
@@ -106,7 +106,7 @@ class ProviderRegistry:
     def limit_for_task(self, task: str) -> ProviderLimited | None:
         """Görevin sağlayıcısı sınırdaysa ProviderLimited (çağrı yapmadan), değilse None."""
         try:
-            pid = self.routing().get(task)
+            pid = self.routing().get(self.effective_task(task))
             rec = self.get(pid) if pid else None
         except Exception:  # noqa: BLE001 - sınır bilgisi okunamıyorsa işi engelleme
             return None
@@ -167,6 +167,13 @@ class ProviderRegistry:
             rows = c.execute("SELECT task, provider_id FROM ai_routing").fetchall()
         current = {r["task"]: r["provider_id"] for r in rows}
         return {t: current.get(t) for t in TASKS}
+
+    def effective_task(self, task: str) -> str:
+        """Atanmamış görevde yedek görev (asistan -> değerlendirme); atanmışsa görevin kendisi."""
+        fb = TASK_FALLBACK.get(task)
+        if fb and not self.routing().get(task):
+            return fb
+        return task
 
     def routing_models(self) -> dict[str, str | None]:
         with connect(self.db_path) as c:
@@ -288,8 +295,11 @@ class ProviderRegistry:
     def for_task(self, task: str) -> tuple[dict, Provider]:
         if task not in TASKS:
             raise ValueError(f"Bilinmeyen görev: {task}")
+        asked = task
+        task = self.effective_task(task)
         pid = self.routing().get(task)
         if not pid:
+            task = asked
             raise ProviderNotConfigured(
                 f"'{task}' görevi için yapay zeka sağlayıcısı atanmamış. "
                 "Ayarlar > Sağlayıcılar bölümünden bir sağlayıcı ekleyip atayın.")

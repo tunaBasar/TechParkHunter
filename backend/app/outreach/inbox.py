@@ -67,6 +67,20 @@ def classify(msg, our_addresses: set[str], domains: dict[str, str] | None = None
     return info
 
 
+def body_snippet(msg, limit: int = 300) -> str:
+    """Düz metin gövdenin ilk `limit` karakteri (asistan bağlamı için; e-postalar maskelenir)."""
+    try:
+        part = msg.get_body(preferencelist=("plain",)) if hasattr(msg, "get_body") else None
+        text = part.get_content() if part is not None else ""
+        if not text and not msg.is_multipart():
+            payload = msg.get_payload(decode=True) or b""
+            text = payload.decode(msg.get_content_charset() or "utf-8", "replace")
+    except Exception:  # noqa: BLE001 - bozuk gövde özet dışı kalır
+        return ""
+    text = EMAIL_RE.sub("[e-posta]", " ".join(str(text).split()))
+    return text[:limit]
+
+
 def _failed_recipient(msg, ours: set[str]) -> str:
     cands: list[str] = []
     for h in ("X-Failed-Recipients",):
@@ -170,9 +184,10 @@ def process_messages(msgs: list, outbox: Path) -> dict:
             record_bounce(outbox, addr, f"gelen kutusu {store.today()}")
         counts[kind] += 1
         with connect() as c:
-            c.execute("INSERT OR IGNORE INTO outreach_inbox VALUES (?,?,?,?,?,?,?)",
+            c.execute("INSERT OR IGNORE INTO outreach_inbox (message_id, kind, address, item_id, subject, "
+                      "received_at, processed_at, snippet) VALUES (?,?,?,?,?,?,?,?)",
                       (info["message_id"], kind, addr, item["id"] if item else None, info["subject"][:200],
-                       str(msg.get("Date", "")), stamp))
+                       str(msg.get("Date", "")), stamp, body_snippet(msg) if kind == "reply" else ""))
     return counts
 
 
