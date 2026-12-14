@@ -584,3 +584,18 @@ export const PrepareResult = z
   })
   .loose();
 export type PrepareResult = z.infer<typeof PrepareResult>;
+
+// --- asistan ---------------------------------------------------------------------
+export const AssistantMessage = z.object({ id: id, role: z.string(), text: str(), created_at: str() });
+export const AssistantReply = z.object({ thread_id: id, message: AssistantMessage });
+export const AssistantThreadItem = z.object({ id: id, title: str(), job_id: id.nullish().transform((v) => v ?? null), updated_at: str() });
+export const AssistantThreads = z.array(AssistantThreadItem);
+export const AssistantThread = z.object({
+  id: id,
+  title: str(),
+  job_id: id.nullish().transform((v) => v ?? null),
+  messages: z.array(AssistantMessage).nullish().transform((v) => v ?? []),
+});
+export type AssistantMessage = z.infer<typeof AssistantMessage>;
+export type AssistantThreadItem = z.infer<typeof AssistantThreadItem>;
+export type AssistantThread = z.infer<typeof AssistantThread>;

@@ -75,6 +75,7 @@ function RootStack() {
           <Stack.Screen name="ayarlar" options={{ title: 'Ayarlar' }} />
           <Stack.Screen name="hesap" options={{ title: 'Hesap' }} />
           <Stack.Screen name="arkadaslar" options={{ title: 'Arkadaşlar' }} />
+          <Stack.Screen name="asistan" options={{ title: 'Asistan' }} />
           <Stack.Screen name="web-giris/[site]" options={{ title: 'Giriş', gestureEnabled: false }} />
           <Stack.Screen name="bildirimler" options={{ title: 'Bildirimler' }} />
           <Stack.Screen name="kampanya" options={{ title: 'Teknokent kampanyası' }} />

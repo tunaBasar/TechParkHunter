@@ -200,6 +200,7 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
             {link && !/^mailto:/i.test(link) ? (
               <Button small kind="ghost" icon="open-outline" title="İlana git" onPress={() => void Linking.openURL(link)} />
             ) : null}
+            <Button small kind="ghost" icon="chatbubble-outline" title="Asistana sor" onPress={() => router.push({ pathname: '/asistan', params: { job: String(j.id) } } as never)} />
             {emailChannel ? null : <Button small kind="ghost" title="İK'ya yaz" onPress={() => setAskHr(true)} />}
             <Button small kind="ghost" title="Geç" onPress={() => setAskSkip(true)} accessibilityLabel="İlanı geç" />
           </Row>

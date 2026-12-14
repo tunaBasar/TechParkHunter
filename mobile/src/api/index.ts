@@ -52,6 +52,17 @@ export const api = {
     put: (name: string, value: string) => send('PUT', `/secrets/${encodeURIComponent(name)}`, S.Secret, { value }),
   },
   importZip: (f: UploadFile) => request('POST', '/import', S.ImportResult, { form: fileForm(f) }),
+  assistant: {
+    send: (d: { text: string; thread_id?: string | number | null; job_id?: string | number | null }) => {
+      const body: Record<string, unknown> = { text: d.text };
+      if (d.thread_id != null) body.thread_id = d.thread_id;
+      if (d.job_id != null) body.job_id = d.job_id;
+      return request('POST', '/assistant/messages', S.AssistantReply, { body, timeoutMs: 180_000 });
+    },
+    threads: () => get('/assistant/threads', S.AssistantThreads),
+    thread: (id: string | number) => get(`/assistant/threads/${encodeURIComponent(String(id))}`, S.AssistantThread),
+    remove: (id: string | number) => send('DELETE', `/assistant/threads/${encodeURIComponent(String(id))}`, S.Ok),
+  },
   applications: () => get('/applications', S.Applications),
   activityToday: () => get('/activity/today', S.Activity),
   setApplicationStage: (id: string | number, stage: string, note?: string) =>

@@ -9,6 +9,7 @@ import { space } from '@/theme';
 import { ListRow, Pill, Screen, Section, Txt, type IconName } from '@/ui';
 
 const ITEMS: [Href, string, IconName, string][] = [
+  ['/asistan' as Href, 'Asistan', 'chatbubbles-outline', ''],
   ['/basvuran', 'Başvuran bilgileri', 'id-card-outline', ''],
   ['/kayitli-cevaplar' as Href, 'Kayıtlı cevaplar', 'chatbox-ellipses-outline', ''],
   ['/hayat-belgesi', 'Hayat Belgesi', 'document-text-outline', ''],
