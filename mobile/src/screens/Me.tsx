@@ -12,6 +12,7 @@ const ITEMS: [Href, string, IconName, string][] = [
   ['/asistan' as Href, 'Asistan', 'chatbubbles-outline', ''],
   ['/basvuran', 'Başvuran bilgileri', 'id-card-outline', ''],
   ['/kayitli-cevaplar' as Href, 'Kayıtlı cevaplar', 'chatbox-ellipses-outline', ''],
+  ['/site-profilleri' as Href, 'Site profilleri', 'globe-outline', ''],
   ['/hayat-belgesi', 'Hayat Belgesi', 'document-text-outline', ''],
   ['/profil', 'Arama Profili', 'compass-outline', ''],
   ['/kampanya' as Href, 'Teknokent kampanyası', 'business-outline', ''],
