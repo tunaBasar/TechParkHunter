@@ -17,7 +17,9 @@ LINKEDIN_NOTE = ("LinkedIn oturumu yalnız telefonda kalır; sunucu LinkedIn çe
 # giriş sayfasına yönlendirdiği doğrulandı (2026-12-14). None: doğrulanamadı, oturum hep "bilinmiyor".
 #   linkedin /feed/ -> /uas/login, indeed myjobs /applied -> secure.indeed.com/account/login,
 #   youthall /tr/youth/applications/ -> /login, toptalent /basvurularim -> /Home/Index?ReturnUrl=.
-#   kariyernet, secretcv, anbeankampus: üye sayfaları robots.txt'te yasak, diğer adaylar 404. techcareer: adaylar 404.
+#   secretcv /kariyer-yolu/profil -> /giris-yap, techcareer /account/applications/jobs -> /auth/sign-in,
+#   anbeankampus /ucretsiz-cv-indir/ -> /giris?next=... (302, form).
+#   kariyernet: üye sayfaları robots.txt'te yasak, izinli adaylar (/basvurularim, /favori-ilanlarim) 404; null.
 # session_cookies: güvenilir bilinen oturum çerezi adları (yalnız varlık kontrolü, değer okunmaz).
 SITES: list[dict] = [
     # LinkedIn yalnız telefonda: veri merkezi IP'sinden kullanılan li_at iptal ediliyor (2026-12-09).
@@ -40,13 +42,13 @@ SITES: list[dict] = [
      "cookie_urls": ["https://www.youthall.com"],
      "check_url": "https://www.youthall.com/tr/youth/applications/",
      "server_reachable": True, "phone_collect": False, "check": "server"},
-    # /hesabim robots.txt'te yasak; robots'a uyan oturumlu sayfa bulunamadı.
-    {"site": "secretcv", "member_url": None, "label": "Secretcv", "login_url": "https://www.secretcv.com/giris-yap",
+    # /hesabim robots.txt'te yasak; /kariyer-yolu/profil izinli ve oturumsuz /giris-yap'a yönlenir.
+    {"site": "secretcv", "member_url": "https://www.secretcv.com/kariyer-yolu/profil", "label": "Secretcv", "login_url": "https://www.secretcv.com/giris-yap",
      "cookie_urls": ["https://www.secretcv.com"], "check_url": None,
      "server_reachable": True, "phone_collect": False, "check": "none"},
     # Genç yetenek siteleri: ilanlar sunucuda herkese açık listeden toplanır, oturum yalnız telefonda kalır
     # (uygulama içi başvuru için). Sunucuya çerez gönderilmez. Adresler 2026-12-14 curl ile denendi.
-    {"site": "techcareer", "member_url": None, "label": "Techcareer", "login_url": "https://www.techcareer.net/auth/sign-in",
+    {"site": "techcareer", "member_url": "https://www.techcareer.net/account/applications/jobs", "label": "Techcareer", "login_url": "https://www.techcareer.net/auth/sign-in",
      "cookie_urls": ["https://www.techcareer.net"], "check_url": None,
      "server_reachable": True, "phone_collect": False, "check": "phone",
      "domains": ["techcareer.net"], "store_cookies": False},
@@ -55,7 +57,7 @@ SITES: list[dict] = [
      "cookie_urls": ["https://toptalent.co"], "check_url": None,
      "server_reachable": True, "phone_collect": False, "check": "phone",
      "domains": ["toptalent.co"], "store_cookies": False},
-    {"site": "anbeankampus", "member_url": None, "label": "Anbean Kampüs", "login_url": "https://anbeankampus.co/giris",
+    {"site": "anbeankampus", "member_url": "https://anbeankampus.co/ucretsiz-cv-indir/", "label": "Anbean Kampüs", "login_url": "https://anbeankampus.co/giris",
      "cookie_urls": ["https://anbeankampus.co"], "check_url": None,
      "server_reachable": True, "phone_collect": False, "check": "phone",
      "domains": ["anbeankampus.co"], "store_cookies": False},

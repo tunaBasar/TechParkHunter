@@ -122,8 +122,12 @@ def test_sites_shape_and_auth(client):
     assert by["toptalent"]["member_url"] == "https://toptalent.co/basvurularim"
     assert by["linkedin"]["member_url"] == "https://www.linkedin.com/feed/"
     assert by["linkedin"]["session_cookies"] == ["li_at"]
+    assert by["kariyernet"]["member_url"] is None
+    assert by["secretcv"]["member_url"] == "https://www.secretcv.com/kariyer-yolu/profil"
+    assert by["techcareer"]["member_url"] == "https://www.techcareer.net/account/applications/jobs"
+    assert by["anbeankampus"]["member_url"] == "https://anbeankampus.co/ucretsiz-cv-indir/"
     for name in ("kariyernet", "secretcv", "techcareer", "anbeankampus"):
-        assert by[name]["member_url"] is None and by[name]["session_cookies"] == []
+        assert by[name]["session_cookies"] == []
     for s in data:
         assert s["member_url"] != s["login_url"]
 
