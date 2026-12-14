@@ -51,6 +51,10 @@ DEFAULT_SOURCES = {
          "queries": ["yazılım", "backend"]},
         {"id": "jobgether", "type": "jobgether", "name": "Jobgether", "enabled": False,
          "queries": ["backend developer"]},
+        # Junior kaynakları: liste seviyesi (staj / yeni mezun) kullanıcının arama planından gelir.
+        {"id": "techcareer", "type": "techcareer", "name": "Techcareer.net", "enabled": False},
+        {"id": "toptalent", "type": "toptalent", "name": "Toptalent", "enabled": False},
+        {"id": "anbeankampus", "type": "anbeankampus", "name": "Anbean Kampüs", "enabled": False},
         {"id": "gmail_alerts", "type": "gmail_alerts", "name": "Gmail iş alarmları", "enabled": False,
          "days": 7},
     ],

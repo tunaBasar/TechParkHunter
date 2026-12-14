@@ -15,7 +15,8 @@ BOARD_DOMAINS = frozenset({
     "google.com", "linktr.ee", "bit.ly", "t.co", "forms.gle", "notion.site", "docs.google.com",
     "dayjob.com", "hired.com", "dice.com", "otta.com", "welcometothejungle.com", "himalayas.app",
     "remotive.com", "remotive.io", "workingnomads.com", "jobicy.com", "arc.dev", "turing.com",
-    "toptal.com", "upwork.com", "freelancer.com", "fiverr.com", "kariyer.gov.tr", "iskur.gov.tr",
+    "toptal.com", "techcareer.net", "toptalent.co", "anbeankampus.co", "anbean.co",
+    "coderspace.io", "upwork.com", "freelancer.com", "fiverr.com", "kariyer.gov.tr", "iskur.gov.tr",
 })
 
 _HOST_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")

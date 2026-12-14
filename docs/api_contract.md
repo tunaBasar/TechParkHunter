@@ -537,7 +537,9 @@ Plan nesnesi (kullanıcının DB'sinde, ayar `search_plan`):
   dışında, `levels` intern|entry|junior dışında, `posted_within_days` 1-30 dışında, yer adı boş (yalnız `remote`'ta boş olabilir).
 - `suggest`: `evaluate` görevine atanmış sağlayıcı Arama Profili'nden plan üretir (katı JSON şeması; taşan listeler 8/6'ya
   kırpılır), kaydeder ve planı döner (`source:"ai"`). Sağlayıcı yok: 409 "Yapay zeka sağlayıcısı atanmamış; ...";
-  Arama Profili boş: 409; sağlayıcı geçersiz yanıt/hata: 502 (eski plan bozulmaz).
+  Arama Profili boş: 409; sağlayıcı geçersiz yanıt/hata: 502 (eski plan bozulmaz). Yanıtta ek alan
+  `suggested_sources: string[]`: planın seviyeleri (intern/entry/junior) uyan junior kaynak id'leri (`techcareer`,
+  `toptalent`, `anbeankampus`); kaynaklar açılmaz, kullanıcı Platformlar'dan açar.
 - Arama Profili kaydedilince (`PUT /api/profile/prompt`) plan `stale:true` olur; yeni PUT/suggest `stale:false` yapar.
 
 ### `GET /api/jobs/phone-sources` (plan varsa)

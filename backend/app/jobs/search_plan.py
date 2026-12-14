@@ -161,6 +161,20 @@ SUGGEST_SYSTEM = f"""Kullanıcının Arama Profili'ne bakarak LinkedIn ve Indeed
 Yalnızca JSON döndür."""
 
 
+# Junior kaynakları: planın seviyelerinden biri bunlardaysa kaynak önerilir (Platformlar'da açılır).
+JUNIOR_SOURCES = {
+    "techcareer": ("intern", "entry", "junior"),
+    "toptalent": ("intern", "entry", "junior"),
+    "anbeankampus": ("intern", "entry"),
+}
+
+
+def suggested_sources(plan: dict) -> list[str]:
+    """Planın seviyelerine uyan junior kaynak id'leri (seviye yoksa boş)."""
+    levels = set(plan.get("levels") or [])
+    return [sid for sid, lv in JUNIOR_SOURCES.items() if levels & set(lv)]
+
+
 class NoProfile(Exception):
     pass
 
@@ -194,7 +208,8 @@ async def suggest(run_task=None) -> dict:
                           SUGGEST_SCHEMA, max_tokens=1024)
     if not isinstance(data, dict):
         raise PlanError("Yapay zeka geçerli bir plan döndürmedi.")
-    return save_plan(_clip(data), "ai")
+    plan = save_plan(_clip(data), "ai")
+    return {**plan, "suggested_sources": suggested_sources(plan)}
 
 
 # --- Telefon adresleri ----------------------------------------------------------------------------

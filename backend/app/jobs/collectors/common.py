@@ -74,6 +74,24 @@ def queries_and_locations(src: dict) -> list[tuple[str, str]]:
     return pairs[: int(src.get("max_queries", DEFAULT_MAX_QUERIES))]
 
 
+def plan_levels(src: dict) -> list[str]:
+    """Seviye (intern/entry/junior): kaynak ayarı, yoksa kullanıcının arama planı. Koda gömülü değil."""
+    levels = src.get("levels")
+    if levels is None:
+        try:
+            from app.jobs.search_plan import get_plan
+            levels = get_plan().get("levels") or []
+        except Exception:  # noqa: BLE001  ayar deposu yoksa (test, betik) seviye süzgeci yok
+            levels = []
+    return [str(lv) for lv in levels]
+
+
+def level_paths(src: dict, mapping: dict[str, str]) -> list[str]:
+    """Plan seviyelerinin sitedeki liste yolları; seviye yoksa sitenin tüm junior listeleri."""
+    paths = [mapping[lv] for lv in plan_levels(src) if lv in mapping]
+    return list(dict.fromkeys(paths or mapping.values()))
+
+
 def q(s: str) -> str:
     return quote_plus(s or "")
 
@@ -83,7 +101,8 @@ def ldjson_jobposting(root: Node) -> dict:
     for s in root.find_all("script", type="application/ld+json"):
         raw = "".join(c.data for c in s.children)
         try:
-            data = json.loads(raw)
+            # strict=False: bazı siteler açıklamada ham satır sonu bırakıyor (Toptalent).
+            data = json.loads(raw, strict=False)
         except ValueError:
             continue
         items = data if isinstance(data, list) else data.get("@graph", [data]) if isinstance(data, dict) else []
