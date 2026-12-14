@@ -921,3 +921,10 @@ Form alanları dolmuyor. Bu kullanıcının Claude kotasını yakıyor: en yüks
   isteği paylaşır, sonucu 30 dk önbellekler, iş başına 10 dakikada en çok 3 yapay zeka çağrısı, aşınca 429 Türkçe neden
   ve çağrı yok. Testler: döngü yeniden üretilir ve düzeltmeyle tek çağrı; sunucu birleştirme/önbellek/sınır.
 - ENGINE_VERSION yükselir, `npm run build`, eklenti `npm run zip` (motoru da derler).
+
+## EEO / gönüllü kimlik soruları (2026-12-14 14:13)
+
+Cinsiyet, ırk/etnik köken, gazilik, engellilik, cinsel yönelim, zamir gibi gönüllü kimlik (EEO, "voluntary self
+identification") soruları hassas alan sayılır: yapay zekaya SORULMAZ, motor ilk seçeneği ya da tahmin SEÇMEZ. Kullanıcının
+kayıtlı cevabı varsa o kullanılır, yoksa alan boş kalır (bu sorular formda isteğe bağlıdır). Sınıflandırma motorda ve
+sunucuda aynı kural listesiyle (rules.json / safety), testli.
