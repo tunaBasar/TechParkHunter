@@ -1062,3 +1062,39 @@ Yeni tanım (her kullanıcıya kendi verisiyle, gömülü değer yok):
   CV metni puanlanıp `ats.packet` yazılır (yapay zekasız).
 - Mobil: kartta "ATS 54" ve uygunsa "-> 71 mümkün"; ilan detayında önce/sonra satırı, eklenen ve eksik beceriler;
   paket hazırsa "Gönderilecek CV: 71". Sürüm 1.5.9 / versionCode 25.
+
+## MASAÜSTÜ ÜRÜN: mobil ve platform işi kalkıyor (2026-12-16 12:00)
+
+Kullanıcı: "Uygulamayı bu isteğime göre güncelle. Platform işini kaldır, mobil uygulama olmasın, yalnız masaüstü
+uygulaması olsun; bu sayede Claude Desktop bağlanabilir. Kapsamlı bir düzenleme yap, gereksiz yerleri kaldır."
+Önceki durum etiketi: `before-desktop-2026-12-16`. Hedef ürün: ÇEKİRDEK AKIŞ (ilan al, ATS puanı, puanı arttır,
+başvur) + teknokent e-postası; Claude Desktop düşünür, uygulama durumu tutar ve kodla yapılabilen her şeyi yapar.
+Biçim:
+- Sunucu kalır (çok kullanıcılı, arkadaşlar). Arayüz = sunucu adresindeki web uygulaması; Chrome/Edge'de "Uygulamayı
+  yükle" ile masaüstü uygulaması olarak açılır (PWA, kendi penceresi). Geniş ekran düzeni (kenar çubuğu) esas.
+- Claude Desktop mevcut uzak MCP bağlayıcısıyla bağlanır (Settings > Connectors > Add custom connector,
+  `https://<alan>/mcp`, OAuth). Bağlantı ekranı ve kurulum adımları uygulamada belirgin.
+- Form doldurma Chrome/Edge eklentisiyle (motor). Gönder düğmesine her zaman kullanıcı basar; İSTİSNA YOK (LinkedIn
+  Easy Apply ve toplu otomatik gönderim istisnaları kalkar, AGENTS.md kural 1 güncellenir).
+KALDIRILANLAR (kod silinir; veritabanı tabloları ve kullanıcı verisi SİLİNMEZ, yalnız kullanılmaz):
+- Android/yerel: mobile/android yapılandırması, modules/tph-browser, modules/tph-notify, APK derleme ve yayınlama
+  (deploy/publish_apk.sh, /indir/*.apk, latest.json, /api/app/version, güncelleme kartı), FCM push, Android bildirim
+  yakalama (uygulama içi bildirim LİSTESİ web'de kullanılıyorsa kalır).
+- Telefon toplama: phonecollect, refresh, /api/jobs/phone-sources, telefon ingest yolu (eklenti kullanıyorsa kalır,
+  kontrol et), arama koşusundaki waiting_phone aşaması.
+- Platformlar/site oturumları: weblogin, oturum kontrolleri, app/live (siteler, çerez yükleme, check-log), uygulama içi
+  tarayıcı (tarayici, features/browser), paylaşım (share), LinkedIn Easy Apply onayı (onay). Platformlar sayfasından
+  yalnız kaynak aç/kapa ve e-posta uyarıları kalır, sayfa adı "Kaynaklar".
+- Uygulama içi asistan ve balon (asistan, features/assistant, app/assistant): Claude Desktop onun yerini alır.
+- Site profilleri (site-profilleri, features/profiles, app/profiles, motordaki profileFill).
+- Toplu başvuru ve otomatik gönderim (toplu, features/batch, app/apply/batches, motordaki batchSubmit,
+  batch_auto_submit ayarı).
+- Kullanılmayan modüller: hiçbir yerden çağrılmayan backend paketleri (scraping, automation vb. için önce kanıtla:
+  rota yok, import yok, betik yok) silinir.
+KALANLAR: sunucu kaynakları + e-posta uyarıları ile ilan toplama, ATS hattı (puan, mümkün, paket CV puanı), değerlendirme,
+başvuru paketi (CV, ön yazı, form cevapları), kayıtlı cevaplar, başvuru takibi, teknokent kampanyası ve e-posta,
+Başvuran bilgileri, Hayat Belgesi, arama planı, sağlayıcılar, arkadaşlar/davet, MCP, eklenti, logo, tema.
+MCP hedefi: dört adımın hepsi ve kampanya Claude Desktop'tan çalışır; Claude sohbette yazdığı CV/ön yazı metnini
+`save_packet_text` ile kaydedebilir, uygulama KODLA denetler (Hayat Belgesi grounding, üslup), ATS ile puanlar ve PDF
+üretir: bu yolda uygulamanın kendi yapay zeka sağlayıcısı HİÇ çağrılmaz.
+Dağıtım: kullanıcı onay vermeden sunucuya gönderilmez (arkadaşların Android uygulaması çalışmayı bırakır).
