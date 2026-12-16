@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { usePathname, useRouter, type Href } from 'expo-router';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useUnreadCount } from '@/features/push';
+import { useUnreadCount } from '@/features/notifications';
 import { showFriends } from '@/lib/account';
 import { useAuth } from '@/lib/auth';
 import { family, font, radius, space, useTheme } from '@/theme';
@@ -12,8 +12,10 @@ type Item = { href: Href; label: string; icon: IconName; match: (p: string) => b
 const eq = (x: string) => (p: string) => p === x;
 
 const MAIN: Item[] = [
-  { href: '/', label: 'Bugün', icon: 'sunny-outline', match: (p) => p === '/' || p.startsWith('/ilan') || p === '/onay' },
+  { href: '/', label: 'Bugün', icon: 'sunny-outline', match: (p) => p === '/' || p.startsWith('/ilan') },
   { href: '/basvurular', label: 'Başvurularım', icon: 'briefcase-outline', match: eq('/basvurular') },
+  { href: '/kuyruk' as Href, label: 'Onay bekleyenler', icon: 'mail-outline', match: eq('/kuyruk') },
+  { href: '/kampanya' as Href, label: 'Teknokent kampanyası', icon: 'business-outline', match: eq('/kampanya') },
   { href: '/bildirimler', label: 'Bildirimler', icon: 'notifications-outline', match: eq('/bildirimler') },
 ];
 const ME: Item[] = [
@@ -21,15 +23,15 @@ const ME: Item[] = [
   { href: '/kayitli-cevaplar' as Href, label: 'Kayıtlı cevaplar', icon: 'chatbox-ellipses-outline', match: eq('/kayitli-cevaplar') },
   { href: '/hayat-belgesi', label: 'Hayat Belgesi', icon: 'document-text-outline', match: eq('/hayat-belgesi') },
   { href: '/profil', label: 'Arama Profili', icon: 'compass-outline', match: eq('/profil') },
-  { href: '/kampanya' as Href, label: 'Teknokent kampanyası', icon: 'business-outline', match: eq('/kampanya') },
   { href: '/saglayicilar', label: 'Sağlayıcılar', icon: 'hardware-chip-outline', match: eq('/saglayicilar') },
-  { href: '/platformlar' as Href, label: 'Platformlar', icon: 'link-outline', match: eq('/platformlar') },
-  { href: '/claude', label: 'Claude bağlayıcısı', icon: 'extension-puzzle-outline', match: eq('/claude') },
+  { href: '/kaynaklar' as Href, label: 'Kaynaklar', icon: 'layers-outline', match: eq('/kaynaklar') },
+  { href: '/claude', label: "Claude Desktop'a bağla", icon: 'extension-puzzle-outline', match: eq('/claude') },
   { href: '/hesap' as Href, label: 'Hesap', icon: 'person-circle-outline', match: eq('/hesap') },
   { href: '/ayarlar', label: 'Ayarlar', icon: 'settings-outline', match: eq('/ayarlar') },
+  { href: '/kurulum', label: 'Kurulum', icon: 'rocket-outline', match: eq('/kurulum') },
 ];
 
-/** Geniş ekran yan menüsü: alt sekmelerin ve Ben altındaki ekranların yerine geçer. */
+/** Masaüstü yan menüsü (esas düzen): dar pencerede alt sekmeler ve Ben ekranı bunun yerine geçer. */
 export default function Sidebar() {
   const { c } = useTheme();
   const router = useRouter();

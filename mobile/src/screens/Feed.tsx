@@ -14,7 +14,7 @@ import { REMOTE, cityChips, filterJobs, jobKind, salaryText, workMode } from '@/
 import { useSearchPlan } from '@/features/searchplan/SearchPlanCard';
 import { Button, Chip, Empty, ErrorBox, Field, IconButton, Loading, Notice, Row, Score, Sheet, Txt } from '@/ui';
 import { ApiError } from '@/api/client';
-import { NotificationsBell } from '@/features/push';
+import { NotificationsBell } from '@/features/notifications';
 import { Ionicons } from '@expo/vector-icons';
 import { summaryLines, useActivity, useAiName } from '@/lib/ai';
 import { NoPlanLine } from '@/features/searchplan/SearchPlanCard';
@@ -22,7 +22,6 @@ import Intro from './Intro';
 import { useWide } from '@/lib/layout';
 import { useTheme } from '@/theme';
 import JobDetail from './JobDetail';
-import BatchCard from '@/features/batch/BatchCard';
 
 /** Liste puana göre: sunucu `sort=fit` tanımıyorsa (eski sürüm) parametresiz ister; sıra istemcide de kurulur. */
 export async function listByFit(limit: number) {
@@ -422,7 +421,6 @@ export default function Feed() {
           <NoPlanLine />
         </View>
       )}
-      <BatchCard />
       {searchBar}
       {providers.data && providers.data.length === 0 ? (
         <Notice kind="warn" action={<Button small title="Bağla" onPress={() => router.push('/saglayicilar')} />}>
@@ -437,7 +435,7 @@ export default function Feed() {
       {pending ? (
         <Pressable
           accessibilityRole="button"
-          onPress={() => router.push('/onay' as never)}
+          onPress={() => router.push('/kuyruk' as never)}
           style={({ pressed }) => [styles.pending, { backgroundColor: pressed ? c.surface2 : c.surface, borderColor: c.border }]}
         >
           <View style={{ flex: 1, gap: 2 }}>

@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, Text } from 'react-native';
-import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { family, font, radius, space, useTheme } from '@/theme';
 
@@ -18,9 +17,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const show = useCallback<ToastFn>((text, kind = 'ok') => {
-    if (Platform.OS !== 'web') {
-      Haptics.notificationAsync(kind === 'err' ? Haptics.NotificationFeedbackType.Error : Haptics.NotificationFeedbackType.Success).catch(() => {});
-    }
     setMsg((m) => ({ text, kind, n: (m?.n ?? 0) + 1 }));
   }, []);
 

@@ -11,7 +11,6 @@ import type { Settings } from '@/api/schemas';
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('@/lib/ai', () => ({ useAiName: () => 'Claude' }));
-jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(() => Promise.resolve()), notificationAsync: jest.fn(() => Promise.resolve()), NotificationFeedbackType: {} }));
 jest.mock('@/api', () => ({
   api: {
     campaign: { parks: jest.fn(), job: jest.fn(), scan: jest.fn(), scanMany: jest.fn(), cancel: jest.fn(), preview: jest.fn(), addPark: jest.fn(), prepare: jest.fn() },
@@ -137,7 +136,7 @@ test('ai modu bitti: sonuç satırı ve Onay kuyruğu', async () => {
   await fireEvent.press(screen.getByRole('button', { name: '1 taslak hazırla' }));
   expect(await screen.findByText('38 hazır · 12 daha önce yazıldı · 5 şehir dışı')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Onay kuyruğu' }));
-  expect(mockPush).toHaveBeenCalledWith('/onay?kampanya=1');
+  expect(mockPush).toHaveBeenCalledWith('/kuyruk?kampanya=1');
 });
 
 test('limited sonu: kalan sayısı, kalanı hazırla şablon onayı ister', async () => {

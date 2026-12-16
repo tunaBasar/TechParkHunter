@@ -7,10 +7,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import AssistantBubble from '@/features/assistant/Bubble';
-import { PushBootstrap } from '@/features/push';
-import { NotifyUploader } from '@/features/notify';
-import { PhoneCollectProvider } from '@/features/phonecollect/PhoneCollect';
+import { SearchRunProvider } from '@/features/search/SearchRun';
 import { useWide } from '@/lib/layout';
 import Sidebar from '@/ui/Sidebar';
 import { AuthProvider, useAuth } from '@/lib/auth';
@@ -67,26 +64,19 @@ function RootStack() {
           <Stack.Screen name="ilan/[id]" options={{ title: 'İlan' }} />
           <Stack.Screen name="basvuran" options={{ title: 'Başvuran bilgileri' }} />
           <Stack.Screen name="kayitli-cevaplar" options={{ title: 'Kayıtlı cevaplar' }} />
-          <Stack.Screen name="site-profilleri/index" options={{ title: 'Site profilleri' }} />
-          <Stack.Screen name="site-profilleri/tarayici" options={{ title: 'Profil', gestureEnabled: false }} />
           <Stack.Screen name="hayat-belgesi" options={{ title: 'Hayat Belgesi' }} />
           <Stack.Screen name="profil" options={{ title: 'Arama Profili' }} />
           <Stack.Screen name="saglayicilar" options={{ title: 'Sağlayıcılar' }} />
-          <Stack.Screen name="platformlar" options={{ title: 'Platformlar' }} />
-          <Stack.Screen name="kaynaklar" options={{ headerShown: false }} />
-          <Stack.Screen name="claude" options={{ title: 'Claude bağlayıcısı' }} />
+          <Stack.Screen name="kaynaklar" options={{ title: 'Kaynaklar' }} />
+          <Stack.Screen name="claude" options={{ title: "Claude Desktop'a bağla" }} />
           <Stack.Screen name="ayarlar" options={{ title: 'Ayarlar' }} />
           <Stack.Screen name="hesap" options={{ title: 'Hesap' }} />
           <Stack.Screen name="arkadaslar" options={{ title: 'Arkadaşlar' }} />
-          <Stack.Screen name="asistan" options={{ title: 'Asistan' }} />
-          <Stack.Screen name="web-giris/[site]" options={{ title: 'Giriş', gestureEnabled: false }} />
           <Stack.Screen name="bildirimler" options={{ title: 'Bildirimler' }} />
           <Stack.Screen name="kampanya" options={{ title: 'Teknokent kampanyası' }} />
-          <Stack.Screen name="onay" options={{ title: 'Onay bekleyenler' }} />
-          <Stack.Screen name="toplu" options={{ title: 'Toplu başvuru', gestureEnabled: false }} />
+          <Stack.Screen name="kuyruk" options={{ title: 'Onay bekleyenler' }} />
         </Stack.Protected>
       </Stack>
-      {authed ? <AssistantBubble /> : null}
       </View>
     </View>
   );
@@ -102,12 +92,9 @@ export default function RootLayout() {
         <QueryClientProvider client={qc}>
           <AuthProvider>
             <ToastProvider>
-              <PushBootstrap>
-                <NotifyUploader />
-                <PhoneCollectProvider>
-                  <RootStack />
-                </PhoneCollectProvider>
-              </PushBootstrap>
+              <SearchRunProvider>
+                <RootStack />
+              </SearchRunProvider>
             </ToastProvider>
           </AuthProvider>
         </QueryClientProvider>

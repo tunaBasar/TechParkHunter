@@ -1,81 +1,39 @@
-/// <reference types="node" />
-import fs from 'node:fs';
-import path from 'node:path';
 import type { ConfigContext, ExpoConfig } from 'expo/config';
-
-/**
- * GOOGLE_SERVICES_JSON bir dosya yolu ise Android'e eklenir (FCM). Yoksa uygulama
- * Firebase olmadan da çalışır; bildirimler /api/notifications üzerinden okunur.
- */
-function googleServicesFile(): string | undefined {
-  const p = process.env.GOOGLE_SERVICES_JSON;
-  if (!p) return undefined;
-  const abs = path.resolve(__dirname, p);
-  return fs.existsSync(abs) && fs.statSync(abs).isFile() ? abs : undefined;
-}
 
 const INK = '#4F46E5';
 const PLEX = './node_modules/@expo-google-fonts/ibm-plex-sans';
 
-export default ({ config }: ConfigContext): ExpoConfig => {
-  const gsf = googleServicesFile();
-  return {
-    ...config,
-    name: 'TechPark Hunter',
-    slug: 'techparkhunter',
-    scheme: 'techparkhunter',
-    version: '1.5.9',
-    orientation: 'portrait',
-    icon: './assets/icon.png',
-    userInterfaceStyle: 'automatic',
-    backgroundColor: '#F6F5FD',
-    ios: {
-      bundleIdentifier: 'dev.tunabasar.techparkhunter',
-      supportsTablet: true,
-      config: { usesNonExemptEncryption: false },
-    },
-    android: {
-      package: 'dev.tunabasar.techparkhunter',
-      versionCode: 25,
-      adaptiveIcon: {
-        backgroundColor: INK,
-        foregroundImage: './assets/android-icon-foreground.png',
-        backgroundImage: './assets/android-icon-background.png',
-        monochromeImage: './assets/android-icon-monochrome.png',
+/** Yalnız web (masaüstü): sunucu adresinde açılır, Chrome/Edge'de "Uygulamayı yükle" ile kendi penceresinde çalışır. */
+export default ({ config }: ConfigContext): ExpoConfig => ({
+  ...config,
+  name: 'TechPark Hunter',
+  slug: 'techparkhunter',
+  scheme: 'techparkhunter',
+  version: '2.0.0',
+  icon: './assets/icon.png',
+  userInterfaceStyle: 'automatic',
+  backgroundColor: '#F6F5FD',
+  platforms: ['web'],
+  web: { favicon: './assets/favicon.png', output: 'single' },
+  plugins: [
+    'expo-router',
+    [
+      'expo-font',
+      {
+        fonts: ['400Regular', '500Medium', '600SemiBold', '700Bold'].map((w) => `${PLEX}/${w}/IBMPlexSans_${w}.ttf`),
       },
-      predictiveBackGestureEnabled: true,
-      ...(gsf ? { googleServicesFile: gsf } : {}),
-    },
-    web: { favicon: './assets/favicon.png', output: 'single' },
-    plugins: [
-      'expo-router',
-      'expo-secure-store',
-      'expo-sharing',
-      'expo-web-browser',
-      [
-        'expo-font',
-        {
-          fonts: ['400Regular', '500Medium', '600SemiBold', '700Bold'].map((w) => `${PLEX}/${w}/IBMPlexSans_${w}.ttf`),
-        },
-      ],
-      [
-        'expo-splash-screen',
-        {
-          image: './assets/splash-icon.png',
-          imageWidth: 160,
-          resizeMode: 'contain',
-          backgroundColor: INK,
-          dark: { image: './assets/splash-icon.png', backgroundColor: '#111315' },
-        },
-      ],
-      'expo-document-picker',
-      ['expo-notifications', { color: INK, defaultChannel: 'default' }],
-      'expo-screen-orientation',
-      ['expo-share-intent', { disableIOS: true, androidIntentFilters: ['text/*'] }],
-      './plugins/withReleaseSigning',
-      './modules/tph-notify/app.plugin.js',
     ],
-    extra: { ...config.extra },
-    experiments: { typedRoutes: true },
-  };
-};
+    [
+      'expo-splash-screen',
+      {
+        image: './assets/splash-icon.png',
+        imageWidth: 160,
+        resizeMode: 'contain',
+        backgroundColor: INK,
+        dark: { image: './assets/splash-icon.png', backgroundColor: '#111315' },
+      },
+    ],
+  ],
+  extra: { ...config.extra },
+  experiments: { typedRoutes: true },
+});

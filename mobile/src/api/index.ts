@@ -52,17 +52,6 @@ export const api = {
     put: (name: string, value: string) => send('PUT', `/secrets/${encodeURIComponent(name)}`, S.Secret, { value }),
   },
   importZip: (f: UploadFile) => request('POST', '/import', S.ImportResult, { form: fileForm(f) }),
-  assistant: {
-    send: (d: { text: string; thread_id?: string | number | null; job_id?: string | number | null }) => {
-      const body: Record<string, unknown> = { text: d.text };
-      if (d.thread_id != null) body.thread_id = d.thread_id;
-      if (d.job_id != null) body.job_id = d.job_id;
-      return request('POST', '/assistant/messages', S.AssistantReply, { body, timeoutMs: 180_000 });
-    },
-    threads: () => get('/assistant/threads', S.AssistantThreads),
-    thread: (id: string | number) => get(`/assistant/threads/${encodeURIComponent(String(id))}`, S.AssistantThread),
-    remove: (id: string | number) => send('DELETE', `/assistant/threads/${encodeURIComponent(String(id))}`, S.Ok),
-  },
   applications: () => get('/applications', S.Applications),
   activityToday: () => get('/activity/today', S.Activity),
   setApplicationStage: (id: string | number, stage: string, note?: string) =>
@@ -113,9 +102,6 @@ export const api = {
   alerts: {
     list: () => get('/alerts', S.Alerts),
     decide: (id: string | number, approve: boolean) => send('POST', `/alerts/${id}/${approve ? 'approve' : 'reject'}`, z.unknown()),
-    notifications: (limit = 5) => get(`/alerts/notifications${qs({ limit })}`, S.CapturedNotifications),
-    uploadNotifications: (items: { package: string; app: string; title: string; text: string; posted_at: string }[]) =>
-      send('POST', '/alerts/notifications', z.unknown(), { items }),
   },
   applicant: {
     get: () => get('/applicant', S.Applicant),
@@ -127,23 +113,11 @@ export const api = {
     patch: (id: string, data: { cover_letter?: string; answers?: S.Answer[] }) => send('PATCH', `/packets/${id}`, S.Packet, data),
     applied: (id: string) => send('POST', `/packets/${id}/applied`, S.Packet),
   },
-  live: {
-    sites: () => get('/live/sites', S.LiveSites),
-    /** Gövde çerez değerleri içerir: loglanmaz, önbelleğe alınmaz (useMutation ile çağırma). */
-    cookies: (body: { site: string; cookies: { name: string; value: string; url: string }[]; user_agent?: string }) =>
-      send('POST', '/live/cookies', S.CookieImport, body),
-    status: () => get('/live/sites/status', S.SiteStatuses),
-    /** Oturum kontrolü özeti: çerez değeri ve sorgu dizesi yok. */
-    checkLog: (body: { site: string; result: string; reason: string; final_host: string; final_path: string; flags: Record<string, boolean | null>; markers?: string[] }) =>
-      send('POST', '/live/check-log', S.Ok, body),
-    check: (site: string) => send('POST', `/live/sites/${encodeURIComponent(site)}/check`, S.SiteCheck),
-  },
   fill: {
     savedAnswers: () => get('/fill/saved-answers', S.SavedAnswers),
     updateAnswer: (id: string, value: string) => send('PATCH', `/fill/saved-answers/${encodeURIComponent(id)}`, S.SavedAnswer, { value }),
     removeAnswer: (id: string) => request('DELETE', `/fill/saved-answers/${encodeURIComponent(id)}`, S.Ok),
   },
-  saveUrl: (body: { url: string; title?: string; text?: string }) => send('POST', '/jobs/save-url', S.SaveUrlResult, body),
   searchPlan: {
     get: () => get('/search-plan', S.SearchPlan.nullable()),
     put: (plan: S.SearchPlanInput) => send('PUT', '/search-plan', S.SearchPlan, plan),
@@ -155,12 +129,6 @@ export const api = {
     latest: () => get('/search/runs/latest', S.SearchRunMaybe),
     phoneDone: (id: string, found: number) => send('POST', `/search/runs/${encodeURIComponent(id)}/phone-done`, S.SearchRun, { found }),
     collectStop: (id: string) => send('POST', `/search/runs/${encodeURIComponent(id)}/collect-stop`, z.object({ to_evaluate: z.number().nullish() }).loose()),
-    phoneProgress: (id: string, site: string, done: number, total: number) =>
-      send('POST', `/search/runs/${encodeURIComponent(id)}/phone-progress`, z.unknown(), { site, done, total }),
-  },
-  phone: {
-    sources: () => get('/jobs/phone-sources', S.PhoneSources),
-    ingest: (site: string, jobs: S.IngestJob[]) => send('POST', '/jobs/ingest', S.IngestResult, { site, jobs: jobs.slice(0, 200) }),
   },
   mcp: {
     info: () => get('/mcp/info', S.McpInfo),

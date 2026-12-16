@@ -3,7 +3,7 @@ import { Redirect, Tabs } from 'expo-router';
 import type { ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
-import { NotificationsBell, useUnreadCount } from '@/features/push';
+import { NotificationsBell, useUnreadCount } from '@/features/notifications';
 import { family, useTheme } from '@/theme';
 import { useWide } from '@/lib/layout';
 import type { IconName } from '@/ui';

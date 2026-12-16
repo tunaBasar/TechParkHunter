@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
 import { ApiError } from '@/api/client';
 import type { Answer, Packet } from '@/api/schemas';
-import { openCv, shareCv } from '@/lib/cvCache';
+import { downloadCv, downloadText, openCv } from '@/lib/cvCache';
 import { errMsg, fmtDateTime } from '@/lib/format';
 import { useAction } from '@/lib/hooks';
 import { space, useTheme } from '@/theme';
@@ -94,7 +94,6 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
   const toast = useToast();
   const qc = useQueryClient();
   const { c } = useTheme();
-  const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings.get });
   const q = usePacket(jobId);
   const p = q.data ?? null;
 
@@ -136,16 +135,13 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
       setAskApplied(false);
     },
   });
-  const [cvBusy, setCvBusy] = useState<'' | 'open' | 'share'>('');
-  async function cv(kind: 'open' | 'share') {
+  const [cvBusy, setCvBusy] = useState<'' | 'open' | 'download'>('');
+  async function cv(kind: 'open' | 'download') {
     if (!p) return;
     setCvBusy(kind);
-    const name = `CV - ${company || 'ilan'} - ${title}`.slice(0, 80);
     try {
-      if (kind === 'open') {
-        const r = await openCv(p.id, name, settings.data?.phone_cv_cache);
-        if (r.cached) toast('CV telefondaki önbellekten açıldı.');
-      } else await shareCv(p.id, name, settings.data?.phone_cv_cache);
+      if (kind === 'open') await openCv(p.id);
+      else await downloadCv(p.id, `CV - ${company || 'ilan'} - ${title}`);
     } catch (e) {
       toast(errMsg(e), 'err');
     } finally {
@@ -185,7 +181,8 @@ export default function PacketPanel({ jobId, company, title }: { jobId: string; 
           ))}
           <Row style={{ flexWrap: 'wrap' }}>
             <Button small title="CV'yi aç" icon="document-text-outline" busy={cvBusy === 'open'} disabled={!p.cv_url} onPress={() => cv('open')} />
-            <Button small title="Paylaş" icon="share-outline" busy={cvBusy === 'share'} disabled={!p.cv_url} onPress={() => cv('share')} />
+            <Button small title="CV indir (PDF)" icon="download-outline" busy={cvBusy === 'download'} disabled={!p.cv_url} onPress={() => cv('download')} />
+            <Button small title="Ön yazıyı indir" icon="download-outline" disabled={!cover.trim()} onPress={() => downloadText(cover, `Ön yazı - ${company || 'ilan'} - ${title}`)} />
             <Txt variant="tiny" muted>
               Dil: {p.lang === 'tr' ? 'Türkçe' : 'İngilizce'}
             </Txt>

@@ -3,7 +3,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
 import { User as UserSchema, type User } from '@/api/schemas';
 import { configure, onUnauthorized } from '@/api/client';
-import { unregisterPushDevice } from '@/features/push/device';
 import { DEFAULT_SERVER, getItem, KEYS, normalizeServer, setItem } from '@/lib/storage';
 
 type AuthState = {
@@ -73,7 +72,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(
     async ({ remote = false } = {}) => {
       if (remote) {
-        await unregisterPushDevice().catch(() => {});
         await api.auth.logout().catch(() => {});
       }
       configure({ token: null });

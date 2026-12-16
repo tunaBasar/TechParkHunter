@@ -6,8 +6,7 @@ import { JobCard, ProviderNote } from '@/screens/Feed';
 import { ApiError } from '@/api/client';
 import { Job } from '@/api/schemas';
 
-jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(() => Promise.resolve()), notificationAsync: jest.fn(() => Promise.resolve()), NotificationFeedbackType: {} }));
-jest.mock('@/features/push', () => ({ NotificationsBell: () => null }));
+jest.mock('@/features/notifications', () => ({ NotificationsBell: () => null }));
 
 const wrap = (ui: React.ReactElement) =>
   render(

@@ -214,7 +214,7 @@ export default function Queue() {
         </Notice>
       ) : null}
       {p?.login_wall && !p.linkedin_pause ? (
-        <Notice kind="warn" action={<Button small title="Platformlar" onPress={() => router.push('/platformlar')} />}>
+        <Notice kind="warn">
           LinkedIn oturumu kapalı
         </Notice>
       ) : null}

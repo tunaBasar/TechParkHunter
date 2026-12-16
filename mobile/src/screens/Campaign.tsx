@@ -11,7 +11,7 @@ import { useAction, useRefresh } from '@/lib/hooks';
 import { space, useTheme } from '@/theme';
 import { BottomBar, Button, Checkbox, Chip, Empty, ErrorBox, Field, Loading, Notice, Row, Screen, SectionTitle, Sheet, Stack, Toggle, Txt } from '@/ui';
 
-export const QUEUE_HREF = '/onay?kampanya=1' as Href;
+export const QUEUE_HREF = '/kuyruk?kampanya=1' as Href;
 const RUNNING = new Set(['queued', 'pending', 'running']);
 export const isRunning = (j: CampaignJob | null | undefined) => !!j && RUNNING.has(j.state);
 

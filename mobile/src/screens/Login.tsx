@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Image, Platform, StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/api';
@@ -22,7 +22,7 @@ export default function Login() {
   const [server, setServer] = useState(auth.server || DEFAULT_SERVER);
   const [editing, setEditing] = useState(false);
   // Web'de sunucu aynı köken; adres alanı yalnızca "Gelişmiş" altında.
-  const [advanced, setAdvanced] = useState(Platform.OS !== 'web' || server !== DEFAULT_SERVER);
+  const [advanced, setAdvanced] = useState(server !== DEFAULT_SERVER);
   const [register, setRegister] = useState(false);
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');

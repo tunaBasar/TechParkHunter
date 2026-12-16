@@ -11,7 +11,7 @@ import { useToast } from '@/ui/Toast';
 import { View } from 'react-native';
 
 const STEPS = [
-  'claude.ai ya da telefondaki Claude uygulamasında Settings > Connectors sayfasını aç.',
+  'Claude Desktop uygulamasında Settings > Connectors sayfasını aç (claude.ai web sitesinde de aynı yer).',
   '“Add custom connector” de, adı “TechPark Hunter” yaz.',
   'Bağlayıcı adresini yapıştır. OAuth alanları boş kalsın.',
   'Açılan sayfada uygulama şifreni gir ve “İzin ver”e bas.',
@@ -47,7 +47,7 @@ export default function McpConnect() {
             <Txt selectable>{url}</Txt>
             <Button title="Adresi kopyala" icon="copy-outline" kind="primary" onPress={copy} />
           </Card>
-          <SectionTitle>claude.ai'ye ekleme</SectionTitle>
+          <SectionTitle>Claude Desktop'a ekleme</SectionTitle>
           <Card>
             {STEPS.map((s, i) => (
               <Row key={s} style={{ alignItems: 'flex-start' }}>

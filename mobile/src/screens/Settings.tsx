@@ -1,31 +1,24 @@
 import { useEffect, useState } from 'react';
-import { Platform, View } from 'react-native';
-import * as Sharing from 'expo-sharing';
-import { File, Paths } from 'expo-file-system';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
-import { apiUrl, authHeaders, requestBlob } from '@/api/client';
+import { requestBlob } from '@/api/client';
 import type { Settings as SettingsT } from '@/api/schemas';
-import { loadBubblePrefs, setBubbleEnabled, useBubblePrefs } from '@/features/assistant/store';
-import { PushStatusRow } from '@/features/push';
-import { NotifyCaptureCard, NOTIFY_TEXT } from '@/features/notify';
 import { useAuth } from '@/lib/auth';
-import { clearCvCache, listCachedCvs, openCachedFile, type CvEntry } from '@/lib/cvCache';
-import { errMsg, fmtDateTime, fmtSize, isTime } from '@/lib/format';
+import { saveBlob } from '@/lib/cvCache';
+import { errMsg, fmtDateTime, isTime } from '@/lib/format';
 import { useAction, useRefresh } from '@/lib/hooks';
 import { pickFile, ZIP_TYPES } from '@/lib/pick';
 import { space, useTheme, type ThemePref } from '@/theme';
 import { Button, Card, Chip, Toggle, ConfirmSheet, ErrorBox, Field, ListRow, Loading, Notice, Row, Screen, SectionTitle, Sheet, Stack, Txt } from '@/ui';
 import { useToast } from '@/ui/Toast';
 
-type NumKey = 'ai_eval_threshold' | 'outreach_threshold' | 'daily_invite_limit' | 'daily_email_limit' | 'cv_retention_days' | 'phone_cv_cache';
+type NumKey = 'ai_eval_threshold' | 'outreach_threshold' | 'daily_invite_limit' | 'daily_email_limit' | 'cv_retention_days';
 export const NUM: [NumKey, string, string, number, number][] = [
   ['ai_eval_threshold', 'Yapay zeka değerlendirme eşiği', '', 0, 100],
   ['outreach_threshold', 'Outreach eşiği', '', 0, 100],
   ['daily_invite_limit', 'Günlük LinkedIn daveti sınırı', '', 0, 100],
   ['daily_email_limit', 'Günlük mail sınırı', '', 0, 100],
   ['cv_retention_days', 'CV saklama süresi, gün', '', 1, 365],
-  ['phone_cv_cache', 'Telefonda tutulacak CV sayısı', '', 1, 50],
 ];
 
 /** Formu doğrular; hata yoksa PUT gövdesini döner. */
@@ -103,89 +96,7 @@ function ScheduleCard({ data }: { data: SettingsT }) {
   );
 }
 
-export const EASY_APPLY_WARNING =
-  'LinkedIn otomasyonu yasaklar, hesabın kısıtlanabilir ya da kapatılabilir. Her başvuruyu sen onaylarsın.';
-
-/** Günlük sınır doğrulaması: 1-25 tam sayı. */
-export function parseEasyLimit(v: string): number | null {
-  const n = Number(v);
-  return v !== '' && Number.isInteger(n) && n >= 1 && n <= 25 ? n : null;
-}
-
-function EasyApplyCard({ data }: { data: SettingsT }) {
-  const toast = useToast();
-  const qc = useQueryClient();
-  const [on, setOn] = useState(data.easy_apply_enabled === true);
-  const [limit, setLimit] = useState(String(data.easy_apply_daily_limit ?? 10));
-  useEffect(() => {
-    setOn(data.easy_apply_enabled === true);
-    setLimit(String(data.easy_apply_daily_limit ?? 10));
-  }, [data.easy_apply_enabled, data.easy_apply_daily_limit]);
-  const save = useAction((p: Partial<SettingsT>) => api.settings.put(p), { ok: 'Kaydedildi.', onSuccess: (r) => qc.setQueryData(['settings'], r) });
-  const supported = data.easy_apply_enabled !== undefined;
-  const n = parseEasyLimit(limit);
-  const left = data.easy_apply_remaining_today;
-  return (
-    <Card>
-      <Notice kind="warn" icon="warning-outline">{EASY_APPLY_WARNING}</Notice>
-      {!supported ? <Txt variant="small" muted>Sunucu bu ayarı desteklemiyor.</Txt> : null}
-      <Toggle label="Easy Apply modu" value={on} disabled={!supported} onChange={(v) => { setOn(v); save.mutate({ easy_apply_enabled: v }, { onError: () => setOn(!v) }); }} />
-      <Field label="Günlük sınır" hint="1-25" keyboardType="number-pad" inputMode="numeric" value={limit} onChangeText={(v) => setLimit(v.replace(/[^0-9]/g, ''))} error={n === null ? '1-25 arası tam sayı gir.' : undefined} editable={supported} />
-      <Txt variant="small">{left == null ? 'Bugün kalan hak: bilinmiyor' : `Bugün kalan hak: ${left}`}</Txt>
-      <Button title="Sınırı kaydet" icon="save-outline" disabled={!supported || n === null || n === data.easy_apply_daily_limit} busy={save.isPending} onPress={() => n !== null && save.mutate({ easy_apply_daily_limit: n })} />
-    </Card>
-  );
-}
-
-export const AUTO_SUBMIT_LABEL = 'Form tamamsa kendisi göndersin';
-export const AUTO_SUBMIT_CONFIRM = 'Eksiksiz formlar sen bakmadan gönderilir.';
-
-/** Açarken onay ister, kapatırken istemez. Sunucu ayarı tanımıyorsa (alan yok) anahtar kapalı ve pasif. */
-export function AutoSubmitCard({ data }: { data: SettingsT }) {
-  const qc = useQueryClient();
-  const supported = data.batch_auto_submit !== undefined;
-  const [on, setOn] = useState(data.batch_auto_submit === true);
-  const [ask, setAsk] = useState(false);
-  useEffect(() => setOn(data.batch_auto_submit === true), [data.batch_auto_submit]);
-  const save = useAction((p: Partial<SettingsT>) => api.settings.put(p), { ok: 'Kaydedildi.', onSuccess: (r) => qc.setQueryData(['settings'], r) });
-  const put = (v: boolean) => {
-    setOn(v);
-    save.mutate({ batch_auto_submit: v }, { onError: () => setOn(!v) });
-  };
-  return (
-    <Card>
-      {!supported ? <Txt variant="small" muted>Sunucu bu ayarı desteklemiyor.</Txt> : null}
-      <Toggle label={AUTO_SUBMIT_LABEL} value={on} disabled={!supported || save.isPending} onChange={(v) => (v ? setAsk(true) : put(false))} />
-      <ConfirmSheet
-        visible={ask}
-        title={AUTO_SUBMIT_LABEL}
-        text={AUTO_SUBMIT_CONFIRM}
-        confirmLabel="Aç"
-        onClose={() => setAsk(false)}
-        onConfirm={() => {
-          setAsk(false);
-          put(true);
-        }}
-      />
-    </Card>
-  );
-}
-
 export const THEME_OPTIONS: [ThemePref, string][] = [['dark', 'Koyu'], ['light', 'Açık'], ['system', 'Sistem']];
-
-/** Asistan balonu aç/kapa, cihazda saklanır. Kapalıyken Ben > Asistan kalır. */
-export function BubbleToggle() {
-  const prefs = useBubblePrefs();
-  useEffect(() => {
-    if (!prefs.loaded) void loadBubblePrefs();
-  }, [prefs.loaded]);
-  return (
-    <Row style={{ justifyContent: 'space-between' }}>
-      <Txt style={{ flex: 1 }}>Asistan balonu</Txt>
-      <Toggle label="Asistan balonu" value={prefs.enabled} onChange={(v) => void setBubbleEnabled(v)} />
-    </Row>
-  );
-}
 
 export function AppearanceRow() {
   const { pref, setPref } = useTheme();
@@ -195,7 +106,6 @@ export function AppearanceRow() {
       <Row>
         {THEME_OPTIONS.map(([k, label]) => <Chip key={k} label={label} selected={pref === k} onPress={() => setPref(k)} />)}
       </Row>
-      <BubbleToggle />
     </>
   );
 }
@@ -238,16 +148,13 @@ export default function Settings() {
   const refresh = useRefresh(() => Promise.all([q.refetch(), inbox.refetch()]));
   const [form, setForm] = useState<Record<NumKey, string> | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [cached, setCached] = useState<CvEntry[]>([]);
   const [busy, setBusy] = useState('');
   const [askOut, setAskOut] = useState(false);
-  const [askClear, setAskClear] = useState(false);
 
   useEffect(() => {
     if (!q.data) return;
     setForm(Object.fromEntries(NUM.map(([k]) => [k, q.data[k] == null ? '' : String(q.data[k])])) as Record<NumKey, string>);
   }, [q.data]);
-  useEffect(() => setCached(listCachedCvs()), []);
 
   const save = useAction((p: Partial<SettingsT>) => api.settings.put(p), { ok: 'Ayarlar kaydedildi.', onSuccess: (r) => qc.setQueryData(['settings'], r) });
   const check = useAction(() => api.outreach.checkInbox(), { ok: 'Gelen kutusu kontrol edildi.', invalidate: [['inbox']] });
@@ -262,17 +169,7 @@ export default function Settings() {
     setBusy('exp');
     const name = `techpark-hunter-yedek-${new Date().toISOString().slice(0, 10)}.zip`;
     try {
-      if (Platform.OS === 'web') {
-        const blob = await requestBlob('/export');
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = name;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-      } else {
-        const f = await File.downloadFileAsync(apiUrl('/export'), new File(Paths.cache, name), { headers: authHeaders(), idempotent: true });
-        await Sharing.shareAsync(f.uri, { mimeType: 'application/zip', dialogTitle: name });
-      }
+      saveBlob(await requestBlob('/export'), name);
     } catch (e) {
       toast(errMsg(e), 'err');
     } finally {
@@ -321,27 +218,6 @@ export default function Settings() {
         </>
       ) : null}
 
-      {q.data ? (
-        <>
-          <SectionTitle>LinkedIn Easy Apply</SectionTitle>
-          <EasyApplyCard data={q.data} />
-        </>
-      ) : null}
-
-      {q.data ? (
-        <>
-          <SectionTitle>Başvuru</SectionTitle>
-          <AutoSubmitCard data={q.data} />
-        </>
-      ) : null}
-
-      <SectionTitle>Bildirimler</SectionTitle>
-      <Card style={{ paddingVertical: 0 }}>
-        <PushStatusRow />
-      </Card>
-
-      <SectionTitle>{NOTIFY_TEXT.title}</SectionTitle>
-      <NotifyCaptureCard />
 
       <SectionTitle>Gmail</SectionTitle>
       <GmailCard />
@@ -360,17 +236,6 @@ export default function Settings() {
         <Button title="Şimdi kontrol et" icon="mail-unread-outline" busy={check.isPending} disabled={ib ? !ib.configured : false} onPress={() => check.mutate(undefined)} />
       </Card>
 
-      <SectionTitle>Telefondaki CV önbelleği</SectionTitle>
-      <Card style={cached.length ? { paddingVertical: 0 } : undefined}>
-        {cached.length === 0 ? (
-          <Txt variant="small" muted>{Platform.OS === 'web' ? 'Yalnız telefonda' : 'Önbellekte CV yok'}</Txt>
-        ) : (
-          cached.map((c) => (
-            <ListRow key={c.id} icon="document-outline" title={c.name} subtitle={`${fmtSize(c.size)}, ${fmtDateTime(c.ts)}`} onPress={() => openCachedFile(c.id, c.name).catch((e) => toast(errMsg(e), 'err'))} />
-          ))
-        )}
-      </Card>
-      {cached.length ? <Button title="Önbelleği temizle" kind="danger" icon="trash-outline" onPress={() => setAskClear(true)} /> : null}
 
       <SectionTitle>Yedek</SectionTitle>
       <Card>
@@ -386,8 +251,7 @@ export default function Settings() {
       </Card>
       <Txt variant="tiny" muted style={{ textAlign: 'center', marginTop: space.md }}>TechPark Hunter</Txt>
 
-      <ConfirmSheet visible={askOut} danger title="Çıkış yapılsın mı?" text="Bu cihazda bildirim gelmez." confirmLabel="Çıkış yap" onClose={() => setAskOut(false)} onConfirm={() => { setAskOut(false); void signOut({ remote: true }); }} />
-      <ConfirmSheet visible={askClear} danger title="Önbellek temizlensin mi?" text="Sunucudaki kopyalar kalır." confirmLabel="Temizle" onClose={() => setAskClear(false)} onConfirm={() => { clearCvCache(); setCached([]); setAskClear(false); toast('Temizlendi'); }} />
+      <ConfirmSheet visible={askOut} danger title="Çıkış yapılsın mı?" text="Bu tarayıcıdaki oturum kapanır." confirmLabel="Çıkış yap" onClose={() => setAskOut(false)} onConfirm={() => { setAskOut(false); void signOut({ remote: true }); }} />
     </Screen>
   );
 }

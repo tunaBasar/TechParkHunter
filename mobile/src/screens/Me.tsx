@@ -2,20 +2,19 @@ import { useRouter, type Href } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api';
 import { useAuth } from '@/lib/auth';
-import { AppUpdateCard } from '@/features/push';
 import { showFriends } from '@/lib/account';
+import DesktopSteps from '@/features/desktop/DesktopSteps';
 import { View } from 'react-native';
 import { space } from '@/theme';
 import { ListRow, Pill, Screen, Section, Txt, type IconName } from '@/ui';
 
 const ITEMS: [Href, string, IconName, string][] = [
-  ['/asistan' as Href, 'Asistan', 'chatbubbles-outline', ''],
   ['/basvuran', 'Başvuran bilgileri', 'id-card-outline', ''],
   ['/kayitli-cevaplar' as Href, 'Kayıtlı cevaplar', 'chatbox-ellipses-outline', ''],
-  ['/site-profilleri' as Href, 'Site profilleri', 'globe-outline', ''],
   ['/hayat-belgesi', 'Hayat Belgesi', 'document-text-outline', ''],
   ['/profil', 'Arama Profili', 'compass-outline', ''],
   ['/kampanya' as Href, 'Teknokent kampanyası', 'business-outline', ''],
+  ['/kuyruk' as Href, 'Onay bekleyenler', 'mail-outline', ''],
 ];
 export const ACCOUNT: [Href, string, IconName, string][] = [
   ['/hesap' as Href, 'Hesap', 'person-circle-outline', ''],
@@ -23,10 +22,10 @@ export const ACCOUNT: [Href, string, IconName, string][] = [
 export const FRIENDS: [Href, string, IconName, string] = ['/arkadaslar' as Href, 'Arkadaşlar', 'people-outline', ''];
 const SYSTEM: [Href, string, IconName, string][] = [
   ['/saglayicilar', 'Sağlayıcılar', 'hardware-chip-outline', ''],
-  ['/platformlar' as Href, 'Platformlar', 'link-outline', ''],
-  ['/claude', 'Claude bağlayıcısı', 'extension-puzzle-outline', ''],
+  ['/kaynaklar' as Href, 'Kaynaklar', 'layers-outline', ''],
+  ['/claude', "Claude Desktop'a bağla", 'extension-puzzle-outline', ''],
   ['/ayarlar', 'Ayarlar', 'settings-outline', ''],
-  ['/kurulum', 'Kurulum sihirbazı', 'rocket-outline', ''],
+  ['/kurulum', 'Kurulum', 'rocket-outline', ''],
 ];
 
 export default function Me() {
@@ -57,11 +56,13 @@ export default function Me() {
 
   return (
     <Screen keyboard={false}>
-      <AppUpdateCard />
       <View style={{ gap: 2, paddingBottom: space.sm }}>
         <Txt variant="h1">{user?.name || 'Ben'}</Txt>
         <Txt muted selectable>{user?.email ?? ''}</Txt>
       </View>
+      <Section title="Masaüstü">
+        <DesktopSteps />
+      </Section>
       <Section title="Başvuru için">{rows(ITEMS)}</Section>
       <Section title="Arama ve bağlantılar">{rows(SYSTEM)}</Section>
       <Section title="Hesap">{rows(showFriends(user) ? [...ACCOUNT, FRIENDS] : ACCOUNT)}</Section>

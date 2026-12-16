@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 import { memo, type ComponentProps, type ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -24,12 +23,9 @@ import { READABLE } from '@/lib/layout';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
 
-export const tap = () => {
-  if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
-};
-export const success = () => {
-  if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-};
+/** Dokunma geri bildirimi: masaüstünde titreşim yok, çağıranlar için yer tutucu. */
+export const tap = () => {};
+export const success = () => {};
 
 // --- metin --------------------------------------------------------------------
 type TxtProps = {

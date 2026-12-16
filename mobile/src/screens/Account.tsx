@@ -1,9 +1,7 @@
 import { useState } from 'react';
-import { Platform } from 'react-native';
-import * as Sharing from 'expo-sharing';
-import { File, Paths } from 'expo-file-system';
 import { api } from '@/api';
-import { apiUrl, authHeaders, requestBlob } from '@/api/client';
+import { requestBlob } from '@/api/client';
+import { saveBlob } from '@/lib/cvCache';
 import { canSubmitDelete, MIN_PW, nextDeleteStep, type DeleteStep } from '@/lib/account';
 import { useAuth } from '@/lib/auth';
 import { errMsg } from '@/lib/format';
@@ -56,17 +54,7 @@ export default function Account() {
     setExporting(true);
     const name = `techpark-hunter-yedek-${new Date().toISOString().slice(0, 10)}.zip`;
     try {
-      if (Platform.OS === 'web') {
-        const blob = await requestBlob('/export');
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = name;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-      } else {
-        const f = await File.downloadFileAsync(apiUrl('/export'), new File(Paths.cache, name), { headers: authHeaders(), idempotent: true });
-        await Sharing.shareAsync(f.uri, { mimeType: 'application/zip', dialogTitle: name });
-      }
+      saveBlob(await requestBlob('/export'), name);
     } catch (e) {
       toast(errMsg(e), 'err');
     } finally {

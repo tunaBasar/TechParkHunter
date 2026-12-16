@@ -1,6 +1,6 @@
 /**
  * Arama çalışması: Bugün ekranındaki "Ara" düğmesi. Uygulama kökünde tek sürücü; arka planda yoklama durur,
- * öne gelince devam eder. Açılışta süren (zamanlanmış) çalışma `waiting_phone` ise telefon aşaması tamamlanır.
+ * öne gelince devam eder. Eski sunucu `waiting_phone` derse telefon aşaması 0 ilanla kapatılır (masaüstünde telefon toplaması yok).
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
@@ -10,8 +10,6 @@ import { ApiError } from '@/api/client';
 import type { SearchRun } from '@/api/schemas';
 import { useAuth } from '@/lib/auth';
 import { errMsg } from '@/lib/format';
-import { usePhoneCollect } from '@/features/phonecollect/PhoneCollect';
-import { uploadCapturedNotifications } from '@/features/notify';
 import { driveRun, scoreCollected } from './machine';
 
 export const NOT_SUPPORTED = 'Sunucu aramayı desteklemiyor.';
@@ -38,9 +36,6 @@ const transient = (e: unknown) => e instanceof ApiError && (e.status === 0 || e.
 export function SearchRunProvider({ children }: { children: ReactNode }) {
   const { token } = useAuth();
   const qc = useQueryClient();
-  const phone = usePhoneCollect();
-  const phoneRun = useRef(phone.run);
-  phoneRun.current = phone.run;
   const [run, setRun] = useState<SearchRun | null>(null);
   const [error, setError] = useState('');
   const [lost, setLost] = useState(false);
@@ -55,18 +50,14 @@ export function SearchRunProvider({ children }: { children: ReactNode }) {
       busy.current = true;
       stopped.current = false;
       setDriving(true);
-      if (start) {
-        setError('');
-        // Telefonun yakaladığı iş bildirimleri `saved` aşamasından önce sunucuda olsun.
-        await uploadCapturedNotifications().catch(() => {});
-      }
+      if (start) setError('');
       try {
         const done = await driveRun(
           {
             start: api.search.start,
             latest: () => api.search.latest().catch((e) => (is(e, 404) ? null : Promise.reject(e))),
             phoneDone: api.search.phoneDone,
-            collectPhone: async (id) => (await phoneRun.current(false, id))?.found ?? 0,
+            collectPhone: async () => 0,
             sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
             stopped: () => stopped.current,
             onUpdate: (r) => {
@@ -83,7 +74,6 @@ export function SearchRunProvider({ children }: { children: ReactNode }) {
         if (done) {
           void qc.invalidateQueries({ queryKey: ['jobs'] });
           void qc.invalidateQueries({ queryKey: ['activity'] });
-          void qc.invalidateQueries({ queryKey: ['live-status'] });
         }
       } catch (e) {
         if (start || seen.current) setError(is(e, 404) ? NOT_SUPPORTED : errMsg(e));
@@ -117,16 +107,15 @@ export function SearchRunProvider({ children }: { children: ReactNode }) {
 
   const runRef = useRef(run);
   runRef.current = run;
-  const cancelPhone = phone.cancel;
   const score = useCallback(async () => {
     const id = runRef.current?.id;
     if (!id) return;
     try {
-      await scoreCollected(id, { collectStop: api.search.collectStop, aiStop: stopAi, cancelPhone, isGone: (e) => is(e, 404) || is(e, 405) || is(e, 409) });
+      await scoreCollected(id, { collectStop: api.search.collectStop, aiStop: stopAi, cancelPhone: () => {}, isGone: (e) => is(e, 404) || is(e, 405) || is(e, 409) });
     } catch (e) {
       setError(errMsg(e));
     }
-  }, [stopAi, cancelPhone]);
+  }, [stopAi]);
 
   const driveRef = useRef(drive);
   driveRef.current = drive;

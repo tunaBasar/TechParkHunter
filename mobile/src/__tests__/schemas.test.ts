@@ -1,6 +1,6 @@
 import * as S from '@/api/schemas';
 import { atsOf, evalOf, isTime } from '@/lib/format';
-import { lruInsert, lruTouch } from '@/lib/cvCache';
+import { safeName } from '@/lib/cvCache';
 import { NUM, buildSettingsPayload, checkSchedule } from '@/screens/Settings';
 
 // Örnekler GERÇEK backend biçiminden (backend/app/**, ~/.jcode/scratch/ui_real/get_shapes.json).
@@ -58,13 +58,9 @@ test('evalOf: eski Türkçe anahtarlar', () => {
   expect(evalOf({ ai_eval: {} }).decision).toBeNull();
 });
 
-test('CV LRU: sınır aşılınca en eski düşer, dokunma öne alır', () => {
-  let idx = [] as { id: string; name: string; ts: number; size: number }[];
-  for (let i = 1; i <= 3; i++) idx = lruInsert(idx, { id: `p${i}`, name: '', ts: i, size: 1 }, 2).index;
-  expect(idx.map((e) => e.id)).toEqual(['p3', 'p2']);
-  const r = lruInsert(idx, { id: 'p4', name: '', ts: 4, size: 1 }, 2);
-  expect(r.drop.map((e) => e.id)).toEqual(['p2']);
-  expect(lruTouch(r.index, 'p3', 9)[0].id).toBe('p3');
+test('paket dosya adı temizlenir', () => {
+  expect(safeName('CV - Acme/Ltd - Dev: "Jr"', 'pdf')).toBe('CV - Acme Ltd - Dev Jr.pdf');
+  expect(safeName('  ', 'txt')).toBe('dosya.txt');
 });
 
 test('Ayar formu doğrulaması', () => {

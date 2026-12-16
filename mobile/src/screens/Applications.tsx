@@ -54,7 +54,6 @@ function StageSheet({ a, onClose }: { a: Application | null; onClose: () => void
   const { c } = useTheme();
   const toast = useToast();
   const qc = useQueryClient();
-  const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings.get });
   const [note, setNote] = useState('');
   const [cvBusy, setCvBusy] = useState(false);
   const [unsupported, setUnsupported] = useState(false);
@@ -77,8 +76,7 @@ function StageSheet({ a, onClose }: { a: Application | null; onClose: () => void
     if (!a.packet_id) return;
     setCvBusy(true);
     try {
-      const r = await openCv(a.packet_id, `CV - ${a.company} - ${a.position}`.slice(0, 80), settings.data?.phone_cv_cache);
-      if (r.cached) toast('CV telefondaki kopyadan açıldı.');
+      await openCv(a.packet_id);
     } catch (e) {
       toast(errMsg(e), 'err');
     } finally {

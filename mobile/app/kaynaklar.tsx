@@ -1,5 +1,1 @@
-import { Redirect } from 'expo-router';
-
-export default function Kaynaklar() {
-  return <Redirect href="/platformlar" />;
-}
+export { default } from '@/features/sources/SourcesScreen';

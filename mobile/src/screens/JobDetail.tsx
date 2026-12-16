@@ -1,15 +1,61 @@
 import { useLayoutEffect, useState } from 'react';
-import { Linking, Platform, View } from 'react-native';
+import { View } from 'react-native';
 import { useNavigation, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api';
 import { ApiError } from '@/api/client';
-import { ago, atsOf, evalOf, meta, signed, sourceName, type FitItem } from '@/lib/format';
+import { ago, atsOf, errMsg, evalOf, meta, signed, sourceName, type FitItem } from '@/lib/format';
 import { useAction, useRefresh } from '@/lib/hooks';
 import { space, scoreBand, useTheme } from '@/theme';
 import { Button, ConfirmSheet, ErrorBox, Loading, Notice, Row, Score, Screen, Section, Stack, Txt } from '@/ui';
 import { CompanyLogo } from '@/ui/CompanyLogo';
 import PacketPanel, { PacketLine, useCreatePacket, usePacket } from './PacketPanel';
+import { useAuth } from '@/lib/auth';
+import { downloadCv, downloadText } from '@/lib/cvCache';
+import { EXTENSION_PAGE, extensionInstalled } from '@/features/desktop/install';
+import { useToast } from '@/ui/Toast';
+
+export const APPLY_NOTE = 'Eklenti formu doldurur, gönder düğmesine sen basarsın.';
+
+/** Adresi yeni sekmede açar (masaüstü tarayıcı). */
+export function openTab(url: string) {
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+/** Başvur düğmesinin yanındaki satırlar: paket indirme ve eklenti notu. */
+export function ApplyHelp({ jobId, company, title }: { jobId: string; company: string; title: string }) {
+  const { server } = useAuth();
+  const toast = useToast();
+  const pk = usePacket(jobId).data;
+  const [busy, setBusy] = useState(false);
+  const ready = !!pk && (pk.status === 'ready' || pk.status === 'applied');
+  const base = `${company || 'ilan'} - ${title}`;
+  const cv = async () => {
+    if (!pk) return;
+    setBusy(true);
+    try {
+      await downloadCv(pk.id, `CV - ${base}`);
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Stack gap={space.xs}>
+      {ready ? (
+        <Row style={{ flexWrap: 'wrap', justifyContent: 'center' }}>
+          <Button small icon="download-outline" title="CV (PDF)" busy={busy} disabled={!pk.cv_url} onPress={() => void cv()} />
+          <Button small icon="download-outline" title="Ön yazı" disabled={!pk.cover_letter.trim()} onPress={() => downloadText(pk.cover_letter, `Ön yazı - ${base}`)} />
+        </Row>
+      ) : null}
+      <Txt variant="small" muted style={{ textAlign: 'center' }}>{APPLY_NOTE}</Txt>
+      {extensionInstalled() ? null : (
+        <Button small kind="ghost" icon="extension-puzzle-outline" title="Eklentiyi kur" onPress={() => openTab(`${server.replace(/\/+$/, '')}${EXTENSION_PAGE}`)} style={{ alignSelf: 'center' }} />
+      )}
+    </Stack>
+  );
+}
 
 const VERDICT = { apply: 'Uygun', maybe: 'Belki uygun', skip: 'Zayıf eşleşme' } as const;
 
@@ -198,11 +244,10 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
   const link = j.apply_url || j.url;
   const emailChannel = j.apply_type === 'email' || /^mailto:/i.test(j.apply_url);
   const apply = () => {
-    // Paket yoksa üretim başlar; tarayıcı hazır olunca CV'yi forma ekler.
+    // Paket yoksa üretim başlar; eklenti hazır olunca CV'yi forma ekler.
     const pk = packet.data;
     if (packet.isSuccess && (!pk || pk.status === 'failed')) createPacket.mutate(!!pk);
-    if (Platform.OS === 'android') router.push({ pathname: '/tarayici', params: { job_id: j.id } } as never);
-    else if (link) void Linking.openURL(link);
+    if (link) openTab(link);
   };
   const desc = j.description || '';
   const longDesc = desc.length > 900;
@@ -221,12 +266,13 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
               title="Başvur"
               disabled={!link}
               onPress={apply}
-              accessibilityLabel={Platform.OS === 'android' ? 'Başvur, ilanı uygulama içinde aç ve formu doldur' : 'Başvur, ilanı yeni sekmede aç'}
+              accessibilityLabel="Başvur, başvuru sayfasını yeni sekmede aç"
             />
           )}
+          {emailChannel ? null : <ApplyHelp jobId={j.id} company={j.company} title={j.title} />}
           <Row style={{ justifyContent: 'center' }}>
             {link && !/^mailto:/i.test(link) ? (
-              <Button small kind="ghost" icon="open-outline" title="İlana git" onPress={() => void Linking.openURL(link)} />
+              <Button small kind="ghost" icon="open-outline" title="İlana git" onPress={() => openTab(j.url || link)} />
             ) : null}
             {emailChannel ? null : <Button small kind="ghost" title="İK'ya yaz" onPress={() => setAskHr(true)} />}
             <Button small kind="ghost" title="Geç" onPress={() => setAskSkip(true)} accessibilityLabel="İlanı geç" />
@@ -322,9 +368,6 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
         </Txt>
         <Row>
           {longDesc ? <Button small kind="ghost" title={more ? 'Kısalt' : 'Tamamını göster'} onPress={() => setMore(!more)} /> : null}
-          {link && !/^mailto:/i.test(link) && Platform.OS === 'android' ? (
-            <Button small kind="ghost" icon="open-outline" title="Tarayıcıda aç" onPress={() => void Linking.openURL(link)} />
-          ) : null}
         </Row>
       </Section>
 

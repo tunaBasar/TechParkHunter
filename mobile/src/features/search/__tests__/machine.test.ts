@@ -124,11 +124,11 @@ test('açılış: bekleyen zamanlanmış çalışma waiting_phone ise telefon a�
   expect(calls).toEqual(['latest', 'collect', 'phone-done:r1:7']);
 });
 
-test('PhoneCollect açılışta ve öne gelişte kendiliğinden toplamaz', () => {
-  const src = fs.readFileSync(path.join(__dirname, '../../phonecollect/PhoneCollect.tsx'), 'utf8');
-  expect(src).not.toMatch(/AppState/);
-  expect(src).not.toMatch(/dueForCollect/);
-  expect(src).not.toMatch(/run(Ref\.current)?\(false\)/);
+test('masaüstü: telefon toplaması yok, eski sunucunun waiting_phone aşaması 0 ile kapanır', () => {
+  expect(fs.existsSync(path.join(__dirname, '../../phonecollect'))).toBe(false);
+  const src = fs.readFileSync(path.join(__dirname, '../SearchRun.tsx'), 'utf8');
+  expect(src).not.toMatch(/phonecollect|features\/notify/);
+  expect(src).toMatch(/collectPhone: async \(\) => 0/);
 });
 
 test('Bugün ekranında eski toplama metinleri yok, Ara var', () => {
