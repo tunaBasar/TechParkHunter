@@ -1098,3 +1098,29 @@ MCP hedefi: dört adımın hepsi ve kampanya Claude Desktop'tan çalışır; Cla
 `save_packet_text` ile kaydedebilir, uygulama KODLA denetler (Hayat Belgesi grounding, üslup), ATS ile puanlar ve PDF
 üretir: bu yolda uygulamanın kendi yapay zeka sağlayıcısı HİÇ çağrılmaz.
 Dağıtım: kullanıcı onay vermeden sunucuya gönderilmez (arkadaşların Android uygulaması çalışmayı bırakır).
+
+## YEREL MASAÜSTÜ: sunucu kapanıyor, herkes kendi bilgisayarında (2026-12-16 12:57)
+
+Kullanıcı: "Davet koduna falan gerek yok. Herkes kendi masaüstünde, kendi bilgisayarındaki veritabanıyla çalışacak.
+Sunucuyu kapatalım." Önceki durum etiketi: `before-local-2026-12-16`. Sunucuda yalnız kullanıcı 1 var (arkadaş kaydı
+yok). Sunucu, kullanıcının verisi yerel kuruluma TAŞINIP doğrulanmadan KAPATILMAZ (koordinatör yapar).
+Hedef:
+- Tek kişilik yerel uygulama. Arka uç 127.0.0.1 üzerinde (sabit varsayılan port, doluysa sonraki), web arayüzünü AYNI
+  süreç sunar (derlenmiş web/dist statik). Veri kullanıcının kendi dizininde: Linux `~/.local/share/techparkhunter`,
+  macOS `~/Library/Application Support/TechParkHunter`, Windows `%APPDATA%\TechParkHunter` (platformdirs ya da eşdeğeri).
+  Giriş, kayıt, davet, arkadaşlar, yönetici, sunucu adresi değiştirme YOK. Tenancy iç yapısı tek kullanıcıyla
+  (id 1) kalabilir ama kullanıcıya görünmez; giriş/davet/yönetici kodu ve uçları silinir.
+- Claude Desktop yerel MCP ile bağlanır: stdio giriş noktası (`python -m app.mcp.stdio` ya da betik) aynı araçları
+  aynı yerel veritabanında çalıştırır; OAuth/uzak bağlayıcı kodu silinir. Uygulamada "Claude Desktop'a bağla"
+  düğmesi kullanıcının claude_desktop_config.json dosyasına (OS'e göre yolu bul) `techparkhunter` girdisini ekler:
+  önce yedek alır, mevcut diğer girdilere dokunmaz, sonra "Claude Desktop'u yeniden başlat" der.
+- Başlatıcı: tek tık. Linux için .desktop kısayolu + başlatma betiği (arka ucu başlatır, hazır olunca Chrome/Edge/
+  Chromium `--app=http://127.0.0.1:<port>` penceresi açar, yoksa varsayılan tarayıcı). Kurulum betiği: uv ile
+  bağımlılıklar, Playwright chromium (kaynak toplayıcılar için), web derlemesi, kısayol. Windows/macOS paketleme
+  kullanıcı işletim sistemlerini söyleyince ayrı iş.
+- Her zaman açık sunucu varsayımları kalkar: zamanlı arama, gelen kutusu kontrolü ve kampanya gönderim kuyruğu
+  uygulama açıkken çalışır; kapanınca kaldığı yerden sürer. Web push ve FCM kalkar; uygulama içi bildirim listesi kalır.
+- Eklenti varsayılan sunucu adresi `http://127.0.0.1:<port>`; ayarda değiştirilebilir.
+- deploy/ altındaki Docker, Caddy, sync.sh, pull_backup.sh: veri taşındıktan sonra koordinatör siler; çalışanlar
+  dokunmaz. Taşıma için var olan /api/export ve /api/import kullanılır (sırlar taşınmaz, kullanıcı yeniden girer).
+- Gönder düğmesine her zaman kullanıcı basar (kural 1, istisna yok); sırlar kasada; yalnız Hayat Belgesi olguları.
