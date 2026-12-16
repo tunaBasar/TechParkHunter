@@ -1,7 +1,8 @@
 """MCP araçları. YALNIZCA güvenli araçlar vardır (ALLOWED_TOOLS izin listesi).
 
-Bilerek YOK: kuyruk onaylama/gönderme, form doldurma/başvurma, "başvuruldu"
-işaretleme, sır okuma/yazma, sağlayıcı anahtarları, ayarlardan limit değiştirme.
+Bilerek YOK: kuyruk onaylama/gönderme, form doldurma/gönderme, sır okuma/yazma,
+sağlayıcı anahtarı ekleme. Uygulamanın geri kalanı app_api köprüsüyle açıktır
+(bkz. app/mcp/app_api.py POLICY).
 Bu modül `app.platform.secrets`, `app.platform.settings`, kuyruk geçiş/onay
 fonksiyonlarını ve gönderici/form kodunu içe aktarmaz (testle doğrulanır).
 Araç çıktıları `scrub()` ile sır benzeri alanlardan arındırılır.
@@ -17,6 +18,7 @@ from typing import Any, Literal
 from mcp.server.mcpserver import MCPServer
 
 from app.api.deps import get_db, get_job_store
+from app.mcp import app_api as bridge
 from app.mcp import backups, desktop
 
 ALLOWED_TOOLS = frozenset({
@@ -47,6 +49,9 @@ ALLOWED_TOOLS = frozenset({
     "add_life_document",
     "get_applicant_info",
     "update_applicant_info",
+    "app_endpoints",
+    "app_endpoint_info",
+    "app_api",
 })
 
 _SECRET_KEY = re.compile(r"(password|passwd|secret|token|api[_-]?key|cookie|credential|authorization)", re.I)
@@ -134,7 +139,13 @@ Kurulum (kullanıcı isterse ya da eksikse):
 - Hayat Belgesi: list_life_documents, add_life_document(dosya yolu) (.md, .txt, .pdf).
 - Başvuran bilgileri: get_applicant_info, update_applicant_info.
 - Dosya yolunu kullanıcı verir; bilmiyorsan sor, tahminle dosya seçme.
-- Yapay zeka sağlayıcı anahtarları, Gmail bağlantısı ve arama planı uygulamada ayarlanır, burada yok.
+- Sağlayıcı anahtarları ve Gmail parolası gibi sırlar yapay zekadan geçmez: kullanıcı uygulamaya kendi girer.
+
+Uygulamadaki diğer her şey (arama planı, arama başlat/durdur, kaynaklar, ayarlar, kampanya taraması,
+taslak düzenleme, başvuru durumu, bildirimler...): app_endpoints ile ucu bul, app_endpoint_info ile
+gövde biçimini öğren, app_api ile çağır. Örnek: arama planı GET/PUT /api/search-plan, öneri
+POST /api/search-plan/suggest, arama başlat POST /api/search/runs, ilerleme GET /api/search/runs/latest.
+Hesabı değiştiren çağrıları kullanıcı isteyince yap, önce ne değişeceğini kısaca söyle; silmeden önce sor.
 
 Akış (kullanıcı "bugün ne var", "başvuru hazırla" gibi bir şey derse):
 1. İlan bul: search_jobs (varsayılan ATS puanına göre sıralı). Ayrıntı için get_job.
@@ -152,8 +163,8 @@ Taslaklar onay kuyruğuna düşer, kullanıcı uygulamada onaylamadan gitmez.
 Kurallar:
 - Yalnız Hayat Belgesindeki gerçekleri kullan (search_life_document). Hiçbir şey uydurma. missing
   becerileri CV'ye yazma. Eksik bir bilgi varsa suggest_life_document_addition ile öner.
-- Gönderme, başvurma, onaylama yok. Kullanıcıya "başvurdum" işaretini uygulamada kendisinin
-  koyacağını söyle.
+- Gönderme, form gönderme ve gönderime onay yok. Başvurdum işaretini yalnız kullanıcı başvurduğunu
+  söyleyince koy.
 - evaluate_job ve create_application_packet uygulamadaki yapay zeka sağlayıcısını kullanır ve kullanıcının
   hesabından harcar. Önce sor; CV yazımı için get_cv_inputs + save_packet_text yolunu tercih et.
 - update_search_profile Arama Profilinin tamamını değiştirir: önce get_search_profile, değişikliği
@@ -658,6 +669,46 @@ def build_server(**kwargs) -> MCPServer:
         except ValueError as exc:
             return {"ok": False, "mesaj": str(exc)}
         return {"ok": True, "bilgiler": get_applicant()}
+
+    # --- uygulamanın geri kalanı: genel API köprüsü -------------------------------------------
+
+    @mcp.tool()
+    async def app_endpoints(search: str = "") -> dict:
+        """Uygulamanın tüm API uçları (yöntem, yol, özet). Özel aracı olmayan her iş buradan yapılır:
+        arama planı, arama başlatma/durdurma, kaynaklar, ayarlar, yapay zeka yönlendirmesi, kampanya
+        taraması, kuyruk taslakları, başvuru durumları, bildirimler, Hayat Belgesi önerileri...
+        search: yolda ya da özette geçen kelime (ör. "search", "campaign"). "kapali" alanı olan uçlar
+        Claude'a kapalıdır, nedeni yazar."""
+        try:
+            spec = await bridge.openapi()
+        except (RuntimeError, OSError, ValueError) as exc:
+            return {"ok": False, "mesaj": f"Uç listesi alınamadı: {exc}"}
+        eps = bridge.endpoints(spec, search)
+        return {"ok": True, "toplam": len(eps), "uclar": eps}
+
+    @mcp.tool()
+    async def app_endpoint_info(method: str, path: str) -> dict:
+        """Bir ucun sorgu/yol parametreleri, JSON gövde şeması ve API sözleşmesindeki açıklaması.
+        path app_endpoints'teki gibi yazılır ({job_id} dahil). Çağırmadan önce gövde biçimini buradan öğren."""
+        try:
+            spec = await bridge.openapi()
+        except (RuntimeError, OSError, ValueError) as exc:
+            return {"ok": False, "mesaj": f"Uç bilgisi alınamadı: {exc}"}
+        info = bridge.endpoint_info(spec, method, path)
+        if info is None:
+            return {"ok": False, "mesaj": "Böyle bir uç yok; app_endpoints ile bak."}
+        return {"ok": True, "uc": info}
+
+    @mcp.tool()
+    async def app_api(method: str, path: str, body: Any = None,
+                      params: dict[str, Any] | None = None) -> dict:
+        """Uygulamanın API'sini çağırır; istek kullanıcının bilgisayarında çalışan uygulamaya gider
+        (kapalıysa pencere açmadan başlatılır), sonuç uygulamada da görünür. path /api/ ile başlar,
+        {..} yerine gerçek değer yazılır; body JSON gövde, params sorgu parametreleri.
+        Kullanıcının hesabını değiştiren çağrıları (ayarlar, arama planı, kaynaklar, silme) kullanıcı
+        istediğinde yap; silmeden önce sor. Gönderme, gönderime onay, sır ve anahtar yazma, tüm veriyi
+        dışa/içe aktarma kapalıdır."""
+        return await bridge.call(method, path, body, params)
 
     return mcp
 

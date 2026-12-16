@@ -54,8 +54,10 @@ Kurulum ekranı bu adımları sırayla gösterir, kenar çubuğundaki **Kurulum*
 | "Bu ilanın ATS'sini arttır" | Eklenebilir ve eksik becerileri söyler, CV'yi yazar ve kaydeder: `ATS 54 -> 71, eklenen: Docker`. Uygulama metni Hayat Belgesine göre kodla denetler, desteksiz cümleyi düşürür, PDF üretir. |
 | "Başvuruya hazırla" | Başvuru adresini ve CV PDF bağlantısını verir. Sen sayfayı açarsın, eklenti doldurur, Gönder'e basarsın, uygulamada **Başvurdum**'a basarsın. |
 | "İzmir teknokentlerine e-posta taslağı" | Uygun firmaları bulur, her birine kısa taslak yazar ve **Onay bekleyenler**'e koyar. |
+| "~/Belgeler/cv.pdf'i yükle" | Mevcut CV olarak yükler, ilanları yeniden puanlar. Hayat Belgesi dosyası ve başvuran bilgileri de böyle. |
+| "Arama planına Ankara ve uzaktan ekle, sonra arama başlat" | Planı okur, değişikliği söyler, kaydeder, aramayı başlatır ve ilerlemeyi bildirir. Uygulama kapalıysa pencere açmadan başlatır. |
 
-Claude başvuru gönderemez, başvuruyu işaretleyemez, e-posta onaylayamaz ve sırları okuyamaz. Araçların listesi [docs/gelistirme.md](docs/gelistirme.md) dosyasında.
+Claude uygulamadaki her şeyi kullanabilir: arama planı, arama, kaynaklar, ayarlar, kampanya taraması, taslaklar, başvuru durumları. Bağlanınca nasıl kullanacağını anlatan talimatı kendiliğinden alır. Kapalı olanlar: e-posta ve mesaj göndermek, gönderime onay vermek, API anahtarı ve parola gibi sırları yazmak, tüm veriyi dışa ya da içe aktarmak. Araçların listesi [docs/gelistirme.md](docs/gelistirme.md) dosyasında.
 
 ## 4. Günlük kullanım
 

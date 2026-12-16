@@ -31,7 +31,7 @@ Teknokent firma listeleri YAML ayarıyla taranır, kod yazmak gerekmez.
 
 ## Claude Desktop (yerel MCP)
 
-Claude Desktop uygulamaya yerel bir MCP sunucusuyla bağlanır: stdio giriş noktası `python -m app.mcp.stdio` (betik: `techparkhunter-mcp`). Uygulamanın kullandığı yerel veritabanında, tek yerel kullanıcıyla aynı araçları çalıştırır. Uzak bağlayıcı, OAuth ve `/mcp` HTTP ucu yoktur. Claude bununla dört adımı ve teknokent kampanyasını yürütür. Gönderme, başvurma, başvuruyu işaretleme, onaylama, sırları okuma ve limitleri değiştirme yetkisi yoktur.
+Claude Desktop uygulamaya yerel bir MCP sunucusuyla bağlanır: stdio giriş noktası `python -m app.mcp.stdio` (betik: `techparkhunter-mcp`). Uygulamanın kullandığı yerel veritabanında, tek yerel kullanıcıyla aynı araçları çalıştırır. Uzak bağlayıcı, OAuth ve `/mcp` HTTP ucu yoktur. Claude bununla dört adımı, teknokent kampanyasını ve `app_api` üzerinden uygulamanın geri kalanını yürütür. Gönderme, form gönderme, gönderime onay ve sır yazma yetkisi yoktur.
 
 1. Uygulamada **Claude Desktop'a bağla** düğmesine bas (`POST /api/claude-desktop/connect`). Uygulama `claude_desktop_config.json` dosyasına `techparkhunter` girdisini ekler ya da günceller. Önce yanına `claude_desktop_config.json.bak-<zaman>` yedeği alır, diğer girdilere dokunmaz. Dosya geçersiz JSON ise hiçbir şey yazmaz ve hatayı gösterir.
 2. Claude Desktop'u tamamen kapatıp yeniden aç.
@@ -59,10 +59,13 @@ Durum uygulamada tutulur: Claude ilanı, puanı ve paketi her seferinde araçla 
 | Puanı arttır | `get_cv_inputs` (gereksinim satırları, eklenecek beceriler, ilgili Hayat Belgesi parçaları, kurallar, CV biçimi), `save_packet_text` |
 | Başvur | `prepare_apply` (başvuru adresi, paket PDF adresi, adımlar) |
 | Teknokent e-postası | `list_parks`, `campaign_candidates`, `save_campaign_draft`, `list_approval_queue` |
+| Uygulamanın geri kalanı | `app_endpoints` (tüm uçlar, kapalı olanlar nedeniyle), `app_endpoint_info` (parametreler, gövde şeması, bu sözleşmeden ilgili bölüm), `app_api` (çağrı) |
 
-Kurulum araçları kullanıcının verdiği tam dosya yolunu okur (`~` olur), türü ve 5 MB sınırını uygulamadaki yüklemeyle aynı denetler. `upload_cv` sonrası ilanlar yapay zekasız yeniden puanlanır. Sağlayıcı anahtarları, Gmail ve arama planı Claude'a açık değildir, uygulamada ayarlanır. Claude'un gördüğü kullanım talimatı `app/mcp/tools.py` içindeki `INSTRUCTIONS` metnidir.
+`app_api` isteği çalışan uygulamaya (`DATA_DIR/server.json` adresi) HTTP ile gönderir, böylece arama ve tarama gibi arka plan işleri uygulamada çalışır ve pencerede görünür. Uygulama kapalıysa arka ucu pencere açmadan başlatır (`python -m app.serve`, günlük `techparkhunter.log`). Kapalı uçlar `app/mcp/app_api.py` içindeki `POLICY` listesinde: gönderme, gönderime onay, gönderimi sürdürme, sır yazma/silme, sağlayıcı anahtarı ekleme, dışa/içe aktarma, motorun gözlenen başvuru kanalı. Yeni bir uç yolunda `send`, `submit` ya da `approve` geçiyorsa kendiliğinden kapalıdır (alarm onayı hariç). Yüzde kodlu yollar reddedilir.
 
-`save_packet_text` uygulamanın yapay zeka sağlayıcısını çağırmaz: Claude'un yazdığı CV'yi kodla denetler (Hayat Belgesi dayanağı, üslup, yineleme), desteksiz cümle ve becerileri düşürüp listeler, ATS ile puanlar, PDF üretir ve `{ats_before, ats_after, dropped, pdf_url}` döner. `save_campaign_draft` aynı denetimden geçen metni onay kuyruğuna taslak olarak koyar. Başvuru formunu eklenti doldurur, gönder düğmesine kullanıcı basar, ardından uygulamada **Başvurdum**'a basar. Claude başvuruyu işaretleyemez, gönderemez, onaylayamaz.
+Kurulum araçları kullanıcının verdiği tam dosya yolunu okur (`~` olur), türü ve 5 MB sınırını uygulamadaki yüklemeyle aynı denetler. `upload_cv` sonrası ilanlar yapay zekasız yeniden puanlanır. Sağlayıcı anahtarları ve Gmail parolası gibi sırlar Claude'dan geçmez, uygulamada girilir. Claude'un gördüğü kullanım talimatı `app/mcp/tools.py` içindeki `INSTRUCTIONS` metnidir.
+
+`save_packet_text` uygulamanın yapay zeka sağlayıcısını çağırmaz: Claude'un yazdığı CV'yi kodla denetler (Hayat Belgesi dayanağı, üslup, yineleme), desteksiz cümle ve becerileri düşürüp listeler, ATS ile puanlar, PDF üretir ve `{ats_before, ats_after, dropped, pdf_url}` döner. `save_campaign_draft` aynı denetimden geçen metni onay kuyruğuna taslak olarak koyar. Gönder düğmesine her zaman kullanıcı basar. Kullanıcı başvurduğunu söylerse Claude **Başvurdum** işaretini `app_api` ile koyabilir. Claude gönderemez ve gönderime onay veremez.
 
 Örnek sohbet akışı:
 

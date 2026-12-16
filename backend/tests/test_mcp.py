@@ -303,6 +303,13 @@ def test_no_code_path_to_forbidden_endpoints():
     # tüm paket (stdio, claude_config, routes dahil); yalnızca tools.py'deki izinli içe aktarmalar hariç
     for f in MCP_DIR.glob("*.py"):
         src = _code_only(f.read_text(encoding="utf-8"))
+        if f.name == "app_api.py":
+            # API köprüsü kapalı uçları adlarıyla listeler (POLICY); davranışı aşağıdaki köprü
+            # testleri doğrular. Burada yalnız yasaklı modül içe aktarmadığı denetlenir.
+            imports = re.findall(r"^\s*(?:from|import) ([\w.]+)", src, re.M)
+            assert all(not re.search(r"secrets|settings|providers|outreach|email|live|browser", m)
+                       for m in imports), imports
+            continue
         for pat in FORBIDDEN:
             # ai.providers yalnızca hata sınıfları için evaluate aracında içe aktarılır
             if pat == r"ai\.providers" and f.name == "tools.py":
@@ -534,3 +541,133 @@ def test_applicant_info_update_merges_and_refuses_sensitive(env):
     got = call(env, "get_applicant_info")
     assert got["bilgiler"]["last_name"] == "Yılmaz" and "tc" not in got["bilgiler"]
     assert {f["key"] for f in got["alanlar"]} >= {"first_name", "email", "phone"}
+
+
+# --- uygulama API köprüsü (app_endpoints, app_endpoint_info, app_api) ------------------------
+
+from app.mcp import app_api as bridge  # noqa: E402
+
+BLOCKED = [("POST", "/api/ai/send-email"), ("POST", "/api/queue/approve"), ("POST", "/api/queue/approve/"),
+           ("POST", "/api/queue/linkedin/resume"), ("PUT", "/api/secrets/gmail_app_password"),
+           ("DELETE", "/api/secrets/x"), ("POST", "/api/ai/providers"), ("GET", "/api/export"),
+           ("POST", "/api/import"), ("POST", "/api/applications/observed"),
+           ("POST", "/api/outreach/send-all"), ("POST", "/api/jobs/1/submit"), ("GET", "/api/queue/approve?x=1")]
+OPEN = [("GET", "/api/search-plan"), ("PUT", "/api/search-plan"), ("POST", "/api/search-plan/suggest"),
+        ("POST", "/api/search/runs"), ("PUT", "/api/settings"), ("GET", "/api/secrets"),
+        ("GET", "/api/ai/providers"), ("POST", "/api/alerts/3/approve"), ("PATCH", "/api/queue/5"),
+        ("DELETE", "/api/knowledge/docs/2"), ("POST", "/api/packets/p1/applied")]
+
+
+@pytest.mark.parametrize("method,path", BLOCKED)
+def test_bridge_blocks_send_secrets_and_bulk_data(method, path):
+    assert bridge.blocked(method, path), (method, path)
+
+
+@pytest.mark.parametrize("method,path", OPEN)
+def test_bridge_opens_everything_else(method, path):
+    assert bridge.blocked(method, path) is None, (method, path)
+
+
+def test_bridge_policy_against_real_app_routes():
+    from app.main import app as real_app
+
+    eps = bridge.endpoints(real_app.openapi())
+    assert len(eps) > 80
+    by = {(e["method"], e["path"]): e for e in eps}
+    for key in [("POST", "/api/ai/send-email"), ("POST", "/api/queue/approve"),
+                ("PUT", "/api/secrets/{name}"), ("POST", "/api/ai/providers"), ("GET", "/api/export")]:
+        assert "kapali" in by[key], key
+    for key in [("GET", "/api/search-plan"), ("PUT", "/api/search-plan"), ("POST", "/api/search/runs"),
+                ("PUT", "/api/settings"), ("POST", "/api/campaign/scan")]:
+        assert "kapali" not in by[key], key
+    for e in eps:  # yolda gönderme/onay geçen her uç kapalı (alarm onayı hariç)
+        if re.search(r"send|submit|approve", e["path"]) and not e["path"].startswith("/api/alerts/"):
+            assert "kapali" in e, e
+
+
+@pytest.fixture
+def mini(monkeypatch):
+    """Köprünün konuştuğu sahte uygulama (ASGI); gerçek ağ ya da süreç yok."""
+    import httpx
+    from fastapi import Body
+    from fastapi.responses import Response
+
+    hits: list[str] = []
+    m = FastAPI()
+
+    @m.get("/api/search-plan", summary="Get Plan")
+    async def get_plan():
+        hits.append("get")
+        return {"plan": {"roles": ["Backend Developer"], "cities": ["Ankara"]}}
+
+    @m.put("/api/search-plan", summary="Put Plan")
+    async def put_plan(data: dict = Body(...)):
+        hits.append("put")
+        return {"saved": data}
+
+    @m.get("/api/cv/file")
+    async def pdf():
+        return Response(b"%PDF-1.4 sahte", media_type="application/pdf")
+
+    @m.post("/api/queue/approve")
+    async def approve():
+        hits.append("approve")
+        return {"ok": True}
+
+    url = "http://127.0.0.1:8765"
+    monkeypatch.setattr(bridge, "running_url", lambda: url)
+    monkeypatch.setattr(bridge, "client", lambda base: httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=m), base_url=base))
+    return hits
+
+
+def test_bridge_calls_app_and_respects_policy(env, mini):
+    out = call(env, "app_api", {"method": "GET", "path": "/api/search-plan"})
+    assert out["ok"] and out["veri"]["plan"]["cities"] == ["Ankara"]
+    out = call(env, "app_api", {"method": "PUT", "path": "/api/search-plan",
+                                "body": {"roles": ["Data Engineer"]}})
+    assert out["ok"] and out["veri"]["saved"] == {"roles": ["Data Engineer"]}
+    out = call(env, "app_api", {"method": "GET", "path": "/api/cv/file"})
+    assert out["icerik_turu"].startswith("application/pdf") and out["boyut"] > 0 and "veri" not in out
+    out = call(env, "app_api", {"method": "POST", "path": "/api/queue/approve", "body": {"ids": [1]}})
+    assert out["ok"] is False and out["kapali"]
+    for bad in ("/api/queue/%61pprove", "/api/../queue/approve", "api/search-plan", "//x/api/a",
+                "http://example.com/api/x"):
+        assert call(env, "app_api", {"method": "POST", "path": bad})["ok"] is False, bad
+    assert call(env, "app_api", {"method": "TRACE", "path": "/api/search-plan"})["ok"] is False
+    assert mini == ["get", "put"]  # onay ucu hiç çağrılmadı
+
+
+def test_bridge_endpoint_list_and_info(env, mini):
+    out = call(env, "app_endpoints", {"search": "plan"})
+    assert {(e["method"], e["path"]) for e in out["uclar"]} == {("GET", "/api/search-plan"),
+                                                                ("PUT", "/api/search-plan")}
+    allq = {e["path"]: e for e in call(env, "app_endpoints")["uclar"]}
+    assert "kapali" in allq["/api/queue/approve"]
+    info = call(env, "app_endpoint_info", {"method": "PUT", "path": "/api/search-plan"})["uc"]
+    assert info["govde"]["type"] == "object"
+    assert "/api/search-plan" in info["sozlesme"]  # docs/api_contract.md bölümü
+    assert call(env, "app_endpoint_info", {"method": "GET", "path": "/api/yok"})["ok"] is False
+
+
+def test_bridge_starts_backend_without_window_when_closed(monkeypatch, tmp_path):
+    from app.config import settings as cfg
+
+    monkeypatch.setattr(cfg, "DATA_DIR", str(tmp_path))
+    started: dict = {}
+    urls = iter([None, None, "http://127.0.0.1:8766"])
+    monkeypatch.setattr(bridge, "running_url", lambda: next(urls))
+    monkeypatch.setattr(bridge.time, "sleep", lambda s: None)
+
+    def fake_popen(args, **kw):
+        started.update(args=args, **kw)
+
+    monkeypatch.setattr(bridge.subprocess, "Popen", fake_popen)
+    assert bridge.app_url() == "http://127.0.0.1:8766"
+    assert started["args"][1:] == ["-m", "app.serve"]
+    assert started["start_new_session"] is True and started["stdin"] == bridge.subprocess.DEVNULL
+    # stdout MCP protokolü: alt sürecin çıktısı günlüğe gider.
+    assert started["stdout"] is not None and started["stdout"] is started["stderr"]
+    with pytest.raises(RuntimeError):
+        monkeypatch.setattr(bridge, "running_url", lambda: None)
+        bridge.app_url(start=False)
