@@ -3,13 +3,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
 import { requestBlob } from '@/api/client';
 import type { Settings as SettingsT } from '@/api/schemas';
-import { useAuth } from '@/lib/auth';
+import ExtensionRow from '@/features/desktop/ExtensionRow';
 import { saveBlob } from '@/lib/cvCache';
 import { errMsg, fmtDateTime, isTime } from '@/lib/format';
 import { useAction, useRefresh } from '@/lib/hooks';
 import { pickFile, ZIP_TYPES } from '@/lib/pick';
 import { space, useTheme, type ThemePref } from '@/theme';
-import { Button, Card, Chip, Toggle, ConfirmSheet, ErrorBox, Field, ListRow, Loading, Notice, Row, Screen, SectionTitle, Sheet, Stack, Txt } from '@/ui';
+import { Button, Card, Chip, Toggle, ErrorBox, Field, ListRow, Loading, Notice, Row, Screen, SectionTitle, Sheet, Stack, Txt } from '@/ui';
 import { useToast } from '@/ui/Toast';
 
 type NumKey = 'ai_eval_threshold' | 'outreach_threshold' | 'daily_invite_limit' | 'daily_email_limit' | 'cv_retention_days';
@@ -142,14 +142,12 @@ function GmailCard() {
 export default function Settings() {
   const toast = useToast();
   const qc = useQueryClient();
-  const { signOut, server } = useAuth();
   const q = useQuery({ queryKey: ['settings'], queryFn: api.settings.get });
   const inbox = useQuery({ queryKey: ['inbox'], queryFn: api.outreach.inbox });
   const refresh = useRefresh(() => Promise.all([q.refetch(), inbox.refetch()]));
   const [form, setForm] = useState<Record<NumKey, string> | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState('');
-  const [askOut, setAskOut] = useState(false);
 
   useEffect(() => {
     if (!q.data) return;
@@ -239,19 +237,15 @@ export default function Settings() {
 
       <SectionTitle>Yedek</SectionTitle>
       <Card>
-        <Txt variant="small" muted>Şifre ve API anahtarları hariç</Txt>
+        <Txt variant="small" muted>API anahtarları ve şifreler hariç</Txt>
         <Button title="Dışa aktar (.zip)" icon="download-outline" busy={busy === 'exp'} onPress={exportAll} />
         <Button title="İçe aktar (.zip)" icon="cloud-upload-outline" busy={busy === 'imp'} onPress={importZip} />
       </Card>
 
-      <SectionTitle>Hesap</SectionTitle>
-      <Card>
-        <Txt variant="small" muted selectable>{`Sunucu: ${server}`}</Txt>
-        <Button title="Çıkış yap" kind="danger" icon="log-out-outline" onPress={() => setAskOut(true)} />
-      </Card>
+      <SectionTitle>Eklenti</SectionTitle>
+      <ExtensionRow />
       <Txt variant="tiny" muted style={{ textAlign: 'center', marginTop: space.md }}>TechPark Hunter</Txt>
 
-      <ConfirmSheet visible={askOut} danger title="Çıkış yapılsın mı?" text="Bu tarayıcıdaki oturum kapanır." confirmLabel="Çıkış yap" onClose={() => setAskOut(false)} onConfirm={() => { setAskOut(false); void signOut({ remote: true }); }} />
     </Screen>
   );
 }

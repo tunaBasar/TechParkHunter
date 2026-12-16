@@ -10,7 +10,6 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SearchRunProvider } from '@/features/search/SearchRun';
 import { useWide } from '@/lib/layout';
 import Sidebar from '@/ui/Sidebar';
-import { AuthProvider, useAuth } from '@/lib/auth';
 import { bindAppFocus, makeQueryClient } from '@/lib/query';
 import { family, ThemeProvider, useTheme } from '@/theme';
 import { ToastProvider } from '@/ui/Toast';
@@ -30,19 +29,17 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 }
 
 function RootStack() {
-  const { ready, token } = useAuth();
   const { c, dark } = useTheme();
   const wide = useWide();
   const [fontsLoaded, fontError] = useFonts({ IBMPlexSans_400Regular, IBMPlexSans_500Medium, IBMPlexSans_600SemiBold, IBMPlexSans_700Bold });
   const fontsReady = fontsLoaded || !!fontError;
   useEffect(() => {
-    if (ready && fontsReady) SplashScreen.hideAsync().catch(() => {});
-  }, [ready, fontsReady]);
-  if (!ready || !fontsReady) return null;
-  const authed = !!token;
+    if (fontsReady) SplashScreen.hideAsync().catch(() => {});
+  }, [fontsReady]);
+  if (!fontsReady) return null;
   return (
     <View style={{ flex: 1, flexDirection: 'row', backgroundColor: c.bg }}>
-      {authed && wide ? <Sidebar /> : null}
+      {wide ? <Sidebar /> : null}
       <View style={{ flex: 1 }}>
       <StatusBar style={dark ? 'light' : 'dark'} />
       <Stack
@@ -55,10 +52,6 @@ function RootStack() {
           headerBackButtonDisplayMode: 'minimal',
         }}
       >
-        <Stack.Protected guard={!authed}>
-          <Stack.Screen name="giris" options={{ headerShown: false }} />
-        </Stack.Protected>
-        <Stack.Protected guard={authed}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Bugün' }} />
           <Stack.Screen name="kurulum" options={{ title: 'Kurulum', headerBackVisible: false, gestureEnabled: false }} />
           <Stack.Screen name="ilan/[id]" options={{ title: 'İlan' }} />
@@ -70,12 +63,9 @@ function RootStack() {
           <Stack.Screen name="kaynaklar" options={{ title: 'Kaynaklar' }} />
           <Stack.Screen name="claude" options={{ title: "Claude Desktop'a bağla" }} />
           <Stack.Screen name="ayarlar" options={{ title: 'Ayarlar' }} />
-          <Stack.Screen name="hesap" options={{ title: 'Hesap' }} />
-          <Stack.Screen name="arkadaslar" options={{ title: 'Arkadaşlar' }} />
           <Stack.Screen name="bildirimler" options={{ title: 'Bildirimler' }} />
           <Stack.Screen name="kampanya" options={{ title: 'Teknokent kampanyası' }} />
           <Stack.Screen name="kuyruk" options={{ title: 'Onay bekleyenler' }} />
-        </Stack.Protected>
       </Stack>
       </View>
     </View>
@@ -90,13 +80,11 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <QueryClientProvider client={qc}>
-          <AuthProvider>
             <ToastProvider>
               <SearchRunProvider>
                 <RootStack />
               </SearchRunProvider>
             </ToastProvider>
-          </AuthProvider>
         </QueryClientProvider>
       </ThemeProvider>
     </SafeAreaProvider>

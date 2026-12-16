@@ -1,7 +1,8 @@
 import type { z } from 'zod';
+import { DEFAULT_SERVER } from '@/lib/storage';
 
 /**
- * Tek HTTP istemcisi. Sunucu adresi ve token AuthProvider tarafından `configure` ile verilir.
+ * Tek HTTP istemcisi. API tabanı arayüzü sunan yerel arka ucun kendisidir (aynı köken), oturum ve token yoktur.
  * Her JSON yanıt Zod şemasıyla doğrulanır; biçim uymazsa ApiError(kind: 'schema') atılır
  * ve console.error ile "[zod]" önekiyle günlüğe yazılır (duman testi bunu hata sayar).
  */
@@ -16,17 +17,13 @@ export class ApiError extends Error {
   }
 }
 
-type Session = { server: string; token: string | null };
-const session: Session = { server: '', token: null };
-let unauthorized: (() => void) | null = null;
+type Session = { server: string };
+const session: Session = { server: DEFAULT_SERVER };
 
 export function configure(next: Partial<Session>) {
   Object.assign(session, next);
 }
 export const getSession = (): Readonly<Session> => session;
-export function onUnauthorized(fn: (() => void) | null) {
-  unauthorized = fn;
-}
 
 export const apiUrl = (path: string, server = session.server) => `${server}/api${path}`;
 
@@ -42,26 +39,21 @@ export function qs(params?: Record<string, string | number | boolean | null | un
 export type RequestOptions = {
   body?: unknown;
   form?: FormData;
-  auth?: boolean;
   server?: string;
   signal?: AbortSignal;
   /** Varsayılan zaman aşımını değiştirir (ms). */
   timeoutMs?: number;
 };
 
-export const authHeaders = (): Record<string, string> =>
-  session.token ? { Authorization: `Bearer ${session.token}` } : {};
-
 export const GET_TIMEOUT_MS = 30_000;
 export const WRITE_TIMEOUT_MS = 120_000;
-export const NETWORK_ERROR = 'Sunucuya ulaşılamadı. İnternet bağlantını ve sunucu adresini kontrol et.';
+export const NETWORK_ERROR = 'Yerel uygulamaya ulaşılamadı. TechPark Hunter başlatıcısının açık olduğunu kontrol et.';
 
 async function raw(method: string, path: string, opts: RequestOptions = {}): Promise<Response> {
-  const { body, form, auth = true, server, signal, timeoutMs } = opts;
+  const { body, form, server, signal, timeoutMs } = opts;
   const base = server ?? session.server;
-  if (!base) throw new ApiError('Sunucu adresi tanımlı değil.', 0, 'network');
+  if (!base) throw new ApiError('API adresi tanımlı değil.', 0, 'network');
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (auth) Object.assign(headers, authHeaders());
   if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
   let res: Response;
   // Varsayılan zaman aşımı: GET 30 sn, diğerleri 120 sn. AbortController isteği keser; bazı Android
@@ -89,10 +81,6 @@ async function raw(method: string, path: string, opts: RequestOptions = {}): Pro
     throw new ApiError(NETWORK_ERROR, 0, 'network');
   } finally {
     if (timer) clearTimeout(timer);
-  }
-  if (res.status === 401 && auth) {
-    session.token = null;
-    unauthorized?.();
   }
   if (!res.ok) {
     let detail: string | null = null;

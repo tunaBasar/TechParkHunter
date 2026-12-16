@@ -9,7 +9,7 @@ const KB: Record<string, KeyboardTypeOptions> = { email: 'email-address', phone:
 const AUTO: Record<string, TextInputProps['autoComplete']> = { first_name: 'given-name', middle_name: 'name-middle', last_name: 'family-name', email: 'email', phone: 'tel', postal_code: 'postal-code', country: 'country', address: 'street-address' };
 
 /** Başvuran bilgileri: formlara girilecek iletişim verisi (CV başlığı da buradan). */
-export default function Applicant() {
+export default function Applicant({ embedded = false }: { embedded?: boolean } = {}) {
   const q = useQuery({ queryKey: ['applicant'], queryFn: api.applicant.get });
   const [vals, setVals] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -18,21 +18,20 @@ export default function Applicant() {
   const save = useAction(() => api.applicant.put(vals), { ok: 'Kaydedildi.', invalidate: [['applicant']] });
   const dirty = !!q.data && JSON.stringify(vals) !== JSON.stringify(q.data.values);
 
-  if (q.isLoading) return <Screen><Loading rows={4} /></Screen>;
-  if (q.isError || !q.data) return <Screen><ErrorBox error={q.error} onRetry={() => q.refetch()} /></Screen>;
-  return (
-    <Screen footer={<Button style={{ flex: 1 }} title={dirty ? 'Kaydet' : 'Kaydedildi'} kind="primary" icon="save-outline" disabled={!dirty} busy={save.isPending} onPress={() => save.mutate(undefined)} />}>
-      {q.data.fields.map((f) => (
-        <Field
-          key={f.key}
-          label={f.label || f.key}
-          value={vals[f.key] ?? ''}
-          onChangeText={(v) => setVals((s) => ({ ...s, [f.key]: v }))}
-          keyboardType={KB[f.key]}
-          autoComplete={AUTO[f.key] ?? 'off'}
-          autoCapitalize={KB[f.key] ? 'none' : 'sentences'}
-        />
-      ))}
-    </Screen>
-  );
+  const saveBtn = <Button style={embedded ? undefined : { flex: 1 }} title={dirty ? 'Kaydet' : 'Kaydedildi'} kind="primary" icon="save-outline" disabled={!dirty} busy={save.isPending} onPress={() => save.mutate(undefined)} />;
+  if (q.isLoading) return embedded ? <Loading rows={4} /> : <Screen><Loading rows={4} /></Screen>;
+  if (q.isError || !q.data) return embedded ? <ErrorBox error={q.error} onRetry={() => q.refetch()} /> : <Screen><ErrorBox error={q.error} onRetry={() => q.refetch()} /></Screen>;
+  const fields = q.data.fields.map((f) => (
+    <Field
+      key={f.key}
+      label={f.label || f.key}
+      value={vals[f.key] ?? ''}
+      onChangeText={(v) => setVals((s) => ({ ...s, [f.key]: v }))}
+      keyboardType={KB[f.key]}
+      autoComplete={AUTO[f.key] ?? 'off'}
+      autoCapitalize={KB[f.key] ? 'none' : 'sentences'}
+    />
+  ));
+  if (embedded) return <>{fields}{saveBtn}</>;
+  return <Screen footer={saveBtn}>{fields}</Screen>;
 }

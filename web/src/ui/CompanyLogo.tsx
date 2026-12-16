@@ -1,6 +1,6 @@
 import { memo, useEffect, useState } from 'react';
 import { Image, Platform, StyleSheet, Text, View } from 'react-native';
-import { apiUrl, authHeaders } from '@/api/client';
+import { apiUrl } from '@/api/client';
 import { family } from '@/theme';
 
 /** Yedek kutu renkleri: açık zemin, koyu yazı. Her çift AA kontrastlı, iki temada da okunur. */
@@ -40,7 +40,7 @@ export function acquireWebLogo(domain: string): Promise<string | null> {
   let e = webCache.get(domain);
   if (!e) {
     const entry: WebEntry = { url: null, refs: 0, p: Promise.resolve(null) };
-    entry.p = fetch(logoUrl(domain), { headers: authHeaders() })
+    entry.p = fetch(logoUrl(domain))
       .then(async (r) => {
         const type = r.headers.get('content-type') ?? '';
         if (!r.ok || !type.startsWith('image/')) return null;
@@ -102,7 +102,7 @@ export const CompanyLogo = memo(function CompanyLogo({ company, domain, size = 4
       <View style={[styles.box, box, { backgroundColor: '#FFFFFF' }]} accessible={false}>
         <Image
           testID="company-logo-img"
-          source={web ? { uri: uri! } : { uri: uri!, headers: authHeaders() }}
+          source={web ? { uri: uri! } : { uri: uri! }}
           style={{ width: size * 0.72, height: size * 0.72 }}
           resizeMode="contain"
           onError={() => setFailed(d)}

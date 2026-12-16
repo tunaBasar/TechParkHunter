@@ -1,9 +1,7 @@
 import { useRouter, type Href } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api';
-import { useAuth } from '@/lib/auth';
-import { showFriends } from '@/lib/account';
-import DesktopSteps from '@/features/desktop/DesktopSteps';
+import ExtensionRow from '@/features/desktop/ExtensionRow';
 import { View } from 'react-native';
 import { space } from '@/theme';
 import { ListRow, Pill, Screen, Section, Txt, type IconName } from '@/ui';
@@ -16,10 +14,6 @@ const ITEMS: [Href, string, IconName, string][] = [
   ['/kampanya' as Href, 'Teknokent kampanyası', 'business-outline', ''],
   ['/kuyruk' as Href, 'Onay bekleyenler', 'mail-outline', ''],
 ];
-export const ACCOUNT: [Href, string, IconName, string][] = [
-  ['/hesap' as Href, 'Hesap', 'person-circle-outline', ''],
-];
-export const FRIENDS: [Href, string, IconName, string] = ['/arkadaslar' as Href, 'Arkadaşlar', 'people-outline', ''];
 const SYSTEM: [Href, string, IconName, string][] = [
   ['/saglayicilar', 'Sağlayıcılar', 'hardware-chip-outline', ''],
   ['/kaynaklar' as Href, 'Kaynaklar', 'layers-outline', ''],
@@ -30,7 +24,6 @@ const SYSTEM: [Href, string, IconName, string][] = [
 
 export default function Me() {
   const router = useRouter();
-  const { server, user } = useAuth();
   const sug = useQuery({ queryKey: ['suggestions'], queryFn: api.knowledge.suggestions });
   const pending = (sug.data ?? []).filter((s) => s.status === 'pending').length;
   const prov = useQuery({ queryKey: ['providers'], queryFn: api.ai.providers });
@@ -57,18 +50,13 @@ export default function Me() {
   return (
     <Screen keyboard={false}>
       <View style={{ gap: 2, paddingBottom: space.sm }}>
-        <Txt variant="h1">{user?.name || 'Ben'}</Txt>
-        <Txt muted selectable>{user?.email ?? ''}</Txt>
+        <Txt variant="h1">Ben</Txt>
       </View>
-      <Section title="Masaüstü">
-        <DesktopSteps />
-      </Section>
       <Section title="Başvuru için">{rows(ITEMS)}</Section>
       <Section title="Arama ve bağlantılar">{rows(SYSTEM)}</Section>
-      <Section title="Hesap">{rows(showFriends(user) ? [...ACCOUNT, FRIENDS] : ACCOUNT)}</Section>
-      <Txt variant="tiny" color="faint" style={{ marginTop: space.sm }}>
-        {`Sunucu: ${server}`}
-      </Txt>
+      <Section title="Eklenti">
+        <ExtensionRow />
+      </Section>
     </Screen>
   );
 }

@@ -2,7 +2,6 @@ import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { useAuth } from '@/lib/auth';
 import { useTheme } from '@/theme';
 import { notifApi } from './api';
 import { routeFor } from './links';
@@ -24,8 +23,7 @@ export function useNotifications(enabled = true) {
 
 /** Okunmamış bildirim sayısı (rozet için). */
 export function useUnreadCount(): number {
-  const { token } = useAuth();
-  const q = useNotifications(!!token);
+  const q = useNotifications();
   return (q.data ?? []).filter((n) => !n.read_at).length;
 }
 

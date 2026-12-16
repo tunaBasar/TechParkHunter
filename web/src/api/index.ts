@@ -21,28 +21,6 @@ export type ParkInput = { name: string; city: string; list_url: string; detail_p
 export type ProviderInput = { type: string; mode: string; label: string; secret?: string; model?: string };
 
 export const api = {
-  auth: {
-    status: (server: string) => request('GET', '/auth/status', S.AuthStatus, { auth: false, server, timeoutMs: 15_000 }),
-    setup: (server: string, d: { setup_code: string; email: string; name: string; password: string }) =>
-      request('POST', '/auth/setup', S.Token, { auth: false, server, body: d }),
-    login: (server: string, email: string, password: string) =>
-      request('POST', '/auth/login', S.Token, { auth: false, server, body: { email, password } }),
-    register: (server: string, d: { invite_code: string; email: string; name: string; password: string }) =>
-      request('POST', '/auth/register', S.Token, { auth: false, server, body: d }),
-    me: () => get('/auth/me', S.User),
-    logout: () => send('POST', '/auth/logout', S.Ok),
-    changePassword: (current_password: string, new_password: string) => send('POST', '/auth/password', S.Ok, { current_password, new_password }),
-  },
-  account: {
-    remove: (password: string) => send('DELETE', '/account', S.Ok, { password }),
-  },
-  admin: {
-    invites: () => get('/admin/invites', S.Invites),
-    createInvite: (note: string) => send('POST', '/admin/invites', S.Invite, note ? { note } : {}),
-    revokeInvite: (code: string) => send('DELETE', `/admin/invites/${encodeURIComponent(code)}`, S.Ok),
-    users: () => get('/admin/users', S.AdminUsers),
-    removeUser: (id: string | number) => send('DELETE', `/admin/users/${id}`, S.Ok),
-  },
   settings: {
     get: () => get('/settings', S.Settings),
     put: (data: Partial<S.Settings>) => send('PUT', '/settings', S.Settings, data),
@@ -135,10 +113,9 @@ export const api = {
     phoneDone: (id: string, found: number) => send('POST', `/search/runs/${encodeURIComponent(id)}/phone-done`, S.SearchRun, { found }),
     collectStop: (id: string) => send('POST', `/search/runs/${encodeURIComponent(id)}/collect-stop`, z.object({ to_evaluate: z.number().nullish() }).loose()),
   },
-  mcp: {
-    info: () => get('/mcp/info', S.McpInfo),
-    clients: () => get('/mcp/clients', S.McpClients),
-    revoke: (id: string) => request('DELETE', `/mcp/clients/${encodeURIComponent(id)}`, S.Ok),
+  claudeDesktop: {
+    status: () => get('/claude-desktop/status', S.ClaudeDesktopStatus),
+    connect: () => send('POST', '/claude-desktop/connect', S.ClaudeDesktopStatus),
   },
   campaign: {
     parks: () => get('/campaign/parks', S.Parks),

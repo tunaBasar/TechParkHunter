@@ -15,23 +15,6 @@ export const strList = () =>
 const id = z.union([z.string(), z.number()]);
 const anyDict = z.record(z.string(), z.unknown());
 
-// --- giriş ----------------------------------------------------------------------
-export const AuthStatus = z.object({ initialized: z.boolean(), setup_code_required: bool(), registration: z.string().optional() });
-export const User = z.object({ id: id, email: z.string(), name: z.string(), is_admin: z.boolean(), created_at: z.string() });
-export const Token = z.object({ token: z.string().min(1), expires_at: z.string(), user: User });
-export const Invite = z.object({
-  code: z.string(),
-  note: z.string().nullable(),
-  created_at: z.string(),
-  expires_at: z.string(),
-  used_by: z.union([z.string(), z.number()]).nullable(),
-});
-export const Invites = z.array(Invite);
-export const AdminUser = User.extend({ last_seen: z.string().nullable() });
-export const AdminUsers = z.array(AdminUser);
-export type User = z.infer<typeof User>;
-export type Invite = z.infer<typeof Invite>;
-export type AdminUser = z.infer<typeof AdminUser>;
 export const Ok = z.object({ ok: z.boolean().optional() }).loose();
 
 // --- ayarlar, sırlar -------------------------------------------------------------
@@ -385,17 +368,13 @@ export const IngestResult = z.object({ received: z.number(), created: z.number()
 export type IngestResult = z.infer<typeof IngestResult>;
 
 // --- Claude bağlayıcısı (MCP) -----------------------------------------------------
-export const McpInfo = z.object({ url: z.string(), configured: bool(), https: bool(), tools: strList() });
-export const McpClient = z.object({
-  client_id: z.string(),
-  name: str(),
-  redirect: str(),
-  connected_at: num(),
-  last_used_at: num(),
-  expires_at: num(),
+export const ClaudeDesktopStatus = z.object({
+  connected: bool(),
+  config_path: str(),
+  backup_path: z.string().nullish().transform((v) => v ?? null),
+  message: str(),
 });
-export type McpClient = z.infer<typeof McpClient>;
-export const McpClients = z.array(McpClient);
+export type ClaudeDesktopStatus = z.infer<typeof ClaudeDesktopStatus>;
 
 // --- onay kuyruğu ------------------------------------------------------------------
 export const QueueItem = z.object({

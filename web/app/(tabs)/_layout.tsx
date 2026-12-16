@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Redirect, Tabs } from 'expo-router';
 import type { ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAuth } from '@/lib/auth';
+import { useSetupDone } from '@/lib/setup';
 import { NotificationsBell, useUnreadCount } from '@/features/notifications';
 import { family, useTheme } from '@/theme';
 import { useWide } from '@/lib/layout';
@@ -14,12 +14,13 @@ const icon = (name: IconName, active: IconName) =>
   };
 
 export default function TabsLayout() {
-  const { fresh } = useAuth();
+  const setup = useSetupDone();
   const { c } = useTheme();
   const unread = useUnreadCount();
   const wide = useWide();
   const insets = useSafeAreaInsets();
-  if (fresh) return <Redirect href="/kurulum" />;
+  if (setup === null) return null;
+  if (setup === false) return <Redirect href="/kurulum" />;
   return (
     <Tabs
       screenOptions={{

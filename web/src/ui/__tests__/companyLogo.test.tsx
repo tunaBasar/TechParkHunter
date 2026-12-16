@@ -36,17 +36,17 @@ describe('web', () => {
     os = RN.Platform.OS;
     RN.Platform.OS = 'web';
     _webLogoCache.clear();
-    client.configure({ server: 'https://srv.example.com', token: 'tkn' });
+    client.configure({ server: 'https://srv.example.com' });
     (global as any).URL.createObjectURL = jest.fn(() => 'blob:logo');
     (global as any).URL.revokeObjectURL = jest.fn();
   });
   afterEach(() => {
     RN.Platform.OS = os;
-    client.configure({ server: '', token: null });
+    client.configure({ server: '' });
   });
   const ok = () => Promise.resolve({ ok: true, headers: { get: () => 'image/png' }, blob: () => Promise.resolve({}) });
 
-  test('fetch başlıkla, aynı domain tek istek, son kullanan bırakınca revoke', async () => {
+  test('fetch oturumsuz, aynı domain tek istek, son kullanan bırakınca revoke', async () => {
     const f = jest.fn((..._a: unknown[]) => ok());
     (global as any).fetch = f;
     const [a, b] = await Promise.all([acquireWebLogo('acme.com'), acquireWebLogo('acme.com')]);
@@ -54,7 +54,7 @@ describe('web', () => {
     expect(b).toBe('blob:logo');
     expect(f).toHaveBeenCalledTimes(1);
     expect((f.mock.calls[0] as any)[0]).toBe('https://srv.example.com/api/logo?domain=acme.com');
-    expect((f.mock.calls[0] as any)[1].headers).toEqual({ Authorization: 'Bearer tkn' });
+    expect((f.mock.calls[0] as any)[1]).toBeUndefined();
     releaseWebLogo('acme.com');
     expect(URL.revokeObjectURL).not.toHaveBeenCalled();
     releaseWebLogo('acme.com');

@@ -10,9 +10,8 @@ import { space, scoreBand, useTheme } from '@/theme';
 import { Button, ConfirmSheet, ErrorBox, Loading, Notice, Row, Score, Screen, Section, Stack, Txt } from '@/ui';
 import { CompanyLogo } from '@/ui/CompanyLogo';
 import PacketPanel, { PacketLine, useCreatePacket, usePacket } from './PacketPanel';
-import { useAuth } from '@/lib/auth';
 import { downloadCv, downloadText } from '@/lib/cvCache';
-import { EXTENSION_PAGE, extensionInstalled } from '@/features/desktop/install';
+import { EXTENSION_PAGE, appOrigin, extensionInstalled } from '@/features/desktop/install';
 import { useToast } from '@/ui/Toast';
 
 export const APPLY_NOTE = 'Eklenti formu doldurur, gönder düğmesine sen basarsın.';
@@ -24,7 +23,6 @@ export function openTab(url: string) {
 
 /** Başvur düğmesinin yanındaki satırlar: paket indirme ve eklenti notu. */
 export function ApplyHelp({ jobId, company, title }: { jobId: string; company: string; title: string }) {
-  const { server } = useAuth();
   const toast = useToast();
   const pk = usePacket(jobId).data;
   const [busy, setBusy] = useState(false);
@@ -51,7 +49,7 @@ export function ApplyHelp({ jobId, company, title }: { jobId: string; company: s
       ) : null}
       <Txt variant="small" muted style={{ textAlign: 'center' }}>{APPLY_NOTE}</Txt>
       {extensionInstalled() ? null : (
-        <Button small kind="ghost" icon="extension-puzzle-outline" title="Eklentiyi kur" onPress={() => openTab(`${server.replace(/\/+$/, '')}${EXTENSION_PAGE}`)} style={{ alignSelf: 'center' }} />
+        <Button small kind="ghost" icon="extension-puzzle-outline" title="Eklentiyi kur" onPress={() => openTab(`${appOrigin()}${EXTENSION_PAGE}`)} style={{ alignSelf: 'center' }} />
       )}
     </Stack>
   );

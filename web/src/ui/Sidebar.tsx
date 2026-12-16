@@ -3,8 +3,6 @@ import { usePathname, useRouter, type Href } from 'expo-router';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUnreadCount } from '@/features/notifications';
-import { showFriends } from '@/lib/account';
-import { useAuth } from '@/lib/auth';
 import { family, font, radius, space, useTheme } from '@/theme';
 import type { IconName } from '@/ui';
 
@@ -26,7 +24,6 @@ const ME: Item[] = [
   { href: '/saglayicilar', label: 'Sağlayıcılar', icon: 'hardware-chip-outline', match: eq('/saglayicilar') },
   { href: '/kaynaklar' as Href, label: 'Kaynaklar', icon: 'layers-outline', match: eq('/kaynaklar') },
   { href: '/claude', label: "Claude Desktop'a bağla", icon: 'extension-puzzle-outline', match: eq('/claude') },
-  { href: '/hesap' as Href, label: 'Hesap', icon: 'person-circle-outline', match: eq('/hesap') },
   { href: '/ayarlar', label: 'Ayarlar', icon: 'settings-outline', match: eq('/ayarlar') },
   { href: '/kurulum', label: 'Kurulum', icon: 'rocket-outline', match: eq('/kurulum') },
 ];
@@ -38,7 +35,6 @@ export default function Sidebar() {
   const path = usePathname();
   const insets = useSafeAreaInsets();
   const unread = useUnreadCount();
-  const { user } = useAuth();
 
   const row = (it: Item) => {
     const on = it.match(path);
@@ -77,7 +73,6 @@ export default function Sidebar() {
         {MAIN.map(row)}
         <Text style={[styles.section, { color: c.faint }]}>Ben</Text>
         {ME.map(row)}
-        {showFriends(user) ? row({ href: '/arkadaslar' as Href, label: 'Arkadaşlar', icon: 'people-outline', match: eq('/arkadaslar') }) : null}
       </ScrollView>
     </View>
   );

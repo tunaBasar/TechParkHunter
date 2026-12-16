@@ -8,7 +8,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
 import { ApiError } from '@/api/client';
 import type { SearchRun } from '@/api/schemas';
-import { useAuth } from '@/lib/auth';
 import { errMsg } from '@/lib/format';
 import { driveRun, scoreCollected } from './machine';
 
@@ -34,7 +33,6 @@ const is = (e: unknown, status: number) => e instanceof ApiError && e.status ===
 const transient = (e: unknown) => e instanceof ApiError && (e.status === 0 || e.status >= 500);
 
 export function SearchRunProvider({ children }: { children: ReactNode }) {
-  const { token } = useAuth();
   const qc = useQueryClient();
   const [run, setRun] = useState<SearchRun | null>(null);
   const [error, setError] = useState('');
@@ -46,7 +44,7 @@ export function SearchRunProvider({ children }: { children: ReactNode }) {
 
   const drive = useCallback(
     async (start: boolean) => {
-      if (!token || busy.current) return;
+      if (busy.current) return;
       busy.current = true;
       stopped.current = false;
       setDriving(true);
@@ -83,7 +81,7 @@ export function SearchRunProvider({ children }: { children: ReactNode }) {
         setDriving(false);
       }
     },
-    [token, qc],
+    [qc],
   );
 
   const [stopSupported, setStopSupported] = useState(true);
@@ -120,7 +118,6 @@ export function SearchRunProvider({ children }: { children: ReactNode }) {
   const driveRef = useRef(drive);
   driveRef.current = drive;
   useEffect(() => {
-    if (!token) return;
     void driveRef.current(false);
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') {
@@ -132,7 +129,7 @@ export function SearchRunProvider({ children }: { children: ReactNode }) {
       stopped.current = true;
       sub.remove();
     };
-  }, [token]);
+  }, []);
 
   const value = useMemo<Ctx>(
     () => ({ run, running: driving, error, lost, start: () => void drive(true), stopSupported, stopping, stopAi, scoreCollected: score }),

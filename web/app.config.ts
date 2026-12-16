@@ -9,7 +9,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   name: 'TechPark Hunter',
   slug: 'techparkhunter',
   scheme: 'techparkhunter',
-  version: '2.0.0',
+  version: '2.1.0',
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',
   backgroundColor: '#F6F5FD',

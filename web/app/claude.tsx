@@ -1,1 +1,1 @@
-export { default } from '@/screens/McpConnect';
+export { default } from '@/screens/ClaudeScreen';

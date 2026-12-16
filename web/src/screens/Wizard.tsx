@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
 import type { Provider } from '@/api/schemas';
-import { useAuth } from '@/lib/auth';
+import { markSetupDone } from '@/lib/setup';
 import { errMsg, fmtSize } from '@/lib/format';
 import { useAction } from '@/lib/hooks';
 import { DOC_TYPES, pickFile } from '@/lib/pick';
@@ -12,11 +12,12 @@ import { space, useTheme } from '@/theme';
 import { Button, Card, Field, ListRow, Notice, Screen, Txt } from '@/ui';
 import { useToast } from '@/ui/Toast';
 import ProviderForm from './ProviderForm';
-import { SourceRow } from '@/features/sources/SourcesSection';
 import CvCard from '@/features/cv/CvCard';
-import DesktopSteps from '@/features/desktop/DesktopSteps';
+import ClaudeConnect from '@/features/desktop/ClaudeConnect';
+import Applicant from './Applicant';
+import { SearchPlanCard } from '@/features/searchplan/SearchPlanCard';
 
-export const STEPS = ['Yapay zeka', 'Hayat Belgesi', 'Mevcut CV', 'Arama Profili', 'Kaynaklar', 'Masaüstü ve Claude'];
+export const STEPS = ['Sağlayıcı', 'Hayat Belgesi', 'Mevcut CV', 'Başvuran bilgileri', 'Arama planı', "Claude Desktop'a bağla"];
 
 function Steps({ step }: { step: number }) {
   const { c } = useTheme();
@@ -32,23 +33,18 @@ function Steps({ step }: { step: number }) {
   );
 }
 
-/** İlk kurulum sihirbazı: sağlayıcı, belge, mevcut CV, profil, kaynaklar, masaüstü uygulaması ve Claude Desktop. */
+/** İlk kurulum sihirbazı: sağlayıcı, belge, mevcut CV, başvuran bilgileri, arama planı ve Claude Desktop. */
 export default function Wizard() {
   const router = useRouter();
   const toast = useToast();
   const qc = useQueryClient();
-  const { clearFresh } = useAuth();
   const [step, setStep] = useState(0);
   const providers = useQuery({ queryKey: ['providers'], queryFn: api.ai.providers });
   const docs = useQuery({ queryKey: ['docs'], queryFn: api.knowledge.docs });
-  const profile = useQuery({ queryKey: ['profile'], queryFn: api.profile.get });
-  const sources = useQuery({ queryKey: ['sources'], queryFn: api.jobs.sources });
-  const [text, setText] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
 
   const hasProvider = (providers.data ?? []).length > 0;
   const hasDoc = (docs.data ?? []).length > 0;
-  const profileText = text ?? profile.data?.text ?? '';
 
   async function onAdded(p: Provider) {
     try {
@@ -73,11 +69,8 @@ export default function Wizard() {
       setUploading(false);
     }
   }
-  const saveProfile = useAction(() => api.profile.put(profileText), { invalidate: [['profile']], onSuccess: () => setStep(4) });
-  const toggle = useAction(({ id, enabled }: { id: string; enabled: boolean }) => api.jobs.setSource(id, { enabled }), { invalidate: [['sources']] });
   const finish = () => {
-    clearFresh();
-    router.replace('/');
+    void markSetupDone().then(() => router.replace('/'));
   };
 
   const back = step > 0 ? <Button title="Geri" kind="ghost" icon="arrow-back" onPress={() => setStep(step - 1)} /> : null;
@@ -87,7 +80,7 @@ export default function Wizard() {
       <Steps step={step} />
       {step === 0 ? (
         <>
-          <Txt variant="h1">Yapay zeka</Txt>
+          <Txt variant="h1">Sağlayıcı</Txt>
           {hasProvider ? <Notice kind="ok">{`Ekli: ${providers.data!.map((p) => p.label).join(', ')}`}</Notice> : null}
           <Card>
             <ProviderForm onAdded={onAdded} />
@@ -120,28 +113,23 @@ export default function Wizard() {
       ) : null}
       {step === 3 ? (
         <>
-          <Txt variant="h1">Arama Profili</Txt>
-                    <Field label="Şehir, maaş, başlangıç, hariç şirketler, yazım tarzı" multiline style={{ minHeight: 200 }} value={profileText} onChangeText={setText} placeholder="Ankara ya da uzaktan. Junior. Savunma sanayi hariç." />
-          <Button title="Kaydet ve devam" kind="primary" busy={saveProfile.isPending} onPress={() => saveProfile.mutate(undefined)} />
-          <Button title="Şimdilik atla" kind="ghost" onPress={() => setStep(4)} />
+          <Txt variant="h1">Başvuran bilgileri</Txt>
+          <Applicant embedded />
+          <Button title="Devam" kind="primary" onPress={() => setStep(4)} />
         </>
       ) : null}
       {step === 4 ? (
         <>
-          <Txt variant="h1">Kaynaklar</Txt>
-          <Card style={{ paddingVertical: 0 }}>
-            {sources.isError ? <Notice kind="err">{errMsg(sources.error)}</Notice> : null}
-            {(sources.data?.sources ?? []).map((s) => (
-              <SourceRow key={s.id} s={s} onToggle={(enabled) => toggle.mutate({ id: s.id, enabled })} />
-            ))}
-          </Card>
+          <Txt variant="h1">Arama planı</Txt>
+          <SearchPlanCard />
           <Button title="Devam" kind="primary" onPress={() => setStep(5)} />
+          <Button title="Şimdilik atla" kind="ghost" onPress={() => setStep(5)} />
         </>
       ) : null}
       {step === 5 ? (
         <>
-          <Txt variant="h1">Masaüstü ve Claude</Txt>
-          <DesktopSteps />
+          <Txt variant="h1">{"Claude Desktop'a bağla"}</Txt>
+          <ClaudeConnect />
           <Button title="Kurulumu bitir" kind="primary" icon="checkmark-done" onPress={finish} />
         </>
       ) : null}
