@@ -135,6 +135,12 @@ export const JobCard = memo(function JobCard({ job, onPress, selected }: { job: 
             {salary}
           </Txt>
         ) : null}
+        {m.atsText ? (
+          <Txt variant="small" color="muted" numberOfLines={1}>
+            {m.atsText}
+            {m.atsPotential ? <Txt variant="small" weight="600" color="primary">{` ${m.atsPotential}`}</Txt> : null}
+          </Txt>
+        ) : null}
         {mode || kind ? (
           <View style={styles.cardChips}>
             {kind ? <CardChip label={kind} tone="primary" /> : null}

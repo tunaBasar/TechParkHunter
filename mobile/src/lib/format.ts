@@ -85,7 +85,24 @@ export function atsOf(job: Pick<Job, 'ats' | 'ats_score'>) {
     return [];
   };
   const score = typeof t.score === 'number' ? t.score : typeof a.score === 'number' ? a.score : job.ats_score;
+  const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
+  const base = obj(a.base);
+  const pot = obj(a.potential);
+  const pk = obj(a.packet);
+  const baseScore = n(base?.score);
+  const potScore = n(pot?.score);
+  const packetScore = n(pk?.score);
+  const addable = list(pot?.addable_labels);
+  const packetAdded = list(pk?.added_labels);
   return {
+    baseScore,
+    potentialScore: potScore != null && baseScore != null && potScore > baseScore ? potScore : null,
+    addable,
+    packetScore,
+    packetAdded,
+    stillMissing: list(pk?.still_missing),
+    aiCalls: n(pk?.ai_calls),
     score: typeof score === 'number' ? Math.round(score) : null,
     signals: list(t.signals, a.signals, t.knockouts),
     flags: list(t.flags, a.flags),
@@ -194,7 +211,7 @@ export const meta = (...parts: (string | null | undefined | false)[]) => parts.f
 const JUNK_TITLE = /^(ilanı görüntüle|ilani goruntule|view job|see job|apply|başvur|detaylar?)$/i;
 
 /** Akış kartı için temiz alanlar; boş ya da anlamsız değerler için düzgün düşüş. */
-export function cardModel(job: Pick<Job, 'title' | 'company' | 'location' | 'source' | 'url' | 'posted_at' | 'collected_at' | 'ai_eval'>, now: Date = new Date()) {
+export function cardModel(job: Pick<Job, 'title' | 'company' | 'location' | 'source' | 'url' | 'posted_at' | 'collected_at' | 'ai_eval'> & Partial<Pick<Job, 'ats' | 'ats_score'>>, now: Date = new Date()) {
   const e = evalOf(job);
   const title = (job.title ?? '').trim();
   const company = (job.company ?? '').trim();
@@ -208,5 +225,16 @@ export function cardModel(job: Pick<Job, 'title' | 'company' | 'location' | 'sou
     evaluated: !!e.decision,
     why: e.gate || fitSummary(e.breakdown) || e.reason || e.reasons[0] || '',
     prefilter: e.prefilter,
+    ...atsLine(job),
+  };
+}
+
+function atsLine(job: Partial<Pick<Job, 'ats' | 'ats_score'>>) {
+  const a = atsOf({ ats: job.ats ?? {}, ats_score: job.ats_score ?? null } as Pick<Job, 'ats' | 'ats_score'>);
+  const hasNew = a.packetScore != null || a.potentialScore != null;
+  const shown = a.packetScore ?? a.baseScore ?? a.score;
+  return {
+    atsText: shown != null ? `ATS ${shown}` : '',
+    atsPotential: hasNew && a.packetScore == null && a.potentialScore != null ? `→ ${a.potentialScore} mümkün` : '',
   };
 }

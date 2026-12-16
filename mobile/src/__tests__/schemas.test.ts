@@ -157,3 +157,9 @@ test('AiEval v2 alanları isteğe bağlı, eski kayıt geçerli', () => {
   expect(S.EvalStats.parse({ outdated_evals: 14, evaluated: 20, unevaluated: 3 }).outdated_evals).toBe(14);
   expect(S.EvaluateOutdated.parse({ skipped: 'meşgul', evaluated: 0, remaining_outdated: 14 }).skipped).toBe('meşgul');
 });
+
+test('atsOf: yeni alanlar ve eski sunucu', () => {
+  const a = atsOf({ ats: { base: { score: 54 }, potential: { score: 71, addable_labels: ['Kafka'] }, packet: { score: 70, added_labels: ['Kafka'], still_missing: ['AWS'], ai_calls: 2 } }, ats_score: 70 });
+  expect(a).toMatchObject({ baseScore: 54, potentialScore: 71, addable: ['Kafka'], packetScore: 70, packetAdded: ['Kafka'], stillMissing: ['AWS'], aiCalls: 2 });
+  expect(atsOf({ ats: { tailored: { score: 55 } }, ats_score: 55 })).toMatchObject({ baseScore: null, potentialScore: null, packetScore: null, score: 55 });
+});

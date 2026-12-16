@@ -86,6 +86,34 @@ export function FitBreakdown({ score, items, notes, verdict }: { score: number |
   );
 }
 
+type AtsInfo = ReturnType<typeof atsOf>;
+const hasAtsNew = (a: AtsInfo) => a.baseScore != null || a.potentialScore != null || a.packetScore != null;
+
+/** ATS önce/sonra, eklenebilir ve eksik beceriler. Yeni alanlar yoksa gizli (eski sunucu). */
+export function AtsSummary({ ats }: { ats: AtsInfo }) {
+  const { c } = useTheme();
+  if (!hasAtsNew(ats)) return null;
+  const from = ats.baseScore ?? ats.score;
+  const to = ats.potentialScore;
+  const addable = ats.packetAdded.length ? ats.packetAdded : ats.addable;
+  const missing = ats.packetScore != null && ats.stillMissing.length ? ats.stillMissing : ats.missing;
+  return (
+    <Section title="ATS">
+      <View style={{ gap: 4 }} testID="ats-summary">
+        {from != null ? (
+          <Txt weight="600" style={{ color: c.primary }}>
+            {to != null && ats.packetScore == null ? `ATS ${from} → ${to}` : `ATS ${from}`}
+          </Txt>
+        ) : null}
+        {ats.packetScore != null ? <Txt weight="600">{`Gönderilecek CV: ${ats.packetScore}`}</Txt> : null}
+        {addable.length ? <Txt variant="small">{`Eklenebilir: ${addable.join(', ')}`}</Txt> : null}
+        {missing.length ? <Txt variant="small" color="muted">{`Hayat Belgende yok: ${missing.join(', ')}`}</Txt> : null}
+        {ats.aiCalls ? <Txt variant="small" color="faint">{`${ats.aiCalls} yapay zeka çağrısı`}</Txt> : null}
+      </View>
+    </Section>
+  );
+}
+
 /** Beceri çipleri: eşleşenler vurgulu, eksikler sönük. Veri yoksa gizli. */
 export function SkillChips({ matched, missing }: { matched: string[]; missing: string[] }) {
   const { c } = useTheme();
@@ -226,7 +254,8 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
         </Txt>
       ) : null}
 
-      <SkillChips matched={ats.matched} missing={ats.missing} />
+      <AtsSummary ats={ats} />
+      <SkillChips matched={ats.matched} missing={hasAtsNew(ats) ? [] : ats.missing} />
 
       <Section title="Uyum">
         {e.prefilter ? (
