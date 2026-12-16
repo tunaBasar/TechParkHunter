@@ -1,41 +1,23 @@
-This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
+Expo web app, desktop only. It runs in Chrome or Edge and installs as a PWA. There is no Android or iOS build.
 
-## Expo has changed — do not trust your training data
+## Expo has changed, check the docs
 
-Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo, EAS, or React Native API:
-
-1. Read the major version of the `expo` package in `package.json`.
-2. Fetch the matching versioned docs: `https://docs.expo.dev/versions/v<major>.0.0/`
-3. For anything else, fetch https://docs.expo.dev/llms.txt — an index of all Expo docs with corrections to common LLM misconceptions. Follow its links to the specific page you need; never answer from memory.
-
-## Commands
-
-Use `bunx` instead of `npx` if the project uses bun (`bun.lock` present).
-
-```bash
-npx expo install <package>  # ALWAYS use instead of npm/yarn/pnpm/bun add — resolves SDK-compatible versions
-npx expo start              # start the dev server
-npx expo lint               # lint
-npx tsc --noEmit            # typecheck
-npx expo-doctor             # diagnose dependency and config issues
-npx expo install --fix      # fix incompatible package versions
-```
-
-Run lint and typecheck before declaring any task done.
-
-## Navigation & Routing
-
-- Use **Expo Router** for all navigation. Routes live in `src/app/` — every file there is a screen, `_layout.tsx` files define navigators. Keep non-route code (components, hooks, utils) outside `src/app/`.
-- Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
-- Docs: https://docs.expo.dev/router/introduction.md
-
-## Building with EAS
-
-Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `bunx eas-cli <command>` in Bun projects, or `npx eas-cli@latest <command>` otherwise; substitute that for bare `eas` in docs examples.
-Docs: https://docs.expo.dev/eas/index.md
+Expo ships breaking changes every SDK release. Before touching an Expo or React Native API, read the `expo` major in `package.json` and fetch `https://docs.expo.dev/versions/v<major>.0.0/`. For anything else start from https://docs.expo.dev/llms.txt.
 
 ## Rules
 
-- If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
-- Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
-- Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+- Web only. Components render through `react-native-web`. Use packages that work on web, and use browser APIs (`window`, `fetch`, `Blob`, `navigator.clipboard`) directly where a web path is simpler.
+- JS-only dependencies. Add packages with `npx expo install <package>`. Native modules, config plugins, `android/` and `ios/` directories, EAS builds and push notifications stay out. A leftover untracked `android/` directory is ignored, keep it out of commits.
+- Routes live in `app/`: every file is a screen, `_layout.tsx` defines the navigator. Components, hooks and utils live in `src/`. Navigation through `expo-router`.
+- Layout targets wide screens: sidebar in `src/ui/Sidebar.tsx`, tokens in `src/theme/tokens.ts`, shared primitives in `src/ui/index.tsx`. UI text is Turkish.
+
+## Done check
+
+```bash
+npx tsc --noEmit
+npx jest
+npx expo export -p web --output-dir dist --clear
+grep -lqF '"./_layout.tsx"' dist/_expo/static/js/web/entry-*.js && echo routes-ok
+```
+
+The export is green only when `routes-ok` prints. A bundle without the `"./_layout.tsx"` marker has an empty router and serves a blank page. `deploy/sync.sh` runs the same check and stops the release. Delete `dist/` afterwards.

@@ -6,13 +6,13 @@ Kurulum ve kullanım için [README.md](../README.md). API ayrıntısı için [ap
 
 | Komut | Ne yapar |
 |---|---|
-| `make install` | `uv sync`, Playwright Chromium ve `mobile/` için `npm install` |
+| `make install` | `uv sync`, Playwright Chromium ve `web/` için `npm install` |
 | `make dev` | Backend ve Expo web arayüzünü birlikte başlatır |
 | `make backend` | Yalnız FastAPI, `localhost:8000` |
-| `make frontend` | Yalnız Expo web |
-| `make scrape SITE=<slug>` | Tek teknokent sitesini tarar, ör. `make scrape SITE=itu_ari` |
-| `make scrape-all` | Tanımlı bütün teknokent sitelerini sırayla tarar |
+| `make frontend` | Yalnız Expo web, `web/` |
 | `make clean` | `__pycache__`, yerel SQLite veritabanı ve taranmış JSON dosyalarını siler |
+
+Web derleme kontrolü ve kuralları: [web/AGENTS.md](../web/AGENTS.md).
 
 `make backend` giriş zorunluluğuyla başlar. Yerelde girişsiz denemek için `cd backend && AUTH_REQUIRED=false uv run uvicorn app.main:app --reload --port 8000`.
 
@@ -31,11 +31,11 @@ Teknokent firma listeleri YAML ayarıyla taranır, kod yazmak gerekmez.
 
 ## Claude bağlayıcısı
 
-Sunucu claude.ai'ye özel bağlayıcı olarak eklenebilen uzak bir MCP sunucusu sunar. Claude bununla ilan arayabilir, değerlendirebilir ve başvuru paketi hazırlayabilir. Gönderme, başvurma, sırları okuma ve limitleri değiştirme yetkisi yoktur.
+Sunucu uzak bir MCP sunucusu sunar, Claude Desktop ve claude.ai buna özel bağlayıcı olarak bağlanır. Claude bununla dört adımı ve teknokent kampanyasını yürütür. Gönderme, başvurma, başvuruyu işaretleme, onaylama, sırları okuma ve limitleri değiştirme yetkisi yoktur.
 
 1. `backend/.env` içinde `MCP_PUBLIC_URL=https://<alan>` yaz, sonda `/` olmasın. API'yi yeniden başlat.
-2. Uygulamada **Ben > Claude bağlayıcısı** ekranından `https://<alan>/mcp` adresini kopyala.
-3. claude.ai'de **Settings > Connectors > Add custom connector** ile adresi ekle. OAuth istemci alanlarını boş bırak.
+2. Uygulamada kenar çubuğundaki **Claude Desktop'a bağla** ekranından `https://<alan>/mcp` adresini kopyala.
+3. Claude Desktop'ta ya da claude.ai'de **Settings > Connectors > Add custom connector** ile adresi ekle. OAuth istemci alanlarını boş bırak.
 4. Açılan izin sayfasında uygulama şifrenle giriş yap.
 
 Bağlı istemciler aynı ekrandan iptal edilir. Erişim belirteci 1 saat, yenileme belirteci 30 gün geçerlidir.
@@ -69,5 +69,5 @@ Durum uygulamada tutulur: Claude ilanı, puanı ve paketi her seferinde araçla 
 
 ## Motor ve eklenti
 
-- Doldurma motoru: [engine/README.md](../engine/README.md). Motoru değiştirince `cd engine && npm run build` mobil için üretilen dosyayı da günceller.
+- Doldurma motoru: [engine/README.md](../engine/README.md). Motoru değiştirince `cd engine && npm run build` çıktısı `engine/dist/engine.js`. Eklenti derlemesi motoru `npm run engine` ile kendisi paketler.
 - Eklenti: [extension/README.md](../extension/README.md). `cd extension && npm run build` çıktısı `.output/chrome-mv3`, `npm run zip` dağıtım zip'i.
