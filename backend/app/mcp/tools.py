@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
@@ -40,6 +41,12 @@ ALLOWED_TOOLS = frozenset({
     "list_parks",
     "campaign_candidates",
     "save_campaign_draft",
+    "get_cv",
+    "upload_cv",
+    "list_life_documents",
+    "add_life_document",
+    "get_applicant_info",
+    "update_applicant_info",
 })
 
 _SECRET_KEY = re.compile(r"(password|passwd|secret|token|api[_-]?key|cookie|credential|authorization)", re.I)
@@ -93,11 +100,70 @@ def _packet_view(p: dict | None) -> dict:
     return {"ok": True, "paket": scrub(d)}
 
 
+def read_user_file(file_path: str, max_bytes: int, exts: set[str]) -> tuple[Path, bytes]:
+    """Kullanıcının verdiği yerel dosya: tam yol, normal dosya, izinli uzantı, boyut sınırı."""
+    raw = (file_path or "").strip().strip('"').strip("'")
+    if raw.startswith("file://"):
+        from urllib.parse import unquote, urlsplit
+        raw = unquote(urlsplit(raw).path)
+    if not raw:
+        raise ValueError("Dosya yolu boş.")
+    p = Path(raw).expanduser()
+    if not p.is_absolute():
+        raise ValueError("Tam dosya yolu gerekli (ör. ~/Belgeler/cv.pdf).")
+    try:
+        p = p.resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise ValueError("Dosya bulunamadı.") from None
+    if not p.is_file():
+        raise ValueError("Bu yol bir dosya değil.")
+    if p.suffix.lower() not in exts:
+        raise ValueError("İzinli dosya türleri: " + ", ".join(sorted(exts)) + ".")
+    if p.stat().st_size > max_bytes:
+        raise ValueError(f"Dosya {max_bytes // (1024 * 1024)} MB'tan büyük olamaz.")
+    return p, p.read_bytes()
+
+
+INSTRUCTIONS = """\
+TechPark Hunter: kullanıcının bilgisayarındaki iş başvuru uygulaması. Veriler (ilanlar, ATS puanları,
+Hayat Belgesi, paketler, başvuru geçmişi) bu araçlarda; sohbete taşımaya gerek yok, gerektikçe oku.
+Kullanıcıyla Türkçe konuş.
+
+Kurulum (kullanıcı isterse ya da eksikse):
+- Mevcut CV: get_cv ile bak, upload_cv(dosya yolu) ile yükle. ATS temel puanı bu CV'den hesaplanır.
+- Hayat Belgesi: list_life_documents, add_life_document(dosya yolu) (.md, .txt, .pdf).
+- Başvuran bilgileri: get_applicant_info, update_applicant_info.
+- Dosya yolunu kullanıcı verir; bilmiyorsan sor, tahminle dosya seçme.
+- Yapay zeka sağlayıcı anahtarları, Gmail bağlantısı ve arama planı uygulamada ayarlanır, burada yok.
+
+Akış (kullanıcı "bugün ne var", "başvuru hazırla" gibi bir şey derse):
+1. İlan bul: search_jobs (varsayılan ATS puanına göre sıralı). Ayrıntı için get_job.
+2. ATS puanı: get_ats. base kişinin mevcut CV puanı, potential Hayat Belgesindeki becerilerle
+   ulaşılabilecek puan, missing kişide olmayan beceriler.
+3. Puanı arttır: get_cv_inputs ile bağlamı al, CV'yi SEN yaz, save_packet_text ile kaydet. Uygulama
+   kodla denetler, ATS ile puanlar, PDF üretir. Sonucu tek satırla bildir:
+   "ATS 54 -> 71 · eklenen: Docker · eksik: AWS" (ats_before, ats_after, eklenen ve missing).
+   dropped boş değilse hangi cümlelerin neden düştüğünü söyle.
+4. Başvur: prepare_apply başvuru adresini ve paket indirme adreslerini verir. Formu ve gönderimi
+   kullanıcı yapar.
+Teknokent e-postası: list_parks, campaign_candidates, sonra her firma için save_campaign_draft.
+Taslaklar onay kuyruğuna düşer, kullanıcı uygulamada onaylamadan gitmez.
+
+Kurallar:
+- Yalnız Hayat Belgesindeki gerçekleri kullan (search_life_document). Hiçbir şey uydurma. missing
+  becerileri CV'ye yazma. Eksik bir bilgi varsa suggest_life_document_addition ile öner.
+- Gönderme, başvurma, onaylama yok. Kullanıcıya "başvurdum" işaretini uygulamada kendisinin
+  koyacağını söyle.
+- evaluate_job ve create_application_packet uygulamadaki yapay zeka sağlayıcısını kullanır ve kullanıcının
+  hesabından harcar. Önce sor; CV yazımı için get_cv_inputs + save_packet_text yolunu tercih et.
+- update_search_profile Arama Profilinin tamamını değiştirir: önce get_search_profile, değişikliği
+  kullanıcıya göster, onay alınca yaz.
+"""
+
+
 def build_server(**kwargs) -> MCPServer:
     """İzin listesindeki araçlarla MCPServer kurar."""
-    mcp = MCPServer("TechPark Hunter", instructions=(
-        "Kullanıcının iş başvuru asistanı. Gönderme, onaylama, başvurma ve sır erişimi yoktur; "
-        "mail/davet taslakları kullanıcının onay kuyruğuna taslak olarak düşer."), **kwargs)
+    mcp = MCPServer("TechPark Hunter", instructions=INSTRUCTIONS, **kwargs)
 
     @mcp.tool()
     async def search_jobs(query: str = "", decision: Literal["apply", "maybe", "skip", ""] = "",
@@ -521,6 +587,77 @@ def build_server(**kwargs) -> MCPServer:
             return {"ok": False, "mesaj": "Bu firma için zaten taslak ya da gönderim var."}
         return {"ok": True, "id": iid, "durum": "draft", "alici": email, "dropped": dropped,
                 "mesaj": "Taslak onay kuyruğunda; gönderim yalnız kullanıcı onayıyla."}
+
+    # --- Kurulum: mevcut CV, Hayat Belgesi dosyaları, başvuran bilgileri -------------------------
+
+    @mcp.tool()
+    async def get_cv() -> dict:
+        """Yüklü mevcut CV: var mı, dosya adı, tarih, tanınan beceriler. ATS temel puanı bu dosyadan
+        hesaplanır; CV yoksa temel puan Hayat Belgesi envanterinden gelir."""
+        from app.cv import upload as cv_mod
+        return {"ok": True, "cv": cv_mod.info()}
+
+    @mcp.tool()
+    async def upload_cv(file_path: str) -> dict:
+        """Kullanıcının bilgisayarındaki CV PDF'ini mevcut CV olarak yükler (tam yol, ~ olur; en çok
+        5 MB, metin seçilebilen PDF). Varsa eskisinin yerine geçer. Ardından tüm ilanlar yapay zekasız
+        yeniden puanlanır. Hangi dosya olduğunu kullanıcı söylemediyse sor, tahminle dosya seçme."""
+        from app.cv import upload as cv_mod
+        try:
+            path, data = read_user_file(file_path, cv_mod.MAX_BYTES, {".pdf"})
+            cv_mod.validate(data, "application/pdf")
+        except ValueError as exc:
+            return {"ok": False, "mesaj": str(exc)}
+        cv_mod.save(path.name, data)
+        rescored = await cv_mod.rescore()
+        return {"ok": True, "cv": cv_mod.info(), "yeniden_puanlanan_ilan": rescored}
+
+    @mcp.tool()
+    async def list_life_documents() -> dict:
+        """Hayat Belgesine yüklenmiş dosyalar (kimlik, ad, tür, boyut, tarih). İçerik için
+        search_life_document."""
+        from app.knowledge.store import list_documents
+        return {"ok": True, "belgeler": list_documents()}
+
+    @mcp.tool()
+    async def add_life_document(file_path: str) -> dict:
+        """Kullanıcının bilgisayarındaki .md, .txt ya da .pdf dosyasını Hayat Belgesine olduğu gibi
+        ekler (tam yol, en çok 5 MB). Yalnız kullanıcının açıkça verdiği dosya; içerik değiştirilmez.
+        Sohbette söylenen yeni bilgiler için suggest_life_document_addition kullan."""
+        from app.knowledge.store import MAX_BYTES, KnowledgeError, add_document, list_documents
+        try:
+            path, data = read_user_file(file_path, MAX_BYTES, {".md", ".txt", ".pdf"})
+        except ValueError as exc:
+            return {"ok": False, "mesaj": str(exc)}
+        if any(d["filename"] == path.name and d["size"] == len(data) for d in list_documents()):
+            return {"ok": False, "mesaj": "Bu dosya Hayat Belgesinde zaten var."}
+        try:
+            doc = add_document(path.name, data)
+        except KnowledgeError as exc:
+            return {"ok": False, "mesaj": str(exc)}
+        return {"ok": True, "belge": doc}
+
+    @mcp.tool()
+    async def get_applicant_info() -> dict:
+        """Başvuran bilgileri (ad, e-posta, telefon, şehir, bağlantılar, okul...). Paket PDF'i ve
+        başvuru formları bunları kullanır. alanlar: anahtar ve Türkçe etiket."""
+        from app.apply.applicant import get_applicant, schema
+        return {"ok": True, "bilgiler": get_applicant(), "alanlar": schema()}
+
+    @mcp.tool()
+    async def update_applicant_info(values: dict[str, str]) -> dict:
+        """Verilen başvuran bilgisi alanlarını günceller, verilmeyenler aynı kalır; boş dize alanı
+        siler. Anahtarlar get_applicant_info'daki alanlar. Şifre ve TC kimlik numarası saklanmaz.
+        Kullanıcının verdiği değerleri yaz, tahmin etme."""
+        from app.apply.applicant import KEYS, get_applicant, set_applicant
+        unknown = sorted(k for k in values if k not in KEYS)
+        if unknown:
+            return {"ok": False, "mesaj": "Bilinmeyen alan: " + ", ".join(unknown)}
+        try:
+            set_applicant(values)
+        except ValueError as exc:
+            return {"ok": False, "mesaj": str(exc)}
+        return {"ok": True, "bilgiler": get_applicant()}
 
     return mcp
 

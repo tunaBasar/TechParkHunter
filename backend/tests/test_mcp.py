@@ -456,3 +456,81 @@ def test_campaign_tools_draft_only(env, desk, monkeypatch):
     assert [i["status"] for i in items] == ["draft"] and "Google" not in items[0]["body"]
     assert call(env, "save_campaign_draft", {"company_id": cid, "subject": "x", "body": "y"})["ok"] is False
     assert call(env, "save_campaign_draft", {"company_id": "yok", "subject": "x", "body": "y"})["ok"] is False
+
+
+# --- kurulum araçları: mevcut CV, Hayat Belgesi dosyaları, başvuran bilgileri -------------------
+
+def test_instructions_describe_flow_and_setup():
+    text = mcp_tools.INSTRUCTIONS
+    for name in ("search_jobs", "get_ats", "get_cv_inputs", "save_packet_text", "prepare_apply",
+                 "upload_cv", "add_life_document", "update_applicant_info", "save_campaign_draft"):
+        assert name in text and name in mcp_tools.ALLOWED_TOOLS, name
+
+
+def test_upload_cv_from_local_path(env, tmp_path, monkeypatch):
+    from app.config import settings as cfg
+    from tests.test_core_ai import _tiny_pdf
+
+    monkeypatch.setattr(cfg, "CV_PATH", str(tmp_path / "profile" / "cv.pdf"))
+    assert call(env, "get_cv")["cv"]["present"] is False
+
+    src = tmp_path / "Deniz_CV.pdf"
+    src.write_bytes(_tiny_pdf("Deniz Yilmaz Skills: Python, FastAPI, PostgreSQL"))
+    out = call(env, "upload_cv", {"file_path": str(src)})
+    assert out["ok"], out
+    assert out["cv"]["present"] and out["cv"]["filename"] == "Deniz_CV.pdf"
+    assert "Python" in out["cv"]["skills"]
+    assert isinstance(out["yeniden_puanlanan_ilan"], int)
+    assert (tmp_path / "profile" / "cv.pdf").read_bytes() == src.read_bytes()
+
+    # ~ genişler
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert call(env, "upload_cv", {"file_path": "~/Deniz_CV.pdf"})["ok"]
+
+
+@pytest.mark.parametrize("make,msg", [
+    (lambda d: "", "boş"),
+    (lambda d: "Deniz_CV.pdf", "Tam dosya yolu"),
+    (lambda d: str(d / "yok.pdf"), "bulunamadı"),
+    (lambda d: str(d), "dosya değil"),
+    (lambda d: (d / "cv.txt").write_text("metin") and str(d / "cv.txt"), "İzinli"),
+    (lambda d: (d / "sahte.pdf").write_bytes(b"merhaba") and str(d / "sahte.pdf"), "PDF"),
+    (lambda d: (d / "buyuk.pdf").write_bytes(b"%PDF" + b"0" * (5 * 1024 * 1024 + 1))
+     and str(d / "buyuk.pdf"), "5 MB"),
+])
+def test_upload_cv_rejects_bad_files(env, tmp_path, monkeypatch, make, msg):
+    from app.config import settings as cfg
+
+    monkeypatch.setattr(cfg, "CV_PATH", str(tmp_path / "profile" / "cv.pdf"))
+    d = tmp_path / "girdi"
+    d.mkdir()
+    out = call(env, "upload_cv", {"file_path": make(d)})
+    assert out["ok"] is False and msg in out["mesaj"], out
+    assert not (tmp_path / "profile" / "cv.pdf").exists()
+
+
+def test_add_life_document_from_path(env, tmp_path):
+    doc = tmp_path / "hayat.md"
+    doc.write_text("# Deniz Yılmaz\n\nGönüllü Kod Kulübü, 2021: Python atölyeleri.", encoding="utf-8")
+    out = call(env, "add_life_document", {"file_path": str(doc)})
+    assert out["ok"] and out["belge"]["filename"] == "hayat.md", out
+    assert [d["filename"] for d in call(env, "list_life_documents")["belgeler"]] == ["hayat.md"]
+    assert call(env, "add_life_document", {"file_path": str(doc)})["ok"] is False  # yineleme
+    hits = call(env, "search_life_document", {"query": "Kod Kulübü"})["sonuclar"]
+    assert hits and hits[0]["belge"] == "hayat.md"
+    bad = tmp_path / "resim.png"
+    bad.write_bytes(b"\x89PNG")
+    assert call(env, "add_life_document", {"file_path": str(bad)})["ok"] is False
+
+
+def test_applicant_info_update_merges_and_refuses_sensitive(env):
+    out = call(env, "update_applicant_info", {"values": {"first_name": "Deniz", "last_name": "Yılmaz",
+                                                           "email": "deniz@example.com"}})
+    assert out["ok"] and out["bilgiler"]["email"] == "deniz@example.com"
+    out = call(env, "update_applicant_info", {"values": {"city": "Ankara"}})
+    assert out["bilgiler"]["first_name"] == "Deniz" and out["bilgiler"]["city"] == "Ankara"
+    for bad in ({"tc": "1"}, {"password": "x"}, {"bilinmeyen": "x"}):
+        assert call(env, "update_applicant_info", {"values": bad})["ok"] is False
+    got = call(env, "get_applicant_info")
+    assert got["bilgiler"]["last_name"] == "Yılmaz" and "tc" not in got["bilgiler"]
+    assert {f["key"] for f in got["alanlar"]} >= {"first_name", "email", "phone"}

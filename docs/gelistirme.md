@@ -53,11 +53,14 @@ Durum uygulamada tutulur: Claude ilanı, puanı ve paketi her seferinde araçla 
 
 | Adım | Araçlar |
 |---|---|
+| Kurulum | `get_cv`, `upload_cv` (dosya yolu, PDF), `list_life_documents`, `add_life_document` (dosya yolu, .md/.txt/.pdf), `get_applicant_info`, `update_applicant_info` |
 | İlan al | `search_jobs`, `get_job` |
 | ATS puanı | `get_ats` (base, potential + addable, missing, packet) |
 | Puanı arttır | `get_cv_inputs` (gereksinim satırları, eklenecek beceriler, ilgili Hayat Belgesi parçaları, kurallar, CV biçimi), `save_packet_text` |
 | Başvur | `prepare_apply` (başvuru adresi, paket PDF adresi, adımlar) |
 | Teknokent e-postası | `list_parks`, `campaign_candidates`, `save_campaign_draft`, `list_approval_queue` |
+
+Kurulum araçları kullanıcının verdiği tam dosya yolunu okur (`~` olur), türü ve 5 MB sınırını uygulamadaki yüklemeyle aynı denetler. `upload_cv` sonrası ilanlar yapay zekasız yeniden puanlanır. Sağlayıcı anahtarları, Gmail ve arama planı Claude'a açık değildir, uygulamada ayarlanır. Claude'un gördüğü kullanım talimatı `app/mcp/tools.py` içindeki `INSTRUCTIONS` metnidir.
 
 `save_packet_text` uygulamanın yapay zeka sağlayıcısını çağırmaz: Claude'un yazdığı CV'yi kodla denetler (Hayat Belgesi dayanağı, üslup, yineleme), desteksiz cümle ve becerileri düşürüp listeler, ATS ile puanlar, PDF üretir ve `{ats_before, ats_after, dropped, pdf_url}` döner. `save_campaign_draft` aynı denetimden geçen metni onay kuyruğuna taslak olarak koyar. Başvuru formunu eklenti doldurur, gönder düğmesine kullanıcı basar, ardından uygulamada **Başvurdum**'a basar. Claude başvuruyu işaretleyemez, gönderemez, onaylayamaz.
 
