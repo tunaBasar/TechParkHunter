@@ -46,7 +46,8 @@ def read_alert_links(address: str, password: str, days: int = 7, max_messages: i
     gönderenden gelip ilan içerdiği anlaşılan ama kalıba uymayan iletiler oraya eklenir (yapay zeka ile okunabilsin)."""
     if not address or not password:
         raise AlertMailboxError("Gmail adresi ve uygulama şifresi tanımlı değil.")
-    imap = imap_factory(IMAP_HOST)
+    # Yerel uygulama kapanışında soket beklemesi sınırlı kalsın.
+    imap = imap_factory(IMAP_HOST, timeout=15) if imap_factory is imaplib.IMAP4_SSL else imap_factory(IMAP_HOST)
     try:
         imap.login(address, password)
         imap.select("INBOX", readonly=True)

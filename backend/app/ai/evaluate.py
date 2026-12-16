@@ -476,7 +476,7 @@ def _outdated_work(todo, store):
 
 def notify_apply(jobs: list) -> int:
     """Yeni uygun ilanlar için tek özet bildirim; url ilk ilanın detayı."""
-    from app.platform.push import send_push
+    from app.platform.notifications import send_push
 
     names = ", ".join(f"{j.company} {j.title}".strip() for j in jobs[:3])
     more = f" ve {len(jobs) - 3} ilan daha" if len(jobs) > 3 else ""

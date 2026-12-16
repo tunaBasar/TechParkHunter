@@ -12,7 +12,7 @@ from app.outreach import routes as outreach_routes
 from app.campaign import routes as campaign_routes
 from app.apply import routes as apply_routes
 from app.api.routes import ai, core_ai, jobs, logo as logo_routes, search_plan
-from app.mcp import routes as mcp_routes, server as mcp_server
+from app.mcp import backups as mcp_backups, routes as mcp_routes
 from app.platform import setup as platform_setup
 from app.utils.logger import get_logger
 
@@ -24,15 +24,14 @@ async def lifespan(app: FastAPI):
     logger.info("TechPark Hunter API starting...")
     from app.platform import tenancy
 
+    from app.platform import local
+
+    logger.info("Veri dizini: %s", tenancy.root_data_dir())
     tenancy.init_shared()
     campaign_routes.init()
-    pending = tenancy.legacy_layout_pending()
-    if pending:
-        logger.error(pending)
-        raise RuntimeError(pending)
 
     async def _init_user_tables():
-        # Kullanıcı DB şeması (her kullanıcı için, yeni kayıtta da). İşlerin
+        # Kullanıcı DB şeması (yerelde tek kullanıcı, id 1). İşlerin
         # zamanlayıcı kaydı da bu init'lerde; tekrar kayıt zararsız.
         await get_db().init_db()
         await get_job_store().init()
@@ -41,7 +40,7 @@ async def lifespan(app: FastAPI):
         outreach_routes.init()
         apply_routes.init()
         platform_setup.init_user()
-        mcp_server.init_user()
+        mcp_backups.init_user()
         # Konum şartı: kayıtlı değerlendirmelere yapay zekasız geri dönük uygulama (idempotent).
         from app.jobs.location_gate import regate_current_user
 
@@ -52,14 +51,16 @@ async def lifespan(app: FastAPI):
         await rescore_current_user()
 
     tenancy.register_user_initializer(_init_user_tables)
+    if not local._legacy_requests:
+        await local.ensure_local_user()
     await tenancy.for_each_user(tenancy.init_user_storage, label="şema")
     logger.info("Database initialized")
     await platform_setup.startup()
-    await mcp_server.startup(app)
     yield
     await apply_routes.shutdown()
-    await mcp_server.shutdown(app)
     await platform_setup.shutdown()
+    from app.serve import clear_runtime
+    clear_runtime()
     logger.info("Shutting down...")
 
 
@@ -72,7 +73,7 @@ async def _provider_limited(_request, exc: ProviderLimited):
     return JSONResponse({"detail": str(exc)}, status_code=409)
 
 
-platform_setup.install(app)  # auth middleware CORS'tan önce eklenmeli (CORS dışta kalır)
+platform_setup.install(app)  # yerel bağlam ara katmanı CORS'tan önce eklenmeli (CORS dışta kalır)
 
 app.add_middleware(
     CORSMiddleware,
@@ -96,15 +97,14 @@ app.include_router(outreach_routes.router, prefix="/api", tags=["outreach"])
 app.include_router(campaign_routes.router, prefix="/api/campaign", tags=["campaign"])
 core_ai.include(app)
 apply_routes.include(app)
-app.include_router(mcp_routes.router, prefix="/api/mcp", tags=["mcp"])
-mcp_server.include(app)
-
-
-@app.get("/")
-async def root():
-    return {"status": "running", "app": "TechPark Hunter"}
+app.include_router(mcp_routes.router, prefix="/api/claude-desktop", tags=["claude-desktop"])
 
 
 @app.get("/health")
 async def health():
-    return {"status": "healthy"}
+    return {"status": "healthy", "app": "techparkhunter"}
+
+
+from app.platform import webui  # noqa: E402
+
+webui.install(app)  # en sonda: derlenmiş web arayüzü + SPA geri düşüşü

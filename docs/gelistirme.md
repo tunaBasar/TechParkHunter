@@ -29,24 +29,25 @@ Teknokent firma listeleri YAML ayarıyla taranır, kod yazmak gerekmez.
 3. `GET /api/campaign/parks` yeni siteyi listeler, `POST /api/campaign/parks/<slug>/scan` taramayı başlatır.
 4. `cd backend && uv run pytest -q tests/test_teknokent_configs.py` ayar dosyalarını denetler.
 
-## Claude bağlayıcısı
+## Claude Desktop (yerel MCP)
 
-Sunucu uzak bir MCP sunucusu sunar, Claude Desktop ve claude.ai buna özel bağlayıcı olarak bağlanır. Claude bununla dört adımı ve teknokent kampanyasını yürütür. Gönderme, başvurma, başvuruyu işaretleme, onaylama, sırları okuma ve limitleri değiştirme yetkisi yoktur.
+Claude Desktop uygulamaya yerel bir MCP sunucusuyla bağlanır: stdio giriş noktası `python -m app.mcp.stdio` (betik: `techparkhunter-mcp`). Uygulamanın kullandığı yerel veritabanında, tek yerel kullanıcıyla aynı araçları çalıştırır. Uzak bağlayıcı, OAuth ve `/mcp` HTTP ucu yoktur. Claude bununla dört adımı ve teknokent kampanyasını yürütür. Gönderme, başvurma, başvuruyu işaretleme, onaylama, sırları okuma ve limitleri değiştirme yetkisi yoktur.
 
-1. `backend/.env` içinde `MCP_PUBLIC_URL=https://<alan>` yaz, sonda `/` olmasın. API'yi yeniden başlat.
-2. Uygulamada kenar çubuğundaki **Claude Desktop'a bağla** ekranından `https://<alan>/mcp` adresini kopyala.
-3. Claude Desktop'ta ya da claude.ai'de **Settings > Connectors > Add custom connector** ile adresi ekle. OAuth istemci alanlarını boş bırak.
-4. Açılan izin sayfasında uygulama şifrenle giriş yap.
+1. Uygulamada **Claude Desktop'a bağla** düğmesine bas (`POST /api/claude-desktop/connect`). Uygulama `claude_desktop_config.json` dosyasına `techparkhunter` girdisini ekler ya da günceller. Önce yanına `claude_desktop_config.json.bak-<zaman>` yedeği alır, diğer girdilere dokunmaz. Dosya geçersiz JSON ise hiçbir şey yazmaz ve hatayı gösterir.
+2. Claude Desktop'u tamamen kapatıp yeniden aç.
+3. Yeni sohbette araçlar menüsünde "techparkhunter" görünür. İlk kullanımda araç izinlerini onayla.
 
-Bağlı istemciler aynı ekrandan iptal edilir. Erişim belirteci 1 saat, yenileme belirteci 30 gün geçerlidir.
+Durum: `GET /api/claude-desktop/status` (`connected`, `config_path`, `valid`, `error`).
 
-Bağlanamıyorsa `https://<alan>/.well-known/oauth-protected-resource/mcp` adresini aç. JSON dönmeli ve `resource` alanı `MCP_PUBLIC_URL` ile `/mcp` birleşimi olmalı.
+Yapılandırma dosyasının yeri: Linux `~/.config/Claude/`, macOS `~/Library/Application Support/Claude/`, Windows `%APPDATA%\Claude\`. Girdi komutu kurulumdaki sanal ortamın python'u (yoksa `uv run --directory <backend> python`), argümanlar `-m app.mcp.stdio`, ortamda `DATA_DIR` (uygulamanın veri dizini) ve `TPH_APP_URL` (PDF bağlantıları için yerel adres) bulunur. Elle eklemek için aynı biçim:
 
-### Claude Desktop
+```json
+{"mcpServers": {"techparkhunter": {"command": "/yol/backend/.venv/bin/python",
+  "args": ["-m", "app.mcp.stdio"], "cwd": "/yol/backend",
+  "env": {"DATA_DIR": "/home/deniz/.local/share/techparkhunter", "PYTHONPATH": "/yol/backend"}}}}
+```
 
-1. Claude Desktop'ta **Settings > Connectors > Add custom connector**, adres `https://<alan>/mcp`. OAuth alanları boş.
-2. Tarayıcıda açılan izin sayfasında uygulama şifrenle gir, **İzin ver**.
-3. Yeni sohbette araçlar menüsünde "TechPark Hunter" görünür. İlk kullanımda araç izinlerini onayla.
+stdout yalnız MCP protokolüdür, günlükler stderr'e gider (Claude Desktop günlüklerinde `mcp-server-techparkhunter.log`). Elle deneme: `cd backend && uv run techparkhunter-mcp` açılıp bekler; Ctrl+C ile çık.
 
 Durum uygulamada tutulur: Claude ilanı, puanı ve paketi her seferinde araçla okur, sohbet bağlamı taşımak zorunda kalmaz. Araçlar kısa JSON döner (kimlik ve özet).
 

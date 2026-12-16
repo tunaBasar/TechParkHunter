@@ -569,7 +569,7 @@ def test_evaluate_threshold_and_decision_filter(client, env):
 
 def test_evaluate_pending_notifies_once(client, env, monkeypatch):
     from app.ai import evaluate
-    from app.platform import push
+    from app.platform import notifications as push
 
     store = client.store
     sent = []

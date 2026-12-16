@@ -79,7 +79,8 @@ def test_recommendations_endpoint_and_auth(client):
     r = client.get("/api/ai/recommendations")
     assert r.status_code == 200 and r.json() == catalog()
     from app.main import app
-    assert TestClient(app).get("/api/ai/recommendations").status_code == 401
+    assert TestClient(app).get("/api/ai/recommendations").status_code == 200  # yerelde giriş yok
+    assert TestClient(app).get("/api/ai/recommendations", headers={"Origin": "https://evil.example"}).status_code == 403
 
 
 # --- göç, GET/PUT, preset ------------------------------------------------------------------

@@ -1,8 +1,8 @@
-"""Çok kullanıcılı bağlam: her isteğin/işin hangi kullanıcının verisine eriştiği.
+"""Kullanıcı bağlamı (yerel masaüstünde tek kullanıcı, id 1; bkz. platform/local.py): her isteğin/işin hangi kullanıcının verisine eriştiği.
 
 Yerleşim (kök = ortam değişkeni DATA_DIR):
-    <kök>/shared.db            kullanıcılar, davetler, belirteçler, MCP, ortak dizin
-    <kök>/secret.key           sunucu ana anahtarı (TPH_MASTER_KEY yoksa)
+    <kök>/shared.db            kullanıcı satırı (yerelde yalnız 1), ortak dizin
+    <kök>/secret.key           kasa ana anahtarı (TPH_MASTER_KEY yoksa)
     <kök>/users/<id>/tph.db    kullanıcının bütün tabloları
     <kök>/users/<id>/...       profil, Hayat Belgesi, CV envanteri, paketler, outbox,
                                browser_profile, yedekler
@@ -170,20 +170,6 @@ SHARED_SQL = [
         is_admin INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL,
         last_seen TEXT)""",
-    """CREATE TABLE IF NOT EXISTS invites (
-        code TEXT PRIMARY KEY,
-        note TEXT NOT NULL DEFAULT '',
-        created_by INTEGER,
-        created_at TEXT NOT NULL,
-        expires_at TEXT NOT NULL,
-        used_by INTEGER,
-        used_at TEXT)""",
-    """CREATE TABLE IF NOT EXISTS user_tokens (
-        token_hash TEXT PRIMARY KEY,
-        user_id INTEGER NOT NULL,
-        created_at TEXT NOT NULL,
-        expires_at TEXT NOT NULL)""",
-    "CREATE INDEX IF NOT EXISTS idx_user_tokens_user ON user_tokens(user_id)",
     # Ortak ilan dizini: herkese açık kaynaklardan toplanan ham ilanlar.
     """CREATE TABLE IF NOT EXISTS shared_jobs (
         id TEXT PRIMARY KEY, source TEXT NOT NULL, data TEXT NOT NULL,
@@ -224,22 +210,6 @@ def user_ids() -> list[int]:
     init_shared()
     with shared_connect() as c:
         return [r["id"] for r in c.execute("SELECT id FROM users ORDER BY id")]
-
-
-def legacy_layout_pending() -> str | None:
-    """Taşınmamış eski kurulum varsa açıklama döner (uygulama başlamayı reddeder)."""
-    root = root_data_dir()
-    legacy_db = Path(_raw("DATABASE_URL"))
-    has_users = (root / "shared.db").exists() and bool(user_ids())
-    if has_users:
-        return None
-    if legacy_db.exists() and legacy_db.stat().st_size > 0:
-        return (f"Eski tek kullanıcılı kurulum bulundu ({legacy_db}) ama çok kullanıcılı yapıya "
-                "taşınmamış. Uygulamayı durdurup taşıma betiğini çalıştır:\n"
-                "  docker compose -f deploy/docker-compose.yml run --rm api "
-                "uv run --no-sync python -m scripts.migrate_to_multiuser --email SENIN@EPOSTA --name 'Adın' --apply\n"
-                "(yerelde: cd backend && uv run python -m scripts.migrate_to_multiuser ... --apply)")
-    return None
 
 
 # --- kullanıcı tabloları ve dolaşma --------------------------------------------

@@ -2,27 +2,20 @@
 
 Arayüz (`ui`) bu sözleşmeye göre yazılır; backend hatları bu uç noktaları
 uygular. Bir uç nokta değişecekse koordinatöre haber verilir ve bu dosya
-güncellenir. Tüm uç noktalar `/api` altında, JSON, `Authorization: Bearer
-<token>` ister (`/api/auth/*` ve `/health` hariç). Hata gövdesi:
-`{"detail": "Türkçe açıklama"}`.
+güncellenir. Tüm uç noktalar `/api` altında, JSON. Yerel masaüstü (2026-12-16): arka uç
+yalnız `127.0.0.1`'de (varsayılan port 8765, doluysa sonraki) çalışır; giriş, belirteç ve
+`Authorization` başlığı YOK, her istek tek yerel kullanıcının (id 1) verisini görür. `Host`
+yerel değilse ya da `Origin` yerel/eklenti kökeni değilse **403**. Hata gövdesi:
+`{"detail": "Türkçe açıklama"}`. Aynı süreç derlenmiş arayüzü (`web/dist`) sunar: `/api/*`
+dışındaki GET yolları dosya ya da `index.html` (SPA). `/health` →
+`{"status": "healthy", "app": "techparkhunter"}`. `/indir/eklenti.html` kurulum sayfası,
+`/indir/eklenti.zip` en yeni `extension/.output/*-chrome.zip`.
 
 ## Giriş ve platform (`platform`)
 
 | Yöntem | Yol | Açıklama |
 |---|---|---|
-| GET | `/api/auth/status` | `{"initialized": bool, "setup_code_required": bool, "registration": "invite"}` |
-| POST | `/api/auth/setup` | `{setup_code, email, name, password}` yalnızca ilk kez (kod: `TPH_SETUP_CODE` ya da sunucuda `data/setup_code.txt`); ilk yöneticiyi kurar, `{token, expires_at, user}`. 409 kuruluysa, 403 kod hatalı |
-| POST | `/api/auth/login` | `{email, password}` → `{token, expires_at, user}`; hız sınırlı (5 hatalı deneme / 5 dk / IP → 429). Geçiş dönemi (1.0.x): `email` verilmezse yalnızca ilk yönetici şifreyle girer. 401 hatalı |
-| POST | `/api/auth/register` | `{invite_code, email, name, password}` → `{token, expires_at, user}`. Davet tek kullanımlık, 7 gün geçerli (403 geçersiz/kullanılmış/süresi dolmuş); e-posta küçük harfe çevrilir, benzersiz (409); şifre en az 8 (400) |
-| GET | `/api/auth/me` | `{id, email, name, is_admin, created_at}` (giriş gerekir) |
-| POST | `/api/auth/logout` | token'ı iptal eder |
-| POST | `/api/auth/password` | `{current_password, new_password}` → `{ok}`; diğer cihazlardaki oturumlar kapanır, bu oturum kalır. Yanlış mevcut şifre **403** `"Şifre hatalı."` |
-| POST | `/api/admin/invites` | yönetici: `{note?}` → `{code, note, created_at, expires_at, used_by: null}` |
-| GET | `/api/admin/invites` | yönetici: davet listesi (yeniden eskiye), `used_by` kullanıcı id ya da `null` |
-| DELETE | `/api/admin/invites/{code}` | yönetici: daveti siler (404 yoksa) |
-| GET | `/api/admin/users` | yönetici: `[{id, email, name, is_admin, created_at, last_seen}]` |
-| DELETE | `/api/admin/users/{id}` | yönetici: kullanıcıyı ve bütün verisini (dizini) siler; kendini silemez (400), 404 yoksa |
-| DELETE | `/api/account` | `{password}`: isteyen kullanıcının hesabı ve veri dizini silinir. Yanlış şifre **403** `"Şifre hatalı."`; yönetici kendini silemez (400) |
+| — | `/api/auth/*`, `/api/admin/*`, `DELETE /api/account` | kaldırıldı 2026-12-16 (yerel masaüstü, giriş/davet/yönetici yok) |
 | GET | `/api/settings` | sırsız ayarlar (aşağıdaki anahtarlar) |
 | PUT | `/api/settings` | kısmi güncelleme |
 | GET | `/api/secrets` | `[{"name", "set": bool, "updated_at"}]`; değer ASLA dönmez |
@@ -32,15 +25,13 @@ güncellenir. Tüm uç noktalar `/api` altında, JSON, `Authorization: Bearer
 | POST | `/api/import` | zip yükler (multipart), özet döner |
 | GET | `/api/applications` | birleşik başvuru geçmişi (içe aktarılanlar dahil). Satırlara `packet_id` (şirket eşleşen paket ya da `null`) ve `stage` (`applied\|replied\|interview\|offer\|rejected\|withdrawn`) eklenir. Ayrıntı: "Başvuru aşamaları" |
 | GET | `/api/applications?grouped=1` | normalize şirket adına göre gruplar: `[{company, positions[], channels[], status (en ileri), stage (en ileri aşama), first_applied_at, last_applied_at, count, items[]}]` |
-| POST | `/api/push/subscribe` | Web Push aboneliği kaydeder |
-| GET | `/api/push/vapid-key` | açık VAPID anahtarı |
+| — | `/api/push/subscribe`, `/api/push/vapid-key`, `/api/push/status` (Web Push) | kaldırıldı 2026-12-16 |
 | — | `/api/push/devices`, `/api/push/fcm` (FCM, Android) | kaldırıldı 2026-12-16 |
-| GET | `/api/push/status` | `{web_push: true}` |
 | GET | `/api/notifications?since=&limit=` | bildirim kutusu `[{id, title, body, url, created_at, read_at}]`, yeniden eskiye; `since` ISO zaman (>), `limit` 1-200 (50) |
 | POST | `/api/notifications/read` | `{ids: []}` -> `{updated}` |
 | — | `/api/app/version` (APK) | kaldırıldı 2026-12-16 |
 
-`send_push(title, body, url)` her çağrıda `notifications`'a yazar ve Web Push ile yollar (FCM kaldırıldı 2026-12-16). `url` uygulama içi yoldur (`/ilan/{id}`, `/canli/{id}`, `/onay`).
+`notifications.send_push(title, body, url)` yalnız uygulama içi `notifications` kutusuna yazar (Web Push ve FCM kaldırıldı 2026-12-16). `url` uygulama içi yoldur (`/ilan/{id}`, `/canli/{id}`, `/onay`).
 
 Ayar anahtarları (varsayılanlar): `ai_eval_threshold` (40),
 `outreach_threshold` (70), `daily_invite_limit` (10), `daily_email_limit` (10),
@@ -50,27 +41,20 @@ Ayar anahtarları (varsayılanlar): `ai_eval_threshold` (40),
 `auto_packet_daily_limit` kaldırıldı: PUT'ta gelirse yok sayılır (400 değil), GET'te dönmez. Aynısı (kaldırıldı 2026-12-16): `easy_apply_enabled`,
 `easy_apply_daily_limit`, `easy_apply_min_interval_sec`, `easy_apply_remaining_today`, `batch_auto_submit`, `phone_cv_cache`, `live_idle_minutes`.
 
-### Çok kullanıcı (Faz A)
+### Yerel tek kullanıcı (2026-12-16)
 
-- `user` nesnesi her yerde `GET /api/auth/me` biçimindedir. Yönetici olmayanın `/api/admin/*`
-  çağrısı **403**.
-- **401 yalnızca eksik/geçersiz/süresi dolmuş belirteç içindir** (istemci 401'de oturumu kapatır).
-  Oturum açıkken şifre doğrulayan uçlarda (`DELETE /api/account`, `POST /api/auth/password`)
-  yanlış şifre **403** `{"detail": "Şifre hatalı."}` döner.
-- Diğer bütün uçların istek/yanıt biçimi değişmedi; her istek yalnızca belirtecin sahibinin
-  verisini görür (kullanıcı başına ayrı SQLite + veri dizini). Dışa/içe aktarma yalnızca
-  isteği yapan kullanıcıyı kapsar. Kişiye özel varsayılan yok: yeni hesapta Arama Profili,
-  Hayat Belgesi ve başvuran bilgileri boştur; ana firma listesi ve ortak ilanlar gelir.
-- Sırlar (`/api/secrets`, yapay zeka anahtarları, Gmail uygulama şifresi) kullanıcı başınadır.
-  Web Push abonelikleri ve bildirimler kullanıcı başına (FCM kaldırıldı 2026-12-16).
-- Canlı görünüm: oturumlar sahibine bağlıdır; başkasının oturumu HTTP'de 404, WebSocket
-  `?token=` ile 4404 (geçersiz belirteç 4401). Tek tarayıcı kilidi globaldir: başka kullanıcının
-  açık canlı oturumu varken yeni oturum 409.
-- MCP: onay sayfası e-posta + şifre ister; MCP belirteci onaylayan kullanıcıya bağlıdır ve
-  araçlar o kullanıcının verisinde çalışır. `/api/mcp/clients` yalnız kendi bağlı istemcilerini
-  listeler/iptal eder (başkasınınki 404).
-- `/api/ai/email-preview/{id}` ve `/api/ai/send-email` (eski v2 şirket maili şablonu ilk hesabın
-  kişisel metnidir) diğer kullanıcılara **409**.
+- Veri dizini OS'e göre (Linux `~/.local/share/techparkhunter`, macOS `~/Library/Application
+  Support/TechParkHunter`, Windows `%APPDATA%\TechParkHunter`; `DATA_DIR` ile değişir). Yerleşim
+  sunucudakiyle aynı: `shared.db`, `shared/`, `logos/`, `users/1/...`. Sunucu yedeği
+  `scripts/local/import_server_backup.py` ile taşınır (sırlar yeniden girilir).
+- Zamanlanmış işler uygulama açıkken çalışır; son çalışma zamanı `scheduler_state`'te durur.
+  Aralıklı işler (gönderim kuyruğu, gelen kutusu, Gmail alarmları) açılışta süresi dolduysa
+  hemen, değilse kaldığı yerden; zamanlı arama bugünkü kaçırılan saati açılışta bir kez
+  yetiştirir (daha önce en az bir kez zamanlı çalıştıysa).
+- Sırlar (`/api/secrets`, yapay zeka anahtarları, Gmail uygulama şifresi) yerel kasada.
+- `/api/ai/email-preview/{id}` ve `/api/ai/send-email` (eski v2 kişisel şablon) **409** döner.
+  Yeni kullanıcı 1 de eski kişiyi varsayamaz; Hayat Belgesi tabanlı taslaklar kullanılır.
+- Claude Desktop: `/api/claude-desktop/status`, `POST /api/claude-desktop/connect` (local-mcp hattı).
 
 ## Yapay zeka, profil, Hayat Belgesi (`core-ai`)
 

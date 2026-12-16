@@ -139,7 +139,7 @@ def test_plan_get_put_validation_and_isolation(app_client):
     assert got["keywords"] == PLAN["keywords"] and got["places"] == PLAN["places"] and got["source"] == "user"
     assert got["levels"] == ["entry", "junior"] and got["posted_within_days"] == 7 and got["updated_at"]
     assert c.get("/api/search-plan", headers=hb).json()["keywords"] == []
-    assert c.get("/api/search-plan").status_code == 401
+    assert c.get("/api/search-plan").status_code == 200  # yerelde giriş yok
     # Arama Profili kaydedilince plan eski
     assert c.put("/api/profile/prompt", json={"text": PROFILE}, headers=ha).status_code == 200
     assert c.get("/api/search-plan", headers=ha).json()["stale"] is True

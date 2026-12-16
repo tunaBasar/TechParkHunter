@@ -31,7 +31,7 @@ def rs(env, monkeypatch):  # noqa: F811
     from app.api import deps
     from app.jobs.models import JobStore
     from app.platform import db as platform_db
-    from app.platform import push
+    from app.platform import notifications as push
     from app.search import runs
 
     store = JobStore(platform_db.default_db_path())
@@ -330,9 +330,6 @@ def test_scheduled_jobs_do_not_call_ai(rs, monkeypatch):
 
     monkeypatch.setattr(scheduler, "_jobs", {})
     monkeypatch.setattr(scheduler, "start", lambda: None)
-    from app.platform import auth
-    monkeypatch.setattr(auth, "init", lambda: None)
-    monkeypatch.setattr(auth, "is_initialized", lambda: True)
     core_ai.init()
     outreach_routes.init()
     run(setup.startup())

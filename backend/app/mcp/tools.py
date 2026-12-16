@@ -16,7 +16,7 @@ from typing import Any, Literal
 from mcp.server.mcpserver import MCPServer
 
 from app.api.deps import get_db, get_job_store
-from app.mcp import desktop, store
+from app.mcp import backups, desktop
 
 ALLOWED_TOOLS = frozenset({
     "search_jobs",
@@ -190,7 +190,7 @@ def build_server(**kwargs) -> MCPServer:
             new = set_profile(text)  # geçersizse (uzunluk) yedek oluşmadan hata verir
         except ValueError as exc:
             return {"ok": False, "mesaj": str(exc)}
-        store.backup_profile(old)
+        backups.backup_profile(old)
         return {"ok": True, "updated_at": new["updated_at"], "onceki_surum_yedeklendi": True}
 
     @mcp.tool()
@@ -526,5 +526,8 @@ def build_server(**kwargs) -> MCPServer:
 
 
 def _base_url() -> str:
+    """Yerel uygulamanın adresi (PDF bağlantıları için). Claude Desktop yapılandırması TPH_APP_URL verir."""
+    import os
+
     from app.config import settings
-    return (getattr(settings, "MCP_PUBLIC_URL", "") or "").rstrip("/")
+    return (os.environ.get("TPH_APP_URL") or getattr(settings, "MCP_PUBLIC_URL", "") or "").rstrip("/")

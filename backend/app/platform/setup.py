@@ -1,4 +1,4 @@
-"""main.py'ye tek satırla bağlanan kurulum: tablolar, zamanlayıcı, işler."""
+"""main.py'ye tek satırla bağlanan kurulum: yerel bağlam, tablolar, zamanlayıcı, işler."""
 
 from __future__ import annotations
 
@@ -7,43 +7,39 @@ from fastapi import FastAPI
 
 def install(app: FastAPI) -> None:
     from app.config import settings
-    from app.platform import auth
+    from app.platform import local
     from app.platform.api import router as api_router
 
-    auth.install_auth(app, required=lambda: settings.AUTH_REQUIRED)
-    app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
-    app.include_router(auth.admin_router, prefix="/api/admin", tags=["admin"])
-    app.include_router(auth.account_router, prefix="/api", tags=["account"])
+    allowed = {o.strip() for o in settings.ALLOWED_ORIGINS.split(",") if o.strip()}
+    local.install(app, allowed)
     app.include_router(api_router, prefix="/api", tags=["platform"])
 
 
 def init_user() -> None:
     """Bağlamdaki kullanıcının platform tabloları."""
-    from app.platform import applications, push
+    from app.platform import applications, notifications, scheduler
 
     applications.init()
-    push.init()
+    notifications.init()
+    scheduler.init_state()
 
 
 async def startup() -> None:
-    from app.platform import auth, scheduler
+    from app.platform import scheduler
     from app.platform.retention import retention_job
 
-    auth.init()
-    if not auth.is_initialized():
-        auth.get_setup_code()
-    # Kullanıcı başına işler (scope="user"): zamanlayıcı her kullanıcının bağlamında çalıştırır.
-    scheduler.register_job("cv_retention", retention_job, times=["03:30"])
+    # Uygulama yalnız açıkken çalışır: saatli işler kaçırıldıysa açılışta bir kez yetişir,
+    # aralıklı işler son çalışma zamanından devam eder (bkz. scheduler.py).
+    scheduler.register_job("cv_retention", retention_job, times=["03:30"], catch_up=True)
     from app.platform.backup import backup_job, shared_backup_job
-    scheduler.register_job("auto_backup", backup_job, times=["04:00"])
+    scheduler.register_job("auto_backup", backup_job, times=["04:00"], catch_up=True)
     scheduler.register_job("shared_backup", shared_backup_job, times=["04:10"], scope="shared")
 
-    # Arama ve yapay zeka kendiliğinden çalışmaz (günde 3 toplama, 15 dakikalık değerlendirme,
-    # otomatik paket kaldırıldı). Gmail alarmları saatte bir YALNIZ deterministik okunur;
-    # yapay zeka çağıran tek zamanlanmış iş, kullanıcı `search_schedule` açtıysa arama çalışmasıdır.
+    # Arama ve yapay zeka kendiliğinden çalışmaz. Gmail alarmları saatte bir YALNIZ deterministik
+    # okunur; yapay zeka çağıran tek zamanlanmış iş, kullanıcı `search_schedule` açtıysa aramadır.
     from app.search import runs
     scheduler.register_job("gmail_alerts_capture", runs.gmail_capture_job, interval=3600)
-    scheduler.register_job("search_schedule", runs.scheduled_tick, interval=20)
+    scheduler.register_job("search_schedule", runs.scheduled_tick, interval=20, persist=False)
     scheduler.start()
 
 

@@ -67,7 +67,7 @@ def _profile(uid, cities=("Örnekşehir",), remote=False, keywords=("Backend Dev
 @pytest.fixture
 def client(app_client, monkeypatch):
     scan.reset()
-    monkeypatch.setattr("app.platform.push.send_push", lambda *a, **k: 0)
+    monkeypatch.setattr("app.platform.notifications.send_push", lambda *a, **k: 0)
     yield app_client
     scan.reset()
 

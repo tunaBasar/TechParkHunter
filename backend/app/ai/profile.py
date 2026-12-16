@@ -21,15 +21,12 @@ class ProfileConfig(BaseModel):
 
 
 def profile_path() -> Path | None:
-    """Depodaki profile.yaml taşınan ilk hesabındır (kişiye özel). Diğer kullanıcılar
-    kendi `<DATA_DIR>/profile/candidate.yaml` dosyasını kullanır; yoksa boş profil."""
+    """Yalnız kullanıcının kendi profil dosyası, yoksa boş profil.
+    Eski repodaki kişisel profile.yaml hiçbir kullanıcıya varsayılan olmaz."""
     from app.config import settings
-    from app.platform.tenancy import current_user_id
 
     own = Path(settings.DATA_DIR) / "profile" / "candidate.yaml"
-    if own.exists():
-        return own
-    return PROFILE_PATH if current_user_id() == 1 else None
+    return own if own.exists() else None
 
 
 def load_profile() -> CandidateProfile:

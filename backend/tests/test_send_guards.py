@@ -67,7 +67,10 @@ class FakeEmailService:
 
 
 @pytest.fixture
-def api_env(tmp_path):
+def api_env(tmp_path, monkeypatch):
+    # Eski kişisel şablon ürün uçlarında kapalıdır. Burada yalnız tekrar gönderim
+    # korumalarını sahte mailer ile izole sınarız.
+    monkeypatch.setattr(ai, "_legacy_template_owner_only", lambda: None)
     data_dir = tmp_path / "data"
     cv = tmp_path / "CV.pdf"
     cv.write_bytes(b"%PDF-1.4 test")
@@ -121,7 +124,7 @@ def test_send_email_attaches_cv_marks_applied_and_blocks_second_send(api_env):
 
     assert len(mailer.sent) == 1
     sent = mailer.sent[0]
-    assert sent["attachments"][0] == (b"%PDF-1.4 test", "Tunahan_Basar_CV.pdf")
+    assert sent["attachments"][0] == (b"%PDF-1.4 test", "CV.pdf")
     assert sent["subject"] == preview["subject"]
     assert sent["body"] == preview["body"]
 

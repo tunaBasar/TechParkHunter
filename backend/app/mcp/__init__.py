@@ -1,4 +1,5 @@
-"""Uzak MCP sunucusu (claude.ai özel bağlayıcısı): OAuth 2.1 + güvenli araçlar.
+"""Yerel MCP sunucusu (Claude Desktop, stdio): güvenli araçlar + Claude Desktop yapılandırma yazıcısı.
 
-Bu pakette gönderme/onaylama, başvuru, sır ve limit ayarı yoktur; bkz. tools.py.
+Giriş noktası `python -m app.mcp.stdio` (betik: `techparkhunter-mcp`). Bu pakette
+gönderme/onaylama, başvuru, sır ve limit ayarı yoktur; bkz. tools.py.
 """

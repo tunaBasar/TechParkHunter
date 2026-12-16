@@ -1,4 +1,11 @@
-.PHONY: dev backend frontend install clean browser-login browser-check collect-jobs
+.PHONY: install-local run-local dev backend frontend install clean collect-jobs
+
+# Yerel masaüstü kurulumu ve başlatma (bkz. scripts/local/).
+install-local:
+	bash scripts/local/install.sh
+
+run-local:
+	scripts/local/techparkhunter
 
 install:
 	cd backend && uv sync
@@ -16,18 +23,8 @@ dev:
 	$(MAKE) backend & $(MAKE) frontend & wait
 
 clean:
-	find backend -type d -name __pycache__ -exec rm -rf {} +
-	rm -f backend/techpark_hunter.db
-	rm -rf backend/data/companies/*.json
-	@echo "🧹 Temizlendi!"
-
-# Otomasyon tarayıcı profiline tek seferlik giriş: make browser-login SITE=linkedin
-browser-login:
-	@if [ -z "$(SITE)" ]; then echo "Kullanım: make browser-login SITE=linkedin|indeed|kariyernet|youthall|jobgether"; exit 1; fi
-	cd backend && uv run python -m scripts.browser_login $(SITE)
-
-browser-check:
-	cd backend && uv run python -m scripts.browser_login --check
+	find backend -type d -name __pycache__ -not -path 'backend/.venv/*' -exec rm -rf {} +
+	@echo "Python önbellekleri temizlendi. Kullanıcı verilerine dokunulmadı."
 
 collect-jobs:
 	cd backend && uv run python -m scripts.collect_jobs

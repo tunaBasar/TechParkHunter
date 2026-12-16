@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# TechParkHunter başlatıcı: arka ucu 127.0.0.1'de başlatır, hazır olunca uygulama penceresi açar.
+# Zaten çalışıyorsa yalnız pencere açar. Pencere kapanınca arka uç durur.
+# Chrome/Edge/Chromium yoksa varsayılan tarayıcı açılır ve arka uç bu süreç sonlanana kadar çalışır.
+set -uo pipefail
+umask 077
+
+# .desktop başlatmalarında kabuk profilinin uv PATH'i yüklenmeyebilir.
+if ! command -v uv >/dev/null 2>&1; then
+  for uv_dir in "$HOME/.local/bin" "$HOME/.cargo/bin"; do
+    [ -x "$uv_dir/uv" ] && { export PATH="$uv_dir:$PATH"; break; }
+  done
+fi
+if ! command -v uv >/dev/null 2>&1; then
+  echo "uv bulunamadı. Önce scripts/local/install.sh çalıştır." >&2
+  command -v notify-send >/dev/null && notify-send "TechParkHunter" "uv bulunamadı. Kurulum betiğini çalıştır."
+  exit 1
+fi
+
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." && pwd)"
+BACKEND="$ROOT/backend"
+cd "$BACKEND" || exit 1
+
+# Eski backend/.env DATA_DIR=data değerini yerel uygulamaya taşımıyoruz.
+# Yalnız açıkça verilen ortam DATA_DIR'si üstündür, yoksa OS varsayılanı.
+export DATA_DIR="${DATA_DIR:-$(uv run --no-sync python -c 'from app.config import default_data_dir; print(default_data_dir())')}"
+RUNTIME="$DATA_DIR/server.json"
+PROFILE="$DATA_DIR/app_window"
+LOG="$DATA_DIR/techparkhunter.log"
+mkdir -p "$DATA_DIR"
+
+healthy() { curl -fsS --max-time 2 "$1/health" 2>/dev/null | grep -q '"app":"techparkhunter"'; }
+
+find_browser() {
+  for b in google-chrome google-chrome-stable microsoft-edge microsoft-edge-stable chromium chromium-browser; do
+    command -v "$b" >/dev/null 2>&1 && { echo "$b"; return 0; }
+  done
+  # install.sh'nin indirdiği Chromium da bağımsız --app penceresi açabilir.
+  local bundled
+  bundled="$("$BACKEND/.venv/bin/python" -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()' 2>/dev/null || true)"
+  [ -n "$bundled" ] && [ -x "$bundled" ] && { echo "$bundled"; return 0; }
+  return 1
+}
+
+open_window() {  # $1 url; ayrı profil: pencere kapanana kadar bu çağrı bekler
+  local url="$1" br
+  if br="$(find_browser)"; then
+    "$br" --app="$url" --user-data-dir="$PROFILE" --class=techparkhunter --no-first-run --no-default-browser-check >/dev/null 2>&1
+    return 0
+  fi
+  xdg-open "$url" >/dev/null 2>&1 &
+  return 1
+}
+
+# Zaten çalışıyor mu?
+if [ -f "$RUNTIME" ]; then
+  URL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["url"])' "$RUNTIME" 2>/dev/null || true)"
+  if [ -n "${URL:-}" ] && healthy "$URL"; then
+    br="$(find_browser)" && { "$br" --app="$URL" --user-data-dir="$PROFILE" --class=techparkhunter >/dev/null 2>&1 & exit 0; }
+    xdg-open "$URL" >/dev/null 2>&1 &
+    exit 0
+  fi
+fi
+
+"$BACKEND/.venv/bin/python" -m app.serve >>"$LOG" 2>&1 &
+SERVER_PID=$!
+trap 'kill "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null' EXIT INT TERM
+
+URL=""
+READY=0
+for _ in $(seq 1 120); do
+  if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+    echo "Arka uç başlamadı. Günlük: $LOG" >&2
+    command -v notify-send >/dev/null && notify-send "TechParkHunter" "Başlatılamadı. Günlük: $LOG"
+    exit 1
+  fi
+  if [ -f "$RUNTIME" ]; then
+    URL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["url"])' "$RUNTIME" 2>/dev/null || true)"
+    if [ -n "$URL" ] && healthy "$URL"; then READY=1; break; fi
+  fi
+  sleep 0.5
+done
+[ "$READY" -eq 1 ] || { echo "Arka uç zamanında hazır olmadı. Günlük: $LOG" >&2; exit 1; }
+
+if open_window "$URL"; then
+  exit 0  # pencere kapandı: trap arka ucu durdurur
+fi
+echo "Uygulama $URL adresinde çalışıyor. Durdurmak için bu süreci kapat (Ctrl+C)."
+wait "$SERVER_PID"

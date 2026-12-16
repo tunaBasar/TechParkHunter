@@ -451,7 +451,7 @@ async def mark_applied(packet_id: str, *, via: str = "manual", channel: str | No
                        notes: str | None = None) -> dict:
     """Paketi başvuruldu yapar, ilanı applied'a çeker, başvuru geçmişine yazar, bildirir."""
     from app.platform.applications import insert_records
-    from app.platform.push import send_push
+    from app.platform.notifications import send_push
 
     p = get_packet(packet_id)
     if p is None:

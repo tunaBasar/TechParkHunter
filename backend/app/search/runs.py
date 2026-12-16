@@ -88,6 +88,7 @@ class RunStateError(RuntimeError):
 # DB'de "running" kalan çalışma yetim sayılır ve kapatılır.
 _live: dict[tuple[str, int], asyncio.Task] = {}
 _schedule_keys: dict[str, str] = {}
+SCHEDULE_RUN_STATE = "search_schedule_run"
 
 
 def _now() -> str:
@@ -864,16 +865,32 @@ async def scheduled_tick(now: datetime | None = None) -> dict | None:
     sched = get_setting(SCHEDULE_KEY) or {}
     if not sched.get("enabled"):
         return None
+    from app.platform import scheduler
+
     local = (now or datetime.now(timezone.utc)).astimezone(TZ)
     hhmm = local.strftime("%H:%M")
-    if hhmm not in (sched.get("times") or []):
-        return None
-    key = f"{local.date()} {hhmm}"
+    times = sched.get("times") or []
     db = default_db_path()
+    if hhmm in times:
+        slot = hhmm
+    else:
+        # Yerel masaüstü: uygulama o saatte kapalıysa bugünkü son kaçırılan saat açılışta bir kez
+        # yetişir. Yalnız daha önce zamanlı arama çalışmışsa (ilk açışta kendiliğinden başlamaz).
+        past = [t for t in times if t <= hhmm]
+        if not past:
+            return None
+        slot = past[-1]
+        last = scheduler.get_last_run(SCHEDULE_RUN_STATE)
+        h, m = map(int, slot.split(":"))
+        if last is None or last >= local.replace(hour=h, minute=m, second=0, microsecond=0):
+            return None
+    key = f"{local.date()} {slot}"
     if _schedule_keys.get(db) == key:
         return None
     _schedule_keys[db] = key
     try:
-        return start(trigger="schedule")
+        res = start(trigger="schedule")
+        scheduler.set_last_run(SCHEDULE_RUN_STATE, local)
+        return res
     except RunActive:
         return None

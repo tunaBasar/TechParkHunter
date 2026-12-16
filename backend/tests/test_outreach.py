@@ -48,7 +48,7 @@ def env(tmp_path, monkeypatch):
                  "'hr@ornekyazilim.test','not_applied','')")
     conn.commit(); conn.close()
     pushes = []
-    monkeypatch.setattr("app.platform.push.send_push", lambda t, b, u="/": pushes.append((t, b)) or 1)
+    monkeypatch.setattr("app.platform.notifications.send_push", lambda t, b, u="/": pushes.append((t, b)) or 1)
 
     async def fake_final(text, kind, lang, context="", corpus_text=None):
         return {"text": text, "passed": True}

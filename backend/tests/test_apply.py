@@ -138,7 +138,6 @@ def env(tmp_path, monkeypatch):
     platform_db.set_db_path(str(tmp_path / "t.db"))
     monkeypatch.setattr(platform_db, "default_data_dir", lambda: tmp_path / "data")
     monkeypatch.setattr(settings, "BROWSER_PROFILE_DIR", str(tmp_path / "profile"))
-    monkeypatch.setattr(settings, "AUTH_REQUIRED", False)
     monkeypatch.setattr(packets, "_hook_registered", False)
     monkeypatch.setattr(packets, "_store_override", None)
     monkeypatch.setattr(retention, "_sent_hooks", [])
@@ -182,7 +181,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(generate, "run_task", fake_run_task)
     monkeypatch.setattr(grounding, "finalize_text", fake_finalize)
     pushes = []
-    from app.platform import push
+    from app.platform import notifications as push
 
     monkeypatch.setattr(push, "send_push", lambda t, b, url="/": pushes.append((t, b, url)) or 1)
     e = type("E", (), {})()

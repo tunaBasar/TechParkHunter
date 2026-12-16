@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.platform import applications as apps
-from app.platform import auth, portability, push, retention, scheduler
+from app.platform import local, notifications, portability, retention, scheduler
 from app.platform import secrets as secrets_mod
 from app.platform.db import set_db_path, default_db_path as auth_db
 
@@ -23,12 +23,9 @@ def client(tmp_path, monkeypatch):
     secrets_mod.reset_secret_store()
     from app.config import settings as cfg
     monkeypatch.setattr(cfg, "DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("TPH_SETUP_CODE", "KOD123")
-    auth.reset_rate_limit()
     from app.platform.api import router
     app = FastAPI()
-    auth.install_auth(app)
-    app.include_router(auth.router, prefix="/api/auth")
+    local.install(app, set())
     app.include_router(router, prefix="/api")
     yield TestClient(app)
     set_db_path(None)
@@ -36,49 +33,11 @@ def client(tmp_path, monkeypatch):
 
 
 def _login(c):
-    t = c.post("/api/auth/setup", json={"password": "gizli-parola", "setup_code": "KOD123"}).json()["token"]
-    return {"Authorization": f"Bearer {t}"}
+    return {}  # yerel masaüstü: giriş yok
 
 
-def test_protected_returns_401(client):
-    for path in ["/api/settings", "/api/secrets", "/api/export", "/api/applications", "/api/push/vapid-key"]:
-        assert client.get(path).status_code == 401
-    assert client.get("/api/settings", headers={"Authorization": "Bearer yanlis"}).status_code == 401
-    assert client.get("/api/auth/status").json() == {"initialized": False, "setup_code_required": True,
-                                                      "registration": "invite"}
 
 
-def test_auth_flow(client):
-    h = _login(client)
-    assert client.get("/api/settings", headers=h).status_code == 200
-    assert client.post("/api/auth/setup", json={"password": "baska-parola", "setup_code": "KOD123"}).status_code == 409
-    assert client.post("/api/auth/login", json={"password": "yanlis"}).status_code == 401
-    t2 = client.post("/api/auth/login", json={"password": "gizli-parola"}).json()["token"]
-    h2 = {"Authorization": f"Bearer {t2}"}
-    client.post("/api/auth/logout", headers=h2)
-    assert client.get("/api/settings", headers=h2).status_code == 401
-    # token düz metin saklanmaz
-    rows = sqlite3.connect(auth_db()).execute("select token_hash from auth_tokens").fetchall()
-    assert all(h["Authorization"][7:] not in r[0] for r in rows)
-
-
-def test_rate_limit(client):
-    _login(client)
-    codes = [client.post("/api/auth/login", json={"password": "x"}).status_code for _ in range(7)]
-    assert codes[:5] == [401] * 5 and codes[5] == 429
-    assert client.post("/api/auth/login", json={"password": "gizli-parola"}).status_code == 429
-
-
-def test_auth_not_required_flag(tmp_path):
-    set_db_path(str(tmp_path / "t.db"))
-    app = FastAPI()
-    auth.install_auth(app, required=lambda: False)
-
-    @app.get("/api/x")
-    def x():
-        return 1
-    assert TestClient(app).get("/api/x").status_code == 200
-    set_db_path(None)
 
 
 def test_secrets_never_returned_or_exported(client):
@@ -88,7 +47,6 @@ def test_secrets_never_returned_or_exported(client):
     assert "SUPER-SECRET-VALUE" not in listing.text
     assert listing.json()[0]["name"] == "openai" and listing.json()[0]["set"] is True
     assert "SUPER-SECRET-VALUE" not in client.get("/api/settings", headers=h).text
-    client.get("/api/push/vapid-key", headers=h)  # VAPID özel anahtarı kasada
     client.put("/api/settings", json={"daily_email_limit": 3}, headers=h)
     z = client.get("/api/export", headers=h).content
     zf = zipfile.ZipFile(io.BytesIO(z))
@@ -119,17 +77,6 @@ def test_export_import_roundtrip(client):
         portability._sections.update(saved)
     assert client.post("/api/import", files={"file": ("e.zip", b"x")}, headers=h).status_code == 400
 
-
-def test_push(client, monkeypatch):
-    h = _login(client)
-    key = client.get("/api/push/vapid-key", headers=h).json()["key"]
-    assert len(key) > 60
-    assert client.get("/api/push/vapid-key", headers=h).json()["key"] == key
-    client.post("/api/push/subscribe", json={"endpoint": "https://e/1", "keys": {}}, headers=h)
-    calls = []
-    monkeypatch.setattr(push, "_webpush", lambda **kw: calls.append(kw))
-    assert push.send_push("Başlık", "Gövde", "/x") == 1
-    assert json.loads(calls[0]["data"])["url"] == "/x"
 
 
 def test_scheduler_times_and_interval():
@@ -194,54 +141,6 @@ def test_insert_dedupe(tmp_path):
     assert apps.insert_records(recs, db) == 0
 
 
-def test_main_app_protected_without_token():
-    from app.main import app
-    c = TestClient(app)  # lifespan çalıştırılmaz
-    assert c.get("/api/jobs").status_code == 401
-    assert c.get("/health").status_code == 200
-
-
-def test_setup_requires_code(client, tmp_path, monkeypatch):
-    r = client.post("/api/auth/setup", json={"password": "gizli-parola"})
-    assert r.status_code == 403
-    assert client.post("/api/auth/setup", json={"password": "gizli-parola", "setup_code": "yanlis"}).status_code == 403
-    assert client.get("/api/auth/status").json()["initialized"] is False
-
-
-def test_generated_setup_code_file(client, tmp_path, monkeypatch):
-    monkeypatch.delenv("TPH_SETUP_CODE")
-    assert client.get("/api/auth/status").json()["setup_code_required"] is True
-    f = tmp_path / "setup_code.txt"
-    assert f.exists() and stat.S_IMODE(os.stat(f).st_mode) == 0o600
-    code = f.read_text().strip()
-    r = client.post("/api/auth/setup", json={"password": "gizli-parola", "setup_code": code})
-    assert r.status_code == 200
-    assert not f.exists()
-
-
-def test_forwarded_for_rate_limit(client, monkeypatch):
-    from app.config import settings as cfg
-    _login(client)
-    # güvenilmeyen eşten gelen XFF yok sayılır: herkes tek IP
-    for i in range(5):
-        client.post("/api/auth/login", json={"password": "x"}, headers={"X-Forwarded-For": f"9.9.9.{i}"})
-    assert client.post("/api/auth/login", json={"password": "x"}, headers={"X-Forwarded-For": "9.9.9.99"}).status_code == 429
-    auth.reset_rate_limit()
-    monkeypatch.setattr(cfg, "TRUSTED_PROXIES", "testclient,127.0.0.1")
-    monkeypatch.setattr(auth, "_trusted", lambda ip: True)
-    for _ in range(5):
-        client.post("/api/auth/login", json={"password": "x"}, headers={"X-Forwarded-For": "1.1.1.1, 10.0.0.1"})
-    assert client.post("/api/auth/login", json={"password": "x"}, headers={"X-Forwarded-For": "1.1.1.1"}).status_code == 429
-    # farklı istemci IP'si etkilenmez
-    assert client.post("/api/auth/login", json={"password": "gizli-parola"}, headers={"X-Forwarded-For": "2.2.2.2"}).status_code == 200
-
-
-def test_trusted_proxy_cidr(monkeypatch):
-    from app.config import settings as cfg
-    monkeypatch.setattr(cfg, "TRUSTED_PROXIES", "127.0.0.1,172.16.0.0/12")
-    assert auth._trusted("172.18.0.3") and auth._trusted("127.0.0.1")
-    assert not auth._trusted("8.8.8.8")
-
 
 def test_import_restores_jobs(client):
     from app.jobs.models import CREATE_JOBS_SQL
@@ -275,10 +174,11 @@ def test_notifications_and_removed_mobile_endpoints(client, monkeypatch):
                               ("delete", "/api/push/fcm", None), ("get", "/api/app/version", None)):
         r = getattr(client, method)(url, headers=h, **({"json": body} if body is not None else {}))
         assert r.status_code in (404, 405), (url, r.status_code)
-    assert client.get("/api/push/status", headers=h).json() == {"web_push": True}
-    monkeypatch.setattr(push, "_webpush", lambda **kw: (_ for _ in ()).throw(RuntimeError("bozuk")))
-    push.save_subscription({"endpoint": "https://x/y", "keys": {}})
-    assert push.send_push("Başlık", "Gövde", "/ilan/j1") == 0  # Web Push bozuk: hata fırlamaz, kutuya yazılır
+    # Web Push ve VAPID yerel masaüstünde kaldırıldı; bildirim kutusu kalır.
+    for url in ("/api/push/status", "/api/push/vapid-key"):
+        assert client.get(url, headers=h).status_code == 404
+    assert client.post("/api/push/subscribe", json={"endpoint": "https://x/y"}, headers=h).status_code == 404
+    assert notifications.send_push("Başlık", "Gövde", "/ilan/j1") == 1
     n = client.get("/api/notifications", headers=h).json()
     assert len(n) == 1 and n[0]["url"] == "/ilan/j1" and n[0]["read_at"] is None
     assert client.get("/api/notifications", params={"since": n[0]["created_at"]}, headers=h).json() == []

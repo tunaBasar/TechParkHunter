@@ -39,7 +39,7 @@ def test_lookup_stage_and_isolation(app_client):
     assert c.get("/api/jobs/lookup", params={"url": "https://x.example.com/none"}, headers=ha).json() == {"job_id": None}
     assert c.get("/api/jobs/lookup", params={"url": ""}, headers=ha).json() == {"job_id": None}
     assert c.get("/api/jobs/lookup", params={"url": URL}, headers=hb).json() == {"job_id": None}
-    assert c.get("/api/jobs/lookup", params={"url": URL}).status_code in (401, 403)
+    assert c.get("/api/jobs/lookup", params={"url": URL}).json() == {"job_id": jid}  # yerelde id 1
 
     # başvurular: iki kullanıcı
     with tenancy.use_user(a["user"]["id"]):

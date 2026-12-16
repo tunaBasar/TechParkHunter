@@ -55,7 +55,7 @@ def _outbox_dir(settings: Settings) -> Path:
 
 
 def _cv_path(settings: Settings) -> Path:
-    return Path(settings.CV_PATH).expanduser()
+    return Path(settings.CV_PATH).expanduser() if settings.CV_PATH else Path(settings.DATA_DIR) / "profile" / "cv.pdf"
 
 
 def _send_block_reason(company: Company, settings: Settings) -> Optional[str]:
@@ -89,12 +89,10 @@ async def generate_brief(
 
 
 def _legacy_template_owner_only() -> None:
-    """v2 şirket maili şablonu ilk hesabın kişisel metnidir; başka kullanıcıya açılmaz."""
-    from app.platform.tenancy import current_user_id
-
-    if current_user_id() != 1:
-        raise HTTPException(409, "Bu hazır mail şablonu yalnızca ilk hesap için. Onay kuyruğundaki "
-                                 "yapay zeka taslaklarını kullan.")
+    """Eski kişisel şablon yerel kurulumlarda kullanılamaz.
+    Yeni kullanıcı 1 de aynı kişiyi varsayamaz, Hayat Belgesi tabanlı taslak kullanılır."""
+    raise HTTPException(409, "Bu eski kişisel mail şablonu yerel uygulamada kullanılamaz. "
+                             "Onay kuyruğundaki Hayat Belgesi tabanlı taslakları kullan.")
 
 
 @router.get("/profile")

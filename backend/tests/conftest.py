@@ -9,7 +9,16 @@ denenir.
 
 import pytest
 
-from app.platform import auth, tenancy
+from app.platform import local, tenancy
+
+
+@pytest.fixture(autouse=True)
+def _no_background_scheduler(monkeypatch):
+    """TestClient açılışı gerçek Gmail/arama işlerini çalıştırmaz. Zamanlayıcı testleri
+    run_due()'yu sahte işlerle doğrudan çağırır. .env'deki gerçek hesaplara dokunulmaz."""
+    from app.platform import scheduler
+
+    monkeypatch.setattr(scheduler, "start", lambda: None)
 
 
 @pytest.fixture(autouse=True)
@@ -27,16 +36,16 @@ def _legacy_tenant(request, tmp_path_factory, monkeypatch):
     tok = tenancy.set_current(tenancy.LEGACY)
     # Gerçek backend/data'ya asla düşülmesin: kök varsayılan olarak geçici dizin.
     monkeypatch.setattr(settings, "DATA_DIR", str(tmp_path_factory.mktemp("root")))
-    if "multiuser" in request.fixturenames:
+    if {"multiuser", "local_root"} & set(request.fixturenames):
         tenancy.reset(tok)
         tok = tenancy.set_current(None)
     else:
-        auth.set_legacy_requests(True)
+        local.set_legacy_requests(True)
     try:
         yield
     finally:
         tenancy.reset(tok)
-        auth.set_legacy_requests(False)
+        local.set_legacy_requests(False)
         tenancy.set_shared_db_path(None)
 
 

@@ -91,7 +91,7 @@ def pause_linkedin(reason: str) -> dict:
     p = {"reason": reason, "message": HALT_TEXT.get(reason, reason), "until": until, "at": store.now_iso()}
     store.set_state("linkedin_pause", p)
     try:
-        from app.platform.push import send_push
+        from app.platform.notifications import send_push
         send_push("LinkedIn gönderimi durdu", p["message"] + " Bekleyen davetler beklemede.", "/kuyruk")
     except Exception:
         log.exception("Push gönderilemedi")

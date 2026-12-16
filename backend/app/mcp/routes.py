@@ -1,40 +1,35 @@
-"""Arayüz için MCP yönetim uçları (/api/mcp, platform girişi gerekir)."""
+"""Claude Desktop bağlantı uçları (main.py'de prefix /api/claude-desktop).
+
+GET  /status   claude_desktop_config.json'da `techparkhunter` girdisi var mı
+POST /connect  girdiyi ekler/günceller (önce yedek); geçersiz JSON'da 409, dosyaya dokunulmaz
+"""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
-from app.mcp import server, store
+from app.mcp import claude_config
 from app.mcp.tools import ALLOWED_TOOLS
 
 router = APIRouter()
 
 
-@router.get("/info")
-async def info():
-    base = server.public_url()
-    from app.config import settings
-    return {
-        "url": f"{base}{server.MCP_PATH}",
-        "configured": bool(getattr(settings, "MCP_PUBLIC_URL", "")),
-        "https": base.startswith("https://"),
-        "tools": sorted(ALLOWED_TOOLS),
-    }
+def _data_dir() -> str:
+    from app.platform.tenancy import root_data_dir
+
+    return str(root_data_dir())
 
 
-def _uid() -> int:
-    from app.platform.tenancy import current_user_id
-
-    return current_user_id() or 0
-
-
-@router.get("/clients")
-async def clients():
-    return store.list_connected(_uid())
+@router.get("/status")
+async def status():
+    return {**claude_config.status(), "server_name": claude_config.SERVER_NAME,
+            "tools": sorted(ALLOWED_TOOLS)}
 
 
-@router.delete("/clients/{client_id}")
-async def revoke(client_id: str):
-    if not store.revoke_client(client_id, _uid()):
-        raise HTTPException(404, "İstemci bulunamadı.")
-    return {"ok": True}
+@router.post("/connect")
+async def connect(request: Request):
+    app_url = str(request.base_url).rstrip("/")
+    try:
+        return claude_config.connect(_data_dir(), app_url)
+    except claude_config.ConfigError as exc:
+        raise HTTPException(409, str(exc)) from exc

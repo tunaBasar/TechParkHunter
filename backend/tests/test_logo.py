@@ -182,10 +182,10 @@ def test_endpoint(client, net):
     assert client.get("/api/logo", params={"domain": "127.0.0.1"}).status_code == 400
     assert client.get("/api/logo").status_code == 400
     from app.main import app
-    from app.platform import auth
 
-    auth.set_legacy_requests(False)
-    assert TestClient(app).get("/api/logo", params={"domain": "acme.com"}).status_code == 401
+    # Yerel masaüstü: başka sitelerden gelen istek reddedilir.
+    assert TestClient(app).get("/api/logo", params={"domain": "acme.com"},
+                               headers={"Origin": "https://evil.example"}).status_code == 403
 
 
 # --- company_domain ----------------------------------------------------------------------------

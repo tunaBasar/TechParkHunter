@@ -1,6 +1,8 @@
-"""MCP bağlayıcısı: OAuth 2.1 akışı (SDK istemcisiyle), araçlar ve güvenlik sınırları.
+"""Yerel MCP (Claude Desktop, stdio): araçlar, güvenlik sınırları, stdio giriş noktası ve
+claude_desktop_config.json yazıcısı.
 
-Her test geçici veritabanı kullanır; gerçek veriye yazılmaz. Parola/kişi sahtedir.
+Her test geçici veritabanı ve geçici yapılandırma dizini kullanır; gerçek veriye ve kullanıcının
+~/.config/Claude dosyasına yazılmaz. Kişi sahtedir.
 """
 
 from __future__ import annotations
@@ -8,33 +10,32 @@ from __future__ import annotations
 import ast
 import asyncio
 import json
+import os
 import re
 import sqlite3
 import sys
 import types
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
 
-import httpx2
 import pytest
-from argon2 import PasswordHasher
 from fastapi import FastAPI
-from mcp import Client
-from mcp.client.auth import OAuthClientProvider
-from mcp.client.streamable_http import streamable_http_client
-from mcp.shared.auth import AuthorizationCodeResult, OAuthClientInformationFull, OAuthClientMetadata, OAuthToken
+from fastapi.testclient import TestClient
+from mcp import Client, StdioServerParameters, stdio_client
 
 from app.jobs.models import JobPosting, JobStore
-from app.mcp import server as mcp_server
-from app.mcp import store as mcp_store
+from app.mcp import claude_config
 from app.mcp import tools as mcp_tools
-from app.platform import auth
 from app.platform import db as platform_db
 from app.storage.db import DatabaseManager
 
-BASE = "http://localhost"
-PASSWORD = "deneme-parolasi-1"
-CALLBACK = "https://claude.ai/api/mcp/auth_callback"
+BACKEND = Path(__file__).resolve().parents[1]
+BASE = "http://127.0.0.1:8765"  # yerel uygulama adresi (TPH_APP_URL)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_claude_config(tmp_path, monkeypatch):
+    """Hiçbir test gerçek ~/.config/Claude'a yazamasın."""
+    monkeypatch.setenv("TPH_CLAUDE_CONFIG_DIR", str(tmp_path / "claude_cfg"))
 
 
 @pytest.fixture
@@ -43,14 +44,11 @@ def env(tmp_path, monkeypatch):
     platform_db.set_db_path(dbp)
     from app.config import settings as cfg
     monkeypatch.setattr(cfg, "DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(cfg, "MCP_PUBLIC_URL", BASE)
+    monkeypatch.setenv("TPH_APP_URL", BASE)
     monkeypatch.setattr(mcp_tools, "get_job_store", lambda: job_store)
     db = DatabaseManager(db_path=dbp)
     monkeypatch.setattr(mcp_tools, "get_db", lambda: db)
     job_store = JobStore(dbp)
-    auth.reset_rate_limit()
-    auth.init()
-    auth.insert_user("tuna@example.com", "Tuna", PasswordHasher().hash(PASSWORD), True, user_id=1)
     from app.ai import search_profile
     from app.knowledge import store as kstore
     search_profile.init()
@@ -60,200 +58,125 @@ def env(tmp_path, monkeypatch):
     asyncio.run(job_store.upsert([JobPosting(
         id="j1", external_id="e1", source="test", title="Backend Developer", company="Örnek A.Ş.",
         url="https://example.com/j1", description="Python FastAPI ilanı", location="Ankara")]))
-
-    app = FastAPI()
-    auth.install_auth(app)
-    app.include_router(auth.router, prefix="/api/auth")
-    from app.mcp import routes
-    app.include_router(routes.router, prefix="/api/mcp")
-    mcp_server.include(app)
-    yield types.SimpleNamespace(app=app, db=dbp, job_store=job_store)
+    yield types.SimpleNamespace(db=dbp, job_store=job_store)
     platform_db.set_db_path(None)
 
 
-class Mem:
-    def __init__(self):
-        self.tokens = None
-        self.info = None
-
-    async def get_tokens(self):
-        return self.tokens
-
-    async def set_tokens(self, t: OAuthToken):
-        self.tokens = t
-
-    async def get_client_info(self):
-        return self.info
-
-    async def set_client_info(self, i: OAuthClientInformationFull):
-        self.info = i
-
-
-async def authorize_via_browser(app, url: str, password: str = PASSWORD, action: str = "allow"):
-    """Tarayıcı adımı: yetkilendirme → onay sayfası → şifre → geri dönüş adresi."""
-    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url=BASE) as b:
-        r = await b.get(url)
-        assert r.status_code == 302, r.text
-        consent = r.headers["location"]
-        page = await b.get(consent)
-        assert page.status_code == 200 and "İzin ver" in page.text
-        req = parse_qs(urlparse(consent).query)["req"][0]
-        r = await b.post(urlparse(consent).path, data={"req": req, "password": password, "action": action})
-        return r
-
-
-async def run_flow(env, fn):
-    """Uygulamayı çalıştırır, SDK OAuth istemcisiyle bağlanır, fn(client, storage, hc) çağırır."""
-    app = env.app
-    await mcp_server.startup(app)
-    storage = Mem()
-    result = {}
-
-    async def redirect(url: str):
-        r = await authorize_via_browser(app, url)
-        q = parse_qs(urlparse(r.headers["location"]).query)
-        result["cb"] = AuthorizationCodeResult(code=q["code"][0], state=q.get("state", [None])[0])
-
-    async def callback():
-        return result["cb"]
-
-    provider = OAuthClientProvider(
-        server_url=f"{BASE}/mcp",
-        client_metadata=OAuthClientMetadata(client_name="Claude (test)", redirect_uris=[CALLBACK],
-                                            grant_types=["authorization_code", "refresh_token"],
-                                            response_types=["code"]),
-        storage=storage, redirect_handler=redirect, callback_handler=callback)
-    hc = httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url=BASE, auth=provider)
-    try:
-        async with Client(streamable_http_client(f"{BASE}/mcp", http_client=hc)) as client:
-            return await fn(client, storage, hc)
-    finally:
-        await hc.aclose()
-        await mcp_server.shutdown(app)
-
-
-def call(env, name, args=None, fn=None):
-    async def go(client, storage, hc):
-        res = await client.call_tool(name, args or {})
-        if res.structured_content is not None:
-            return res.structured_content
-        assert not res.is_error, res.content
-        return json.loads(res.content[0].text)
-    return asyncio.run(run_flow(env, go))
-
-
-def test_discovery_metadata_and_401(env):
+def call(env, name, args=None):
+    """Araç çağrısı: süreç içi gerçek MCP istemcisi (protokol + şema doğrulaması dahil)."""
     async def go():
-        await mcp_server.startup(env.app)
-        try:
-            async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=env.app), base_url=BASE) as c:
-                r = await c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
-                assert r.status_code == 401
-                assert "resource_metadata" in r.headers["www-authenticate"]
-                prm = (await c.get("/.well-known/oauth-protected-resource/mcp")).json()
-                assert prm["resource"] == f"{BASE}/mcp" and prm["authorization_servers"]
-                assert (await c.get("/.well-known/oauth-protected-resource")).json()["resource"] == f"{BASE}/mcp"
-                for p in ("/.well-known/oauth-authorization-server", "/.well-known/oauth-authorization-server/mcp"):
-                    m = (await c.get(p)).json()
-                    assert m["code_challenge_methods_supported"] == ["S256"]
-                    assert m["registration_endpoint"].endswith("/register")
-                    assert m["authorization_endpoint"].endswith("/authorize")
-                bad = await c.post("/register", json={"redirect_uris": ["https://evil.example/cb"],
-                                                      "client_name": "x"})
-                assert bad.status_code == 400
-                ok = await c.post("/register", json={"redirect_uris": [CALLBACK], "client_name": "Claude",
-                                                     "grant_types": ["authorization_code", "refresh_token"],
-                                                     "response_types": ["code"]})
-                assert ok.status_code == 201 and ok.json()["client_id"]
-        finally:
-            await mcp_server.shutdown(env.app)
-    asyncio.run(go())
+        async with Client(mcp_tools.build_server()) as client:
+            res = await client.call_tool(name, args or {})
+            if res.structured_content is not None:
+                return res.structured_content
+            assert not res.is_error, res.content
+            return json.loads(res.content[0].text)
+    return asyncio.run(go())
 
 
-def test_oauth_flow_tools_and_revoke(env):
-    names = {}
+# --- stdio giriş noktası (alt süreç, gerçek MCP istemcisi) -----------------------------------
 
-    async def go(client, storage, hc):
-        names["tools"] = {t.name for t in (await client.list_tools()).tools}
-        # bağlı istemci listesinde görünür
-        api = httpx2.AsyncClient(transport=httpx2.ASGITransport(app=env.app), base_url=BASE)
-        r = await api.get("/api/mcp/clients")
-        assert r.status_code == 401  # platform girişi gerekir
-        with platform_db.connect() as c:
-            c.execute("INSERT INTO auth_tokens VALUES ('x',1,'2000-01-01','2999-01-01')")
-        tok = auth._issue_token(1)[0]
-        h = {"Authorization": f"Bearer {tok}"}
-        lst = (await api.get("/api/mcp/clients", headers=h)).json()
-        assert len(lst) == 1 and lst[0]["name"] == "Claude (test)"
-        assert "secret" not in str(lst).lower() and "token" not in str(lst).lower()
-        info = (await api.get("/api/mcp/info", headers=h)).json()
-        assert info["url"] == f"{BASE}/mcp" and set(info["tools"]) == set(mcp_tools.ALLOWED_TOOLS)
+def test_stdio_lists_tools_and_calls_one(tmp_path):
+    data = tmp_path / "veri"
+    params = StdioServerParameters(
+        command=sys.executable, args=["-m", "app.mcp.stdio"], cwd=str(BACKEND),
+        env={"DATA_DIR": str(data), "PYTHONPATH": str(BACKEND), "HOME": str(tmp_path),
+             "TPH_CLAUDE_CONFIG_DIR": str(tmp_path / "claude_cfg")})
+    errlog = open(tmp_path / "stderr.log", "w+")
 
-        # erişim token'ı süresi dolunca SDK yenileme token'ıyla sessizce yeniler
-        old = storage.tokens.access_token
-        with platform_db.connect() as c:
-            c.execute("UPDATE mcp_tokens SET expires_at=1 WHERE kind='access'")
-        res = await client.call_tool("application_stats", {})
-        assert not res.is_error
-        assert storage.tokens.access_token != old
-
-        # iptal: sonraki istek reddedilir
-        cid = lst[0]["client_id"]
-        assert (await api.delete(f"/api/mcp/clients/{cid}", headers=h)).status_code == 200
-        assert (await api.get("/api/mcp/clients", headers=h)).json() == []
-        r = await api.post("/mcp", json={"jsonrpc": "2.0", "id": 9, "method": "tools/list"},
-                           headers={"Authorization": f"Bearer {storage.tokens.access_token}"})
-        await api.aclose()
-        return r.status_code
-
-    status = asyncio.run(run_flow(env, go))
-    assert names["tools"] == set(mcp_tools.ALLOWED_TOOLS)
-    assert status in (401, 403)
+    async def go():
+        async with Client(stdio_client(params, errlog=errlog)) as client:
+            names = {t.name for t in (await client.list_tools()).tools}
+            res = await client.call_tool("search_jobs", {})
+            return names, res
+    try:
+        names, res = asyncio.run(asyncio.wait_for(go(), 120))
+    except BaseException:
+        errlog.seek(0)
+        print(errlog.read()[-4000:])
+        raise
+    assert names == set(mcp_tools.ALLOWED_TOOLS)
+    assert not res.is_error, res.content
+    out = res.structured_content or json.loads(res.content[0].text)
+    assert out["toplam"] == 0 and out["ilanlar"] == []
+    assert data.exists()  # veri env DATA_DIR'e gitti
 
 
-def _consent_req(env_app):
-    async def go(password, action="allow", attempts=1):
-        await mcp_server.startup(env_app)
-        try:
-            async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=env_app), base_url=BASE) as c:
-                reg = (await c.post("/register", json={"redirect_uris": [CALLBACK], "client_name": "C",
-                                                       "grant_types": ["authorization_code"],
-                                                       "response_types": ["code"]})).json()
-                out = []
-                for _ in range(attempts):
-                    r = await c.get("/authorize", params={
-                        "client_id": reg["client_id"], "redirect_uri": CALLBACK, "response_type": "code",
-                        "code_challenge": "x" * 43, "code_challenge_method": "S256", "state": "st"})
-                    consent = r.headers["location"]
-                    req = parse_qs(urlparse(consent).query)["req"][0]
-                    r = await c.post("/mcp-auth/consent", data={"req": req, "password": password, "action": action})
-                    out.append(r)
-                return out
-        finally:
-            await mcp_server.shutdown(env_app)
-    return go
+def test_pyproject_declares_script():
+    txt = (BACKEND / "pyproject.toml").read_text(encoding="utf-8")
+    assert re.search(r'techparkhunter-mcp\s*=\s*"app\.mcp\.stdio:main"', txt)
 
 
-def test_wrong_password_rate_limited_and_deny(env):
-    go = _consent_req(env.app)
-    rs = asyncio.run(go("yanlis", attempts=6))
-    assert [r.status_code for r in rs[:5]] == [401] * 5
-    assert rs[5].status_code == 429
-    auth.reset_rate_limit()
-    r = asyncio.run(go("", action="deny"))[0]
-    assert r.status_code == 303 and "error=access_denied" in r.headers["location"] and "state=st" in r.headers["location"]
-    r = asyncio.run(go(PASSWORD))[0]
-    assert r.status_code == 303 and "code=" in r.headers["location"]
+# --- claude_desktop_config.json yazıcısı ---------------------------------------------------
+
+def test_config_dir_per_os(tmp_path):
+    h = Path("/home/deniz")
+    assert claude_config.config_dir("linux", {}, h) == h / ".config" / "Claude"
+    assert claude_config.config_dir("darwin", {}, h) == h / "Library" / "Application Support" / "Claude"
+    assert claude_config.config_dir("win32", {"APPDATA": r"C:\Users\deniz\AppData\Roaming"}, h) == \
+        Path(r"C:\Users\deniz\AppData\Roaming") / "Claude"
+    assert claude_config.config_dir("linux", {"TPH_CLAUDE_CONFIG_DIR": str(tmp_path)}, h) == tmp_path
 
 
-def test_tokens_stored_hashed(env):
-    asyncio.run(run_flow(env, lambda c, s, h: asyncio.sleep(0)))
+def test_config_dir_never_real_home_in_tests():
+    assert claude_config.config_path() == Path(os.environ["TPH_CLAUDE_CONFIG_DIR"]) / claude_config.FILE_NAME
 
-    async def noop(client, storage, hc):
-        return storage.tokens.access_token, storage.tokens.refresh_token
-    acc, ref = asyncio.run(run_flow(env, noop))
-    raw = sqlite3.connect(env.db).execute("select group_concat(token_hash) from mcp_tokens").fetchone()[0] or ""
-    assert acc not in raw and ref not in raw
+
+def test_connect_creates_then_backs_up_and_keeps_others(tmp_path):
+    p = tmp_path / "c" / "claude_desktop_config.json"
+    r = claude_config.connect(tmp_path / "veri", "http://127.0.0.1:8765", path=p)
+    assert r["ok"] and r["created"] and r["backup_path"] is None
+    e = json.loads(p.read_text())["mcpServers"]["techparkhunter"]
+    assert e["args"][-2:] == ["-m", "app.mcp.stdio"] and Path(e["command"]).is_absolute()
+    assert e["env"]["DATA_DIR"] == str((tmp_path / "veri").resolve())
+    assert e["env"]["TPH_APP_URL"] == "http://127.0.0.1:8765"
+
+    other = {"command": "npx", "args": ["-y", "baska-sunucu"]}
+    data = json.loads(p.read_text())
+    data["mcpServers"]["baska"] = other
+    data["mcpServers"]["techparkhunter"] = {"command": "eski"}
+    data["globalShortcut"] = "Ctrl+Space"
+    p.write_text(json.dumps(data))
+    before = p.read_text()
+    r = claude_config.connect(tmp_path / "veri", path=p)
+    assert r["changed"] and not r["created"]
+    assert Path(r["backup_path"]).read_text() == before
+    assert re.search(r"claude_desktop_config\.json\.bak-\d{8}-\d{6}", r["backup_path"])
+    after = json.loads(p.read_text())
+    assert after["mcpServers"]["baska"] == other and after["globalShortcut"] == "Ctrl+Space"
+    assert after["mcpServers"]["techparkhunter"]["command"] != "eski"
+
+
+def test_connect_invalid_json_untouched(tmp_path):
+    p = tmp_path / "claude_desktop_config.json"
+    p.write_text('{"mcpServers": {"baska": ')
+    with pytest.raises(claude_config.ConfigError):
+        claude_config.connect(tmp_path, path=p)
+    assert p.read_text() == '{"mcpServers": {"baska": '
+    assert list(tmp_path.glob("*.bak-*")) == []
+    st = claude_config.status(p)
+    assert st["valid"] is False and st["connected"] is False and st["error"]
+
+
+def test_routes_status_and_connect(tmp_path, monkeypatch):
+    from app.mcp import routes
+    from app.platform import tenancy
+
+    monkeypatch.setattr(tenancy, "root_data_dir", lambda: tmp_path / "veri")
+    app = FastAPI()
+    app.include_router(routes.router, prefix="/api/claude-desktop")
+    c = TestClient(app)
+    s = c.get("/api/claude-desktop/status").json()
+    assert s["connected"] is False and s["exists"] is False and "search_jobs" in s["tools"]
+    r = c.post("/api/claude-desktop/connect")
+    assert r.status_code == 200 and r.json()["ok"]
+    s = c.get("/api/claude-desktop/status").json()
+    assert s["connected"] and s["entry"]["args"][-1] == "app.mcp.stdio"
+    cfg = Path(os.environ["TPH_CLAUDE_CONFIG_DIR"]) / claude_config.FILE_NAME
+    assert json.loads(cfg.read_text())["mcpServers"]["techparkhunter"]["env"]["TPH_APP_URL"] == "http://testserver"
+    cfg.write_text("bozuk{")
+    r = c.post("/api/claude-desktop/connect")
+    assert r.status_code == 409 and cfg.read_text() == "bozuk{"
 
 
 # --- Araçlar ---------------------------------------------------------------
@@ -377,7 +300,7 @@ def _code_only(src: str) -> str:
 
 
 def test_no_code_path_to_forbidden_endpoints():
-    # oauth/server/store/routes dahil tüm paket; yalnızca tools.py'deki izinli içe aktarmalar hariç
+    # tüm paket (stdio, claude_config, routes dahil); yalnızca tools.py'deki izinli içe aktarmalar hariç
     for f in MCP_DIR.glob("*.py"):
         src = _code_only(f.read_text(encoding="utf-8"))
         for pat in FORBIDDEN:

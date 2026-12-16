@@ -16,7 +16,7 @@ from pathlib import Path
 from app.platform.db import default_data_dir, default_db_path
 
 log = logging.getLogger(__name__)
-EXCLUDE_DIRS = {"browser_profile", "backups"}
+EXCLUDE_DIRS = {"browser_profile", "app_window", "backups"}
 EXCLUDE_FILES = {"secret.key", "setup_code", "setup_code.txt"}
 # Canlı SQLite dosyaları tar'a ham kopyalanmaz; çevrimiçi yedekle ayrıca alınır.
 DB_SUFFIXES = (".db", ".db-wal", ".db-shm", ".db-journal")

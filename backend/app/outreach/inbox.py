@@ -112,7 +112,8 @@ def fetch_messages(address: str, password: str, days: int = 14, max_messages: in
     from app.alerts.reader import IMAP_HOST, AlertMailboxError
     if not address or not password:
         raise AlertMailboxError("Gmail adresi ve uygulama şifresi tanımlı değil.")
-    imap = imap_factory(IMAP_HOST)
+    # Yerel pencere kapanırken iş parçacığı sonsuza dek IMAP soketinde kalmasın.
+    imap = imap_factory(IMAP_HOST, timeout=15) if imap_factory is imaplib.IMAP4_SSL else imap_factory(IMAP_HOST)
     try:
         imap.login(address, password)
         imap.select("INBOX", readonly=True)
@@ -204,7 +205,7 @@ async def check_inbox(*, imap_factory=imaplib.IMAP4_SSL, outbox: Path | None = N
         counts = process_messages(msgs, outbox)
         status.update(ok=True, replies=counts["reply"], bounces=counts["bounce"], auto_replies=counts["auto_reply"])
         if push is None:
-            from app.platform.push import send_push as push
+            from app.platform.notifications import send_push as push
         for r in counts["new_replies"]:
             who = r["company"] or r["address"]
             push("Cevap geldi", f"{who}: {r['subject']}"[:140], "/basvurular")

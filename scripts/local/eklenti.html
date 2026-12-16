@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TechParkHunter eklentisini kur</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; line-height: 1.55; color: #1b1f24; }
+  h1 { font-size: 1.5rem; }
+  code { background: #f1f3f5; padding: 2px 6px; border-radius: 4px; }
+  .btn { display: inline-block; background: #2563eb; color: #fff; padding: 10px 16px; border-radius: 8px; text-decoration: none; font-weight: 600; }
+  li { margin: 6px 0; }
+  .note { color: #555; font-size: .92rem; }
+</style>
+</head>
+<body>
+<h1>TechParkHunter eklentisi (Chrome / Edge)</h1>
+<p>Eklenti, ilan sayfasındaki başvuru formunu senin bilgilerinle doldurur. Gönder düğmesine her zaman sen basarsın.</p>
+<p><a class="btn" href="/indir/eklenti.zip">Eklentiyi indir (zip)</a></p>
+<ol>
+  <li>İndirdiğin zip dosyasını bir klasöre aç. Klasörü silme, eklenti oradan çalışır.</li>
+  <li>Chrome'da <code>chrome://extensions</code>, Edge'de <code>edge://extensions</code> adresini aç.</li>
+  <li>Sağ üstteki (Edge'de soldaki) <b>Geliştirici modu</b> anahtarını aç.</li>
+  <li><b>Paketlenmemiş yükle</b> düğmesine bas ve zip'ten çıkan klasörü seç.</li>
+  <li>Araç çubuğundaki TechParkHunter simgesine bas. Yan panelde sunucu adresi alanına şunu yaz:
+    <code id="addr">http://127.0.0.1:8765</code></li>
+</ol>
+<p class="note">Uygulama bu bilgisayarda çalışır, adres yalnız senin makinene açıktır. Port farklıysa uygulama penceresinin adres çubuğundaki adresi kullan.</p>
+<p class="note">Zip bulunamazsa kurulum betiğini yeniden çalıştır ya da <code>cd extension &amp;&amp; npm ci &amp;&amp; npm run zip</code>.</p>
+<script>document.getElementById("addr").textContent = window.location.origin;</script>
+</body>
+</html>

@@ -2,7 +2,8 @@ import threading
 from types import SimpleNamespace
 
 from app.jobs import prefilter
-from app.platform import db, push, tenancy
+from app.platform import db, tenancy
+from app.platform import notifications as push
 
 
 def _lv(title):
@@ -42,5 +43,5 @@ def test_concurrent_record_notification(tmp_path):
 def test_push_endpoints_are_sync():
     import inspect
     from app.platform import api
-    for fn in (api.subscribe, api.notifications, api.notifications_read, api.push_status):
+    for fn in (api.notifications, api.notifications_read):
         assert not inspect.iscoroutinefunction(fn), fn.__name__

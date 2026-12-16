@@ -1,4 +1,4 @@
-"""Platform uç noktaları: ayarlar, sırlar, push, başvurular, dışa/içe aktarma."""
+"""Platform uç noktaları: ayarlar, sırlar, bildirimler, başvurular, dışa/içe aktarma."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from app.platform import applications as apps
-from app.platform import portability, push
+from app.platform import notifications as notification_store, portability
 from app.platform.secrets import get_secret_store
 from app.platform.settings import DEFAULTS, all_settings, set_setting
 
@@ -87,27 +87,9 @@ def del_secret(name: str):
     return {"ok": True}
 
 
-@router.get("/push/vapid-key")
-def vapid_key():
-    return {"key": push.ensure_vapid_keys()}
-
-
-@router.post("/push/subscribe")
-def subscribe(sub: dict[str, Any]):
-    if not sub.get("endpoint"):
-        raise HTTPException(400, "Geçersiz abonelik.")
-    push.save_subscription(sub)
-    return {"ok": True}
-
-
-@router.get("/push/status")
-def push_status():
-    return {"web_push": True}
-
-
 @router.get("/notifications")
 def notifications(since: str | None = None, limit: int = 50):
-    return push.list_notifications(since, limit)
+    return notification_store.list_notifications(since, limit)
 
 
 class ReadBody(BaseModel):
@@ -116,7 +98,7 @@ class ReadBody(BaseModel):
 
 @router.post("/notifications/read")
 def notifications_read(body: ReadBody):
-    return {"updated": push.mark_read(body.ids)}
+    return {"updated": notification_store.mark_read(body.ids)}
 
 
 @router.get("/applications")
