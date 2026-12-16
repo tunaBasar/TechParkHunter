@@ -397,3 +397,139 @@ def test_scrub_removes_secret_like_keys():
     d = {"a": 1, "api_key": "x", "n": {"password": "p", "ok": [{"Authorization": "b", "v": 2}]},
          "refresh_token": "t", "cookie": "c"}
     assert mcp_tools.scrub(d) == {"a": 1, "n": {"ok": [{"v": 2}]}}
+
+
+# --- Claude Desktop çekirdek akış ------------------------------------------------------------
+
+LIFE = ("# Deniz Yılmaz\nÖrnek Yazılım'da backend stajyeri olarak Python ve FastAPI ile REST servisleri "
+        "geliştirdi. Docker ile servisleri paketledi. PostgreSQL kullandı.\nEge Üniversitesi Bilgisayar "
+        "Mühendisliği.")
+JOB_DESC = ("We are hiring a backend developer.\nRequirements:\n- Python and FastAPI experience\n"
+            "- Docker\n- Terraform\n- PostgreSQL\n")
+
+
+@pytest.fixture
+def desk(env, monkeypatch, tmp_path):
+    from app.apply import applicant
+    from app.config import settings as cfg
+    from app.knowledge import store as k
+
+    inv = Path(__file__).resolve().parents[1] / "app" / "cv" / "cv_inventory.example.yaml"
+    monkeypatch.setattr(cfg, "CV_INVENTORY_PATH", str(inv))
+    monkeypatch.setattr(cfg, "CV_PATH", str(tmp_path / "yok.pdf"))
+    k.add_document("hayat.md", LIFE.encode())
+    applicant.set_applicant({"first_name": "Deniz", "last_name": "Yılmaz", "email": "deniz@example.com"})
+    from app.jobs.service import cv_context, job_text, score_text
+    job = JobPosting(id="j2", external_id="e2", source="test", title="Backend Developer",
+                     company="Örnek Teknoloji", url="https://example.com/j2", description=JOB_DESC,
+                     location="İzmir")
+    ctx = cv_context(str(inv))
+    ats = score_text(ctx, job_text(job), title=job.title, location=job.location)
+    asyncio.run(env.job_store.upsert([job.model_copy(update={"ats": ats, "ats_score": ats["base"]["score"]})]))
+    # Sağlayıcı sayacı: herhangi bir yapay zeka yolu çağrılırsa sayılır.
+    calls = []
+
+    async def boom(*a, **kw):
+        calls.append(a[:1])
+        raise AssertionError("sağlayıcı çağrıldı")
+    import app.ai.router as router
+    import app.ai.grounding as grounding
+    import app.ai.style as style
+    monkeypatch.setattr(router, "run_task", boom)
+    monkeypatch.setattr(grounding, "_llm_validate", boom)
+    monkeypatch.setattr(style, "enforce_style", boom)
+
+    async def fake_pdf(cv, applicant_, lang, out):
+        Path(out).parent.mkdir(parents=True, exist_ok=True)
+        Path(out).write_bytes(b"%PDF-1.4 sahte")
+        return {"fits_one_page": True}
+    import app.apply.cvpdf as cvpdf
+    monkeypatch.setattr(cvpdf, "render_packet_pdf", fake_pdf)
+    return types.SimpleNamespace(calls=calls, ats=ats)
+
+
+CV_MD = """# Backend Developer | Python, FastAPI
+Python ve FastAPI ile REST servisleri geliştirdi.
+## Deneyim
+### Backend Stajyeri | Örnek Yazılım | 2025
+- Python ve FastAPI ile REST servisleri geliştirdi.
+- Google'da Kafka ile 5 milyon kullanıcıya hizmet veren sistemi tasarladı.
+## Beceriler
+- Diller: Python, Rust
+## Eğitim
+### Ege Üniversitesi | Bilgisayar Mühendisliği | 2026
+"""
+
+
+def test_get_ats_and_cv_inputs_shape(env, desk):
+    a = call(env, "get_ats", {"job_id": "j2"})
+    assert a["ok"] and set(a) >= {"base", "potential", "missing", "packet", "score"}
+    assert a["base"]["source"] == "inventory" and a["packet"] is None
+    assert "Terraform" in a["missing"]
+    assert a["potential"]["score"] >= a["base"]["score"]
+    i = call(env, "get_cv_inputs", {"job_id": "j2"})
+    assert i["ok"] and i["gereksinimler"] and len(i["gereksinimler"]) <= 12
+    assert any("Terraform" in g for g in i["gereksinimler"])
+    assert "FastAPI" in " ".join(i["eklenecek_beceriler"]) and "Terraform" in i["eksik_yazma"]
+    assert i["hayat_belgesi"] and all(len(h["metin"]) <= 600 for h in i["hayat_belgesi"])
+    assert i["kurallar"] and "## Deneyim" in i["cv_bicimi"]
+    assert len(json.dumps(i, ensure_ascii=False)) < 6000  # kısa bağlam
+    # eski biçim: yalnız tailored alanı
+    asyncio.run(env.job_store.update("j1", {"ats": {"tailored": {"score": 40, "matched_labels": ["Python"]}}}))
+    old = call(env, "get_ats", {"job_id": "j1"})
+    assert old["base"]["score"] == 40 and old["matched"] == ["Python"]
+    assert call(env, "get_ats", {"job_id": "yok"})["ok"] is False
+
+
+def test_save_packet_text_code_only(env, desk):
+    from app.apply import packets
+    r = call(env, "save_packet_text", {"job_id": "j2", "cv_markdown": CV_MD,
+                                       "cover_letter": "Python ve FastAPI ile REST servisleri geliştirdim."})
+    assert r["ok"], r
+    assert desk.calls == [] and r["ai_calls"] == 0
+    texts = " ".join(d["metin"] for d in r["dropped"])
+    assert "Google" in texts and "Rust" in texts  # uydurma cümle ve beceri düştü
+    assert r["ats_before"] == desk.ats["base"]["score"]
+    assert r["ats_after"] is not None and r["ats_after"] >= r["ats_before"], (r, packets.get_packet_for_job("j2")["cv"])
+    assert r["pdf_url"].startswith(BASE + "/api/packets/") and r["pdf_url"].endswith("/cv.pdf")
+    p = packets.get_packet_for_job("j2")
+    assert p["status"] == "ready" and p["id"] == r["packet_id"]
+    assert not any("Google" in b for e in p["cv"]["experience"] for b in e["bullets"])
+    assert "Rust" not in json.dumps(p["cv"]["skills"])
+    a = call(env, "get_ats", {"job_id": "j2"})
+    assert a["packet"]["score"] == r["ats_after"] and a["packet"]["ai_calls"] == 0
+    assert call(env, "save_packet_text", {"job_id": "j2", "cv_markdown": " "})["ok"] is False
+
+
+def test_prepare_apply_note_and_no_apply(env, desk):
+    p = call(env, "prepare_apply", {"job_id": "j2"})
+    assert p["ok"] and p["paket"] is None and p["basvuru_adresi"] == "https://example.com/j2"
+    assert "Başvurdum" in p["not"] and "sen bas" in p["not"]
+    call(env, "save_packet_text", {"job_id": "j2", "cv_markdown": CV_MD})
+    p = call(env, "prepare_apply", {"job_id": "j2"})
+    assert p["paket"]["status"] == "ready" and p["paket"]["cv_pdf"].endswith("/cv.pdf")
+    assert p["zaten_basvuruldu"] is False
+
+
+def test_campaign_tools_draft_only(env, desk, monkeypatch):
+    from app.campaign import parks
+    from app.outreach import store as oq
+    lp = call(env, "list_parks")
+    assert lp["ok"] and lp["parklar"] and {"slug", "ad", "sehir", "firma"} <= set(lp["parklar"][0])
+    slug = "izmir_bilimpark"
+    with sqlite3.connect(env.db) as c:
+        c.execute("INSERT INTO companies (id, name, source, sector, description, contact_email) VALUES (?,?,?,?,?,?)",
+                  ("c1", "Örnek Bilişim", slug, "Yazılım", "Python ile backend yazılımı", "ik@ornekbilisim.com"))
+    cid = next(x["id"] for x in parks.user_companies() if x["name"] == "Örnek Bilişim")
+    cand = call(env, "campaign_candidates", {"slugs": [slug], "limit": 5})
+    assert cand["ok"] and isinstance(cand["adaylar"], list)
+    assert call(env, "campaign_candidates", {"slugs": ["yok_park"]})["ok"] is False
+    body = ("Merhaba, Python ve FastAPI ile REST servisleri geliştirdim. "
+            "Google'da 5 milyon kullanıcılı sistemi yönettim.")
+    r = call(env, "save_campaign_draft", {"company_id": cid, "subject": "Backend stajı", "body": body})
+    assert r["ok"] and r["durum"] == "draft" and desk.calls == []
+    assert any("Google" in d["metin"] for d in r["dropped"])
+    items = oq.list_items()
+    assert [i["status"] for i in items] == ["draft"] and "Google" not in items[0]["body"]
+    assert call(env, "save_campaign_draft", {"company_id": cid, "subject": "x", "body": "y"})["ok"] is False
+    assert call(env, "save_campaign_draft", {"company_id": "yok", "subject": "x", "body": "y"})["ok"] is False

@@ -16,7 +16,7 @@ from typing import Any, Literal
 from mcp.server.mcpserver import MCPServer
 
 from app.api.deps import get_db, get_job_store
-from app.mcp import store
+from app.mcp import desktop, store
 
 ALLOWED_TOOLS = frozenset({
     "search_jobs",
@@ -33,6 +33,13 @@ ALLOWED_TOOLS = frozenset({
     "list_applications",
     "application_stats",
     "search_companies",
+    "get_ats",
+    "get_cv_inputs",
+    "save_packet_text",
+    "prepare_apply",
+    "list_parks",
+    "campaign_candidates",
+    "save_campaign_draft",
 })
 
 _SECRET_KEY = re.compile(r"(password|passwd|secret|token|api[_-]?key|cookie|credential|authorization)", re.I)
@@ -59,11 +66,18 @@ def _job_view(job, full: bool = False) -> dict:
     else:
         d["description"] = (job.description or "")[:_MAX_TEXT]
     ats = job.ats or {}
-    tailored = ats.get("tailored", {})
-    d["ats"] = {"base_score": ats.get("base", {}).get("score"), "score": tailored.get("score"),
-                "signals": tailored.get("signals", []), "flags": tailored.get("flags", []),
-                "matched": tailored.get("matched_labels", []),
-                "missing": tailored.get("missing_entirely_labels", [])}
+    base = ats.get("base", {})
+    if "matched_labels" not in base:  # eski biçim: ayrıntı "tailored" altında
+        base = {**ats.get("tailored", {}), **base}
+    packet = ats.get("packet") or {}
+    d["ats"] = {"base_score": base.get("score"), "score": job.ats_score,
+                "potential_score": (ats.get("potential") or {}).get("score"),
+                "addable": (ats.get("potential") or {}).get("addable_labels", []),
+                "packet_score": packet.get("score"), "added": packet.get("added_labels", []),
+                "signals": base.get("signals", []), "flags": base.get("flags", []),
+                "matched": base.get("matched_labels", []),
+                "missing": (ats.get("missing") or {}).get("labels",
+                                                          base.get("missing_entirely_labels", []))}
     return scrub(d)
 
 
@@ -295,4 +309,222 @@ def build_server(**kwargs) -> MCPServer:
         out = [{k: (str(r.get(k))[:300] if r.get(k) is not None else None) for k in keep} for r in rows]
         return {"toplam": total, "sirketler": scrub(out)}
 
+    # --- Çekirdek akış: ATS -> CV -> paket -> başvuru (Claude Desktop) ---------------------------
+
+    @mcp.tool()
+    async def get_ats(job_id: str) -> dict:
+        """İlanın ATS durumu (0 token): base{score,source} temel CV puanı, potential{score,
+        addable_labels} Hayat Belgesindeki becerilerle ulaşılabilecek puan, missing kişide olmayan
+        beceriler (CV'ye yazılmaz), packet gönderilecek paket CV'sinin puanı."""
+        job = await get_job_store().get(job_id)
+        if not job:
+            return {"ok": False, "mesaj": "İlan bulunamadı."}
+        return {"ok": True, "job_id": job.id, "baslik": job.title, "sirket": job.company,
+                **desktop.ats_summary(job.ats, job.ats_score)}
+
+    @mcp.tool()
+    async def get_cv_inputs(job_id: str) -> dict:
+        """Bu ilana CV yazmak için MİNİMUM bağlam: gereksinim satırları, eklenecek beceriler (ilanın
+        yazımıyla), Hayat Belgesinden ilgili parçalar, kurallar ve save_packet_text biçimi."""
+        from app.jobs.service import job_text
+
+        job = await get_job_store().get(job_id)
+        if not job:
+            return {"ok": False, "mesaj": "İlan bulunamadı."}
+        ats = job.ats or {}
+        summ = desktop.ats_summary(ats, job.ats_score)
+        addable = desktop.addable_spellings(ats, job_text(job))
+        query = " ".join([job.title or "", *summ["matched"], *summ["potential"]["addable_labels"]])
+        return {"ok": True, "job_id": job.id, "baslik": job.title, "sirket": job.company,
+                "gereksinimler": desktop.requirement_lines(job.description or ""),
+                "eklenecek_beceriler": addable, "eslesen": summ["matched"],
+                "eksik_yazma": summ["missing"],
+                "hayat_belgesi": desktop.life_snippets(query),
+                "kurallar": desktop.RULES, "cv_bicimi": desktop.CV_FORMAT,
+                "ats": {"base": summ["base"]["score"], "potential": summ["potential"]["score"]}}
+
+    @mcp.tool()
+    async def save_packet_text(job_id: str, cv_markdown: str, cover_letter: str = "") -> dict:
+        """Claude'un yazdığı CV'yi (cv_bicimi, markdown) ve isteğe bağlı ön yazıyı paket olarak kaydeder.
+        Uygulama KODLA denetler (Hayat Belgesi, üslup, yineleme), desteksiz cümleleri düşürür, ATS ile
+        puanlar ve PDF üretir. Yapay zeka çağrısı yok. Döner: ats_before, ats_after, dropped, pdf_url."""
+        from app.apply import packets
+        from app.apply.applicant import full_name, get_applicant
+        from app.apply.cvpdf import render_packet_pdf
+        from app.apply.generate import _job_context, cv_text, detect_lang, ensure_skills
+        from app.jobs.service import ats_score_of, job_text, score_packet_text
+        from app.knowledge.store import corpus
+
+        s = get_job_store()
+        job = await s.get(job_id)
+        if not job:
+            return {"ok": False, "mesaj": "İlan bulunamadı."}
+        if not cv_markdown.strip() or len(cv_markdown) > _MAX_TEXT or len(cover_letter) > 8000:
+            return {"ok": False, "mesaj": "CV 1-20000, ön yazı en çok 8000 karakter olmalı."}
+        if packets.already_applied_job(job_id, job):
+            return {"ok": False, "mesaj": "Bu ilana zaten başvuruldu."}
+        corpus_text = corpus()
+        if not corpus_text.strip():
+            return {"ok": False, "mesaj": "Hayat Belgesi boş; denetlenecek olgu yok."}
+        lang = detect_lang(f"{job.title}\n{job.description}")
+        context = _job_context(job)
+        cv, dropped = desktop.check_cv(desktop.parse_cv_markdown(cv_markdown), lang=lang,
+                                       context=context, corpus_text=corpus_text)
+        ctx = packets._ats_ctx()
+        ats = packets._fresh_ats(ctx, job)
+        addable = list((ats.get("potential") or {}).get("addable") or [])
+        addable += [k for k in (ats.get("base") or {}).get("matched") or [] if k not in addable]
+        cv["skills"] = ensure_skills(cv["skills"], addable, job_text(job), corpus_text, lang)
+        cover = ""
+        if cover_letter.strip():
+            from app.ai.grounding import finalize_text_code
+            res = finalize_text_code(cover_letter, lang, context, corpus_text=corpus_text)
+            cover = res["text"]
+            dropped += [{"bolum": "on_yazi", "metin": r["text"][:200], "neden": r["reasons"][:3]}
+                        for r in res["grounding"]["removed"]]
+            dropped += [{"bolum": "on_yazi", "metin": t[:200], "neden": [why]}
+                        for why, key in (("üslup", "dropped"), ("yineleme", "duplicates"))
+                        for t in res["style"][key]]
+        applicant = get_applicant()
+        name = (applicant.get("cv_display_name") or "").strip() or full_name(applicant)
+        before = desktop.ats_summary(job.ats, job.ats_score)
+        packet = None
+        if ctx is not None:
+            packet = score_packet_text(ctx, job, cv_text(cv, {"name": name}), 0, ats=ats)
+            ats = {**ats, "packet": packet}
+            await s.update(job.id, {"ats": ats, "ats_score": ats_score_of(ats)})
+        warnings = ["Claude (MCP) ile yazıldı; kod denetiminden geçti."]
+        if not applicant.get("email") or not name:
+            warnings.append("Başvuran bilgileri eksik (ad/e-posta).")
+        import uuid as _uuid
+        out = packets.packets_dir() / f"mcp-{_uuid.uuid4().hex[:12]}.pdf"
+        try:
+            info = await render_packet_pdf(cv, applicant, lang, out)
+        except Exception as exc:  # noqa: BLE001  PDF yoksa paket yine metinle kaydedilir
+            info, out = {"error": str(exc)[:200]}, None
+            warnings.append("PDF üretilemedi.")
+        if info.get("fits_one_page") is False:
+            warnings.append("CV tek sayfaya sığmadı.")
+        removed = [{"section": d["bolum"], "text": d["metin"], "reasons": d["neden"]} for d in dropped]
+        pid = desktop.insert_ready_packet(job, lang=lang, cv=cv, cover_letter=cover, removed=removed,
+                                          cv_path=str(out) if out else "", cv_info=info,
+                                          warnings=warnings)
+        if getattr(job.status, "value", job.status) in ("new", "shortlisted"):
+            await s.update(job.id, {"status": "packet_ready"})
+        return {"ok": True, "packet_id": pid,
+                "ats_before": before["base"]["score"], "ats_previous": before["score"],
+                "ats_after": (packet or {}).get("score"),
+                "added": (packet or {}).get("added_labels", []),
+                "still_missing": (packet or {}).get("still_missing_labels", []),
+                "dropped": dropped[:40], "dropped_count": len(dropped),
+                "pdf_url": f"{_base_url()}/api/packets/{pid}/cv.pdf" if out else "",
+                "ai_calls": 0, "uyarilar": warnings}
+
+    @mcp.tool()
+    async def prepare_apply(job_id: str) -> dict:
+        """Başvuruya hazırlık: başvuru adresi, paket indirme adresleri ve adımlar. Başvurmaz; formu
+        eklenti doldurur, gönder düğmesine kullanıcı basar."""
+        from app.apply import packets
+
+        job = await get_job_store().get(job_id)
+        if not job:
+            return {"ok": False, "mesaj": "İlan bulunamadı."}
+        p = packets.get_packet_for_job(job_id)
+        ready = bool(p and p.get("status") == "ready")
+        hist = packets.company_history(job.company, exclude_ref=packets.job_ref(job_id))
+        return {"ok": True, "job_id": job.id, "baslik": job.title, "sirket": job.company,
+                "basvuru_adresi": job.apply_url or job.url,
+                "zaten_basvuruldu": packets.already_applied_job(job_id, job),
+                "ayni_sirkete_onceki": len(hist),
+                "paket": None if not p else {
+                    "packet_id": p["id"], "status": p.get("status"),
+                    "cv_pdf": f"{_base_url()}{p['cv_url']}" if p.get("cv_url") else "",
+                    "on_yazi_var": bool(p.get("cover_letter")),
+                    "cevap_sayisi": len(p.get("answers") or [])},
+                "ats": desktop.ats_summary(job.ats, job.ats_score)["score"],
+                "not": desktop.APPLY_NOTE if ready else
+                "Önce paket hazırla (save_packet_text ya da create_application_packet). " + desktop.APPLY_NOTE}
+
+    # --- Teknokent kampanyası (yalnız taslak) ---------------------------------------------------
+
+    @mcp.tool()
+    async def list_parks() -> dict:
+        """Teknokentler: slug, ad, şehir ve kullanıcının firma sayıları."""
+        from app.campaign import parks
+
+        counts = {c["slug"]: c for c in parks.park_counts()} if hasattr(parks, "park_counts") else {}
+        out = []
+        for p in parks.all_parks():
+            c = counts.get(p["slug"], {})
+            out.append({"slug": p["slug"], "ad": p["name"], "sehir": p.get("city") or "",
+                        "firma": c.get("firms", 0), "epostali": c.get("with_email", 0),
+                        "yazildi": c.get("emailed", 0)})
+        return {"ok": True, "parklar": out}
+
+    @mcp.tool()
+    async def campaign_candidates(slugs: list[str], limit: int = 10) -> dict:
+        """Seçili teknokentlerde e-posta atılabilecek uygun firmalar (kullanıcının süzgeçleri: şehir,
+        sektör, daha önce yazılan, başvurulan, geri dönen elenir). Kısa özet döner."""
+        from app.campaign import prepare
+
+        try:
+            sel = prepare.select(list(slugs), max(1, min(limit, 50)))
+        except Exception as exc:  # bilinmeyen park, başvuran bilgisi eksik
+            return {"ok": False, "mesaj": str(exc)[:300]}
+        out = [{"company_id": c["id"], "ad": c["name"], "park": p["slug"], "sehir": p.get("city") or "",
+                "sektor": (c.get("sector") or "")[:120], "web": c.get("website") or "",
+                "faaliyet": (c.get("description") or "")[:300]} for c, p in sel.candidates]
+        skipped = {prepare.REASON_LABELS.get(k, k): v for k, v in sel.skipped.items() if v}
+        return {"ok": True, "adaylar": scrub(out), "elenen": skipped,
+                "not": "Taslak için save_campaign_draft(company_id, subject, body). Gönderim yalnız kullanıcı onayıyla."}
+
+    @mcp.tool()
+    async def save_campaign_draft(company_id: str, subject: str, body: str) -> dict:
+        """Firma için kampanya e-postası TASLAĞI: kod denetiminden (Hayat Belgesi, üslup, yineleme)
+        geçer, imza eklenir, onay kuyruğuna 'draft' (onay bekliyor) düşer. GÖNDERMEZ."""
+        from app.ai.grounding import finalize_text_code
+        from app.ai.signature import sign, strip_signature
+        from app.campaign import parks, prepare, template
+        from app.config import settings
+        from app.knowledge.store import corpus
+        from pathlib import Path
+
+        subject, body = subject.strip(), body.strip()
+        if not subject or len(subject) > 200 or not body or len(body) > 8000:
+            return {"ok": False, "mesaj": "Konu 1-200, metin 1-8000 karakter olmalı."}
+        c = next((x for x in parks.user_companies() if str(x["id"]) == str(company_id)), None)
+        if c is None:
+            return {"ok": False, "mesaj": "Firma bulunamadı."}
+        email = (c.get("contact_email") or "").strip().lower()
+        if not prepare.EMAIL_OK.match(email):
+            return {"ok": False, "mesaj": "Firmanın geçerli e-posta adresi yok."}
+        park = parks.get_park(c["source"]) or {"slug": c["source"], "name": c["source"], "city": ""}
+        try:
+            profile = template.load_profile()
+        except Exception as exc:  # başvuran bilgisi eksik
+            return {"ok": False, "mesaj": str(exc)[:300]}
+        context = f"Firma: {c['name']}\nTeknopark: {park['name']}\n{c.get('sector') or ''}\n" \
+                  f"{(c.get('description') or '')[:1500]}"
+        plain = strip_signature(body, profile.name)[0]
+        res = finalize_text_code(plain, "tr", context, corpus_text=corpus())
+        dropped = [{"metin": r["text"][:200], "neden": r["reasons"][:3]} for r in res["grounding"]["removed"]]
+        dropped += [{"metin": t[:200], "neden": [why]}
+                    for why, key in (("üslup", "dropped"), ("yineleme", "duplicates")) for t in res["style"][key]]
+        if not res["text"].strip():
+            return {"ok": False, "mesaj": "Denetimden sonra metin kalmadı.", "dropped": dropped}
+        final = sign(res["text"], name=profile.name, email=getattr(profile, "email", "") or "",
+                     phone=getattr(profile, "phone", "") or "", lang="tr")
+        cv = Path(settings.CV_PATH).expanduser()
+        iid = prepare.create_draft(c, park, subject, final, cv=cv, has_cv=cv.exists(), source="mcp",
+                                   review={"ok": not dropped, "issues": [d["metin"][:80] for d in dropped]})
+        if iid is None:
+            return {"ok": False, "mesaj": "Bu firma için zaten taslak ya da gönderim var."}
+        return {"ok": True, "id": iid, "durum": "draft", "alici": email, "dropped": dropped,
+                "mesaj": "Taslak onay kuyruğunda; gönderim yalnız kullanıcı onayıyla."}
+
     return mcp
+
+
+def _base_url() -> str:
+    from app.config import settings
+    return (getattr(settings, "MCP_PUBLIC_URL", "") or "").rstrip("/")

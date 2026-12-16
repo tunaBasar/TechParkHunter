@@ -26,7 +26,7 @@ Teknokent firma listeleri YAML ayarıyla taranır, kod yazmak gerekmez.
    - `navigation`: `pagination`, `infinite_scroll` ya da `load_more` ve ilgili seçiciler
    - `selectors`: firma kartı ve `name`, `sector`, `description`, `website`, `logo` seçicileri. İsteğe bağlı `detail_page`.
    - `filters.sector_keywords`: sektör etiketleri için anahtar kelimeler
-3. `GET /api/scrape/sites` yeni siteyi listeler, `POST /api/scrape/<slug>` taramayı başlatır.
+3. `GET /api/campaign/parks` yeni siteyi listeler, `POST /api/campaign/parks/<slug>/scan` taramayı başlatır.
 4. `cd backend && uv run pytest -q tests/test_teknokent_configs.py` ayar dosyalarını denetler.
 
 ## Claude bağlayıcısı
@@ -41,6 +41,31 @@ Sunucu claude.ai'ye özel bağlayıcı olarak eklenebilen uzak bir MCP sunucusu 
 Bağlı istemciler aynı ekrandan iptal edilir. Erişim belirteci 1 saat, yenileme belirteci 30 gün geçerlidir.
 
 Bağlanamıyorsa `https://<alan>/.well-known/oauth-protected-resource/mcp` adresini aç. JSON dönmeli ve `resource` alanı `MCP_PUBLIC_URL` ile `/mcp` birleşimi olmalı.
+
+### Claude Desktop
+
+1. Claude Desktop'ta **Settings > Connectors > Add custom connector**, adres `https://<alan>/mcp`. OAuth alanları boş.
+2. Tarayıcıda açılan izin sayfasında uygulama şifrenle gir, **İzin ver**.
+3. Yeni sohbette araçlar menüsünde "TechPark Hunter" görünür. İlk kullanımda araç izinlerini onayla.
+
+Durum uygulamada tutulur: Claude ilanı, puanı ve paketi her seferinde araçla okur, sohbet bağlamı taşımak zorunda kalmaz. Araçlar kısa JSON döner (kimlik ve özet).
+
+| Adım | Araçlar |
+|---|---|
+| İlan al | `search_jobs`, `get_job` |
+| ATS puanı | `get_ats` (base, potential + addable, missing, packet) |
+| Puanı arttır | `get_cv_inputs` (gereksinim satırları, eklenecek beceriler, ilgili Hayat Belgesi parçaları, kurallar, CV biçimi), `save_packet_text` |
+| Başvur | `prepare_apply` (başvuru adresi, paket PDF adresi, adımlar) |
+| Teknokent e-postası | `list_parks`, `campaign_candidates`, `save_campaign_draft`, `list_approval_queue` |
+
+`save_packet_text` uygulamanın yapay zeka sağlayıcısını çağırmaz: Claude'un yazdığı CV'yi kodla denetler (Hayat Belgesi dayanağı, üslup, yineleme), desteksiz cümle ve becerileri düşürüp listeler, ATS ile puanlar, PDF üretir ve `{ats_before, ats_after, dropped, pdf_url}` döner. `save_campaign_draft` aynı denetimden geçen metni onay kuyruğuna taslak olarak koyar. Başvuru formunu eklenti doldurur, gönder düğmesine kullanıcı basar, ardından uygulamada **Başvurdum**'a basar. Claude başvuruyu işaretleyemez, gönderemez, onaylayamaz.
+
+Örnek sohbet akışı:
+
+- **"Bugünkü en uygun 5 ilan"**: Claude `search_jobs(limit=5)` çağırır, her ilan için başlık, şirket ve "ATS 54 -> 71 mümkün" satırını gösterir.
+- **"Bu ilanın ATS'sini arttır"**: `get_ats` ile eksik ve eklenebilir becerileri söyler, `get_cv_inputs` ile yalnız gereken bağlamı alır, CV'yi `cv_bicimi`ne göre yazar, `save_packet_text` ile kaydeder ve "ATS 54 -> 71, eklenen: Docker, düşen 1 cümle" der.
+- **"Başvuruya hazırla"**: `prepare_apply` adresi ve PDF bağlantısını verir. Kullanıcı sayfayı açar, eklentiyle doldurur, gönderir ve uygulamada Başvurdum'a basar.
+- **"İzmir teknokentlerine e-posta taslağı"**: `list_parks` ile İzmir parklarının slug'larını bulur, `campaign_candidates(slugs, limit=5)` ile uygun firmaları alır, her firmaya kısa bir mail yazıp `save_campaign_draft` ile kuyruğa koyar. Gönderim uygulamada onayla olur.
 
 ## Motor ve eklenti
 
