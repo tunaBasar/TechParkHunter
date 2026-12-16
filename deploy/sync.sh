@@ -16,20 +16,20 @@ if [ -n "$(git status --porcelain)" ]; then
   echo "UYARI: çalışma ağacı kirli. Yalnızca commit'lenmiş HEAD gönderilir; commit edilmemiş değişiklikler gitmez." >&2
 fi
 
-echo "==> Web arayüzü derleniyor (mobile/, Expo web)"
+echo "==> Web arayüzü derleniyor (web/, Expo web)"
 # Çalışma ağacından değil HEAD'den derlenir (commit'siz değişiklikler yayına girmez).
-[ -d mobile/node_modules ] || (cd mobile && npm ci)
+[ -d web/node_modules ] || (cd web && npm ci)
 BUILD_TMP="$(mktemp -d)"
 trap 'rm -rf "$BUILD_TMP"' EXIT
-git archive --format=tar HEAD mobile | tar -x -C "$BUILD_TMP"
-ln -s "$ROOT/mobile/node_modules" "$BUILD_TMP/mobile/node_modules"
+git archive --format=tar HEAD web | tar -x -C "$BUILD_TMP"
+ln -s "$ROOT/web/node_modules" "$BUILD_TMP/web/node_modules"
 (
-  cd "$BUILD_TMP/mobile"
+  cd "$BUILD_TMP/web"
   # --clear: Metro önbelleği eski geçici dizinin yolunu tutarsa paket rotasız çıkar ("No routes found").
   npx expo export -p web --output-dir dist --clear
   grep -lqF '"./_layout.tsx"' dist/_expo/static/js/web/entry-*.js || { echo "Web paketinde rotalar yok, yayın durduruldu." >&2; exit 1; }
 )
-DIST="$BUILD_TMP/mobile/dist"
+DIST="$BUILD_TMP/web/dist"
 
 echo "==> Kaynak gönderiliyor (git archive HEAD)"
 git archive --format=tar HEAD | "${SSH[@]}" "$TPH_SSH" 'mkdir -p ~/techparkhunter && tar -x -C ~/techparkhunter'

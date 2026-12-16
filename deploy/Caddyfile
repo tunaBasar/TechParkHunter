@@ -15,12 +15,10 @@
 		respond 404
 	}
 
-	# APK indirme (uygulama güncellemesi)
+	# İndirmeler: eklenti paketi ve kurulum sayfası
 	handle /indir/* {
 		uri strip_prefix /indir
 		root * /srv/apk
-		@apk path *.apk
-		header @apk Content-Type "application/vnd.android.package-archive"
 		header X-Content-Type-Options "nosniff"
 		file_server
 	}
