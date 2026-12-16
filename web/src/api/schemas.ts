@@ -94,6 +94,15 @@ export const Profile = z.object({ text: str(), updated_at: str() });
 export const KnowledgeDoc = z.object({ id: id, filename: str(), kind: str(), size: z.number().nullish().transform((v) => v ?? 0), created_at: str() });
 export type KnowledgeDoc = z.infer<typeof KnowledgeDoc>;
 export const KnowledgeDocs = z.array(KnowledgeDoc);
+export const CvInfo = z.object({
+  present: bool(),
+  filename: z.string().nullish(),
+  uploaded_at: z.string().nullish(),
+  text_chars: z.number().nullish().transform((v) => v ?? 0),
+  skills: z.array(z.string()).nullish().transform((v) => v ?? []),
+  rescored: z.number().optional(),
+});
+export type CvInfo = z.infer<typeof CvInfo>;
 export const Suggestion = z.object({ id: id, source_url: str(), text: str(), evidence: str(), status: str(), created_at: str() });
 export type Suggestion = z.infer<typeof Suggestion>;
 export const Suggestions = z.array(Suggestion);

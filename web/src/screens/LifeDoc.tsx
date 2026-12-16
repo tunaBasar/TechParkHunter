@@ -9,6 +9,7 @@ import { DOC_TYPES, pickFile } from '@/lib/pick';
 import { space } from '@/theme';
 import { Button, Card, ConfirmSheet, Empty, ErrorBox, IconButton, ListRow, Loading, Notice, Row, Screen, SectionTitle, Stack, Txt } from '@/ui';
 import { useToast } from '@/ui/Toast';
+import CvCard from '@/features/cv/CvCard';
 
 const OK_EXT = /\.(md|markdown|txt|pdf)$/i;
 
@@ -54,6 +55,7 @@ export default function LifeDoc() {
 
   return (
     <Screen refresh={refresh}>
+      <CvCard />
       <Txt variant="small" muted>
         .md, .txt ya da .pdf
       </Txt>

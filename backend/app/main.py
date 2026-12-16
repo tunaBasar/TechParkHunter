@@ -86,6 +86,8 @@ app.include_router(ai.router, prefix="/api/ai", tags=["ai"])
 app.include_router(logo_routes.router, prefix="/api/logo", tags=["logo"])
 app.include_router(jobs.router, prefix="/api/jobs", tags=["jobs"])
 app.include_router(jobs.ats_router, prefix="/api/ats", tags=["ats"])
+from app.cv import upload as cv_upload  # noqa: E402
+app.include_router(cv_upload.router, prefix="/api/cv", tags=["cv"])
 app.include_router(search_plan.router, prefix="/api/search-plan", tags=["search-plan"])
 app.include_router(alerts_routes.router, prefix="/api/alerts", tags=["alerts"])
 from app.search import routes as search_routes  # noqa: E402

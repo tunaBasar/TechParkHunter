@@ -282,6 +282,22 @@ Her ilanın `ats` alanı (0 token, kodla hesaplanır):
   hesaplanır (idempotent). Elle: `uv run python -m scripts.rescore_ats [--apply] [--force] [--user N]`.
 - İlan ayrıştırma: satır içi "Nice to have: X, Y" / "Preferred: …" / "Tercihen: …" tercih sayılır.
 
+### Mevcut CV (`/api/cv`, 2026-12-16)
+
+ATS temel puanı (`ats.base`, `source: "cv_pdf"`) kullanıcının yüklediği CV.pdf'ten hesaplanır; CV yoksa
+`source: "inventory"`. Dosya kullanıcı dizinine yazılır (`users/<id>/profile/cv.pdf`, bilgi `cv.json`).
+
+- `GET /api/cv` -> `{present, filename, uploaded_at, text_chars, skills: [etiket]}` (yoksa `present: false`,
+  `filename/uploaded_at: null`, `text_chars: 0`, `skills: []`).
+- `POST /api/cv` multipart `file`: yalnız `application/pdf`, `%PDF` imzası, en çok 5 MB, metni çıkarılabilir
+  olmalı. Aksi halde 400, `detail` Türkçe neden ("Yalnızca PDF dosyası yüklenebilir.", "Dosya geçerli bir PDF
+  değil.", "Dosya 5 MB'tan büyük olamaz.", "PDF'ten metin çıkarılamadı..."). Başarıda `GET` gövdesi + `rescored: n`.
+- `GET /api/cv/file` -> PDF (yoksa 404).
+- `DELETE /api/cv` -> `GET` gövdesi + `rescored: n` (yoksa 404).
+- Yükleme ve silme sonrası kullanıcının bütün ilanları yapay zekasız yeniden puanlanır (`rescore_current_user`,
+  `force`, kullanıcı başına sıralı, idempotent; yanıt bitince tamamdır). Dosya adı ve metin log'a yazılmaz.
+- MCP `get_ats` `base.source` döndürür.
+
 ## Başvuru paketi ve canlı görünüm (`apply`, Faz 3)
 
 | Yöntem | Yol | Açıklama |

@@ -13,9 +13,10 @@ import { Button, Card, Field, ListRow, Notice, Screen, Txt } from '@/ui';
 import { useToast } from '@/ui/Toast';
 import ProviderForm from './ProviderForm';
 import { SourceRow } from '@/features/sources/SourcesSection';
+import CvCard from '@/features/cv/CvCard';
 import DesktopSteps from '@/features/desktop/DesktopSteps';
 
-export const STEPS = ['Yapay zeka', 'Hayat Belgesi', 'Arama Profili', 'Kaynaklar', 'Masaüstü ve Claude'];
+export const STEPS = ['Yapay zeka', 'Hayat Belgesi', 'Mevcut CV', 'Arama Profili', 'Kaynaklar', 'Masaüstü ve Claude'];
 
 function Steps({ step }: { step: number }) {
   const { c } = useTheme();
@@ -31,7 +32,7 @@ function Steps({ step }: { step: number }) {
   );
 }
 
-/** İlk kurulum sihirbazı: sağlayıcı, belge, profil, kaynaklar, masaüstü uygulaması ve Claude Desktop. */
+/** İlk kurulum sihirbazı: sağlayıcı, belge, mevcut CV, profil, kaynaklar, masaüstü uygulaması ve Claude Desktop. */
 export default function Wizard() {
   const router = useRouter();
   const toast = useToast();
@@ -72,7 +73,7 @@ export default function Wizard() {
       setUploading(false);
     }
   }
-  const saveProfile = useAction(() => api.profile.put(profileText), { invalidate: [['profile']], onSuccess: () => setStep(3) });
+  const saveProfile = useAction(() => api.profile.put(profileText), { invalidate: [['profile']], onSuccess: () => setStep(4) });
   const toggle = useAction(({ id, enabled }: { id: string; enabled: boolean }) => api.jobs.setSource(id, { enabled }), { invalidate: [['sources']] });
   const finish = () => {
     clearFresh();
@@ -112,13 +113,20 @@ export default function Wizard() {
       ) : null}
       {step === 2 ? (
         <>
-          <Txt variant="h1">Arama Profili</Txt>
-                    <Field label="Şehir, maaş, başlangıç, hariç şirketler, yazım tarzı" multiline style={{ minHeight: 200 }} value={profileText} onChangeText={setText} placeholder="Ankara ya da uzaktan. Junior. Savunma sanayi hariç." />
-          <Button title="Kaydet ve devam" kind="primary" busy={saveProfile.isPending} onPress={() => saveProfile.mutate(undefined)} />
-          <Button title="Şimdilik atla" kind="ghost" onPress={() => setStep(3)} />
+          <Txt variant="h1">Mevcut CV</Txt>
+          <CvCard />
+          <Button title="Devam" kind="primary" onPress={() => setStep(3)} />
         </>
       ) : null}
       {step === 3 ? (
+        <>
+          <Txt variant="h1">Arama Profili</Txt>
+                    <Field label="Şehir, maaş, başlangıç, hariç şirketler, yazım tarzı" multiline style={{ minHeight: 200 }} value={profileText} onChangeText={setText} placeholder="Ankara ya da uzaktan. Junior. Savunma sanayi hariç." />
+          <Button title="Kaydet ve devam" kind="primary" busy={saveProfile.isPending} onPress={() => saveProfile.mutate(undefined)} />
+          <Button title="Şimdilik atla" kind="ghost" onPress={() => setStep(4)} />
+        </>
+      ) : null}
+      {step === 4 ? (
         <>
           <Txt variant="h1">Kaynaklar</Txt>
           <Card style={{ paddingVertical: 0 }}>
@@ -127,10 +135,10 @@ export default function Wizard() {
               <SourceRow key={s.id} s={s} onToggle={(enabled) => toggle.mutate({ id: s.id, enabled })} />
             ))}
           </Card>
-          <Button title="Devam" kind="primary" onPress={() => setStep(4)} />
+          <Button title="Devam" kind="primary" onPress={() => setStep(5)} />
         </>
       ) : null}
-      {step === 4 ? (
+      {step === 5 ? (
         <>
           <Txt variant="h1">Masaüstü ve Claude</Txt>
           <DesktopSteps />

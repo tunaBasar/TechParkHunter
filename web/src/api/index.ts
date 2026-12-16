@@ -60,6 +60,11 @@ export const api = {
     get: () => get('/profile/prompt', S.Profile),
     put: (text: string) => send('PUT', '/profile/prompt', S.Profile, { text }),
   },
+  cv: {
+    get: () => get('/cv', S.CvInfo),
+    upload: (f: UploadFile) => request('POST', '/cv', S.CvInfo, { form: fileForm({ ...f, mimeType: 'application/pdf' }), timeoutMs: RESCORE_TIMEOUT_MS }),
+    remove: () => request('DELETE', '/cv', S.CvInfo, { timeoutMs: RESCORE_TIMEOUT_MS }),
+  },
   knowledge: {
     docs: () => get('/knowledge/docs', S.KnowledgeDocs),
     upload: (f: UploadFile) => request('POST', '/knowledge/docs', S.KnowledgeDoc, { form: fileForm(f) }),
