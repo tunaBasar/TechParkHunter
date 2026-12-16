@@ -1034,3 +1034,31 @@ birleştirmek istedim: belirli işleri otomatikleştirip token maliyetini ve ba�
   yapay zeka çağrısı, başvuru sayısı.
 Ölçülen durum (2026-12-16, kullanıcı 1): 740 ilan, hepsinde ATS puanı var; ortalama temel 54, uyarlanmış 54;
 723/740 ilanda uyarlanmış puan temel puanla AYNI. Yani "puanı arttır" adımı fiilen çalışmıyor. 12 paket, 0 başvuru.
+
+## ATS "puanı arttır" adımının yeniden kurulması (2026-12-16 11:55)
+
+Teşhis (hare, ~/.jcode/scratch/diag.py ile kanıtlı): (1) puan yalnız beceri kümesi üyeliğini ödüllendirir; (2) "temel"
+metin envanterin TAMAMI, uyarlama yalnız seçip atar, bu yüzden uyarlanmış ⊆ temel ve puan artamaz; (3) envanterde
+olmayan beceri eklenemez (Kural 7); (4) gönderilen paket CV'si (yapay zeka, Hayat Belgesi) hiç puanlanmıyor, gösterilen
+"sonra" puanı gönderilen CV'yi temsil etmiyor; (5) satır içi "Nice to have: X, Y" tercih sayılmıyor.
+Yeni tanım (her kullanıcıya kendi verisiyle, gömülü değer yok):
+- `ats.base`: kullanıcının GERÇEK mevcut CV'si (yüklediği CV.pdf metni; yoksa envanterin tamamı, `source: "inventory"`
+  işaretiyle). Kaynak `source: "cv_pdf" | "inventory"`.
+- `ats.potential` (kod, 0 token): Hayat Belgesi/envanterde OLAN ama temel CV'de OLMAYAN ve ilanın istediği beceriler
+  (`addable`) eklenirse ulaşılacak puan. `{score, addable_labels}`. Listede "54 -> 71 mümkün" gösterimi buradan.
+- `ats.missing`: ilanın istediği ama kişide hiç olmayan beceriler (eklenmez; kullanıcıya "Hayat Belgende yok" diye
+  gösterilir, biliyorsa Hayat Belgesine kendisi ekler).
+- `ats.packet` (paket üretilince): gönderilen CV metni score_job ile puanlanır. `{score, added_labels, still_missing,
+  ai_calls}`. Paket üretimi `addable` listesini zorunlu girdi alır; çıktıda her addable beceri yoksa kod, Hayat
+  Belgesindeki olguya dayanarak beceriler bölümüne ekler (uydurma yok). İlanın yazımını aynala (ilan "Golang" diyorsa
+  ve kişi Go biliyorsa "Go (Golang)"), gerçek ATS'ler kelime arar.
+- `ats_score` = packet varsa packet.score, yoksa base.score. Ölçüm ve gösterim: "ATS 54 -> 71 · eklenen: Kafka,
+  Docker · eksik: AWS".
+- Token: paket başına yapay zeka çağrısı sayılır ve `ai_calls` olarak saklanır; hedef en çok 2 (CV yazımı + gerekirse
+  tek düzeltme). finalize_text'in ek validate/üslup çağrıları paket CV yolunda kod denetimiyle değiştirilir (form
+  cevaplarındaki gibi). Gerçek sağlayıcı testte ÇAĞRILMAZ.
+- (5) satır içi "Nice to have/Preferred/Artı/Tercihen: ..." tercih olarak ayrıştırılır.
+- Geri dönük: mevcut 740 ilanın base/potential/missing değerleri yapay zekasız yeniden hesaplanır; mevcut 12 paketin
+  CV metni puanlanıp `ats.packet` yazılır (yapay zekasız).
+- Mobil: kartta "ATS 54" ve uygunsa "-> 71 mümkün"; ilan detayında önce/sonra satırı, eklenen ve eksik beceriler;
+  paket hazırsa "Gönderilecek CV: 71". Sürüm 1.5.9 / versionCode 25.
