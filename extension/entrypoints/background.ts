@@ -2,7 +2,7 @@
  * Arka plan: motor bağlantılarını çerçeve başına tutar (sender.frameId), yan panele yönlendirir, sunucuyla konuşur.
  * Motor yalnız bilinen başvuru alan adlarında (manifest içerik betiği) ya da kullanıcı "Doldur"a basınca konur.
  */
-import { api, downloadCv } from "../src/lib/api";
+import { api, downloadCv, getSession } from "../src/lib/api";
 import { Router } from "../src/lib/router";
 import { MARKER_ATTR, markIfServerPage } from "../src/lib/marker";
 
@@ -64,8 +64,7 @@ export default defineBackground(() => {
   const markerDeps = {
     version: ext.runtime.getManifest().version,
     async getServer() {
-      const r = await ext.storage.local.get("tph_session");
-      return ((r.tph_session ?? {}) as { server?: string }).server || null;
+      return (await getSession()).server;
     },
     hasOrigin: (origin: string) => ext.permissions.contains({ origins: [origin] }),
     async setMarker(tabId: number, version: string) {

@@ -1,10 +1,10 @@
 /**
- * Yan panel: giriş, akış, ilan detayı ("Aç ve doldur"), açık sekmenin doldurma durumu, kayıtlı cevaplar.
+ * Yan panel: yerel bağlantı, akış, ilan detayı ("Aç ve doldur"), açık sekmenin doldurma durumu, kayıtlı cevaplar.
  * Doldurma akışı arka planda (src/lib/host.ts) yürür; panel durum görüntüsünü bağlantı üzerinden alır.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, getSession, jobScore, savedList, setSession, type JobSummary } from "../lib/api";
-import { DEFAULT_SERVER, originPattern } from "../lib/domains";
+import { DEFAULT_SERVER, localServer } from "../lib/domains";
 import { PANEL_PORT, type PanelMsg } from "../lib/router";
 import type { TabView } from "../lib/host";
 import { scoreBand } from "./tokens";
@@ -20,33 +20,18 @@ async function ensureAllSites(): Promise<boolean> {
 }
 
 export default function App() {
-  const [ready, setReady] = useState(false);
-  const [token, setToken] = useState<string | null>(null);
-  const [email, setEmail] = useState<string | null>(null);
   const [screen, setScreen] = useState<Screen>("sekme");
   const [jobId, setJobId] = useState<string | null>(null);
 
-  useEffect(() => {
-    void getSession().then((s) => { setToken(s.token); setEmail(s.email); setReady(true); });
-    const onCh = (ch: Record<string, chrome.storage.StorageChange>, area: string) => {
-      if (area === "local" && ch.tph_session) { const s = ch.tph_session.newValue as any; setToken(s?.token ?? null); setEmail(s?.email ?? null); }
-    };
-    ext.storage.onChanged.addListener(onCh);
-    return () => ext.storage.onChanged.removeListener(onCh);
-  }, []);
-
   const bg = useBackground();
-
-  if (!ready) return null;
-  if (!token) return <Login />;
 
   return (
     <div className="app">
       <div className="top">
         <span className="brand">TechParkHunter</span>
-        <span className="faint" title={email ?? ""}>{email}</span>
-        <button className="btn small" onClick={async () => { await api.logout(); await setSession({ token: null }); }}>Çıkış</button>
+        <span className="faint">Yerel masaüstü</span>
       </div>
+      <Connection />
       <div className="tabs" role="tablist">
         {([["sekme", "Bu sekme"], ["akis", "Akış"], ["cevaplar", "Cevaplar"]] as [Screen, string][]).map(([k, t]) => (
           <button key={k} role="tab" className="tab" aria-selected={screen === k && !jobId} onClick={() => { setJobId(null); setScreen(k); }}>{t}</button>
@@ -114,50 +99,22 @@ function useBackground(): Bg {
   return { view, tab, send };
 }
 
-// ---- giriş -------------------------------------------------------------------------------------
-
-function Login() {
+// ---- yerel bağlantı ---------------------------------------------------------------------------
+function Connection() {
   const [server, setServer] = useState(DEFAULT_SERVER);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-
-  useEffect(() => { void getSession().then((s) => { setServer(s.server); if (s.email) setEmail(s.email); }); }, []);
-
-  const submit = async (e: React.FormEvent) => {
+  useEffect(() => { void getSession().then((s) => setServer(s.server)); }, []);
+  return <form className="body" onSubmit={async (e) => {
     e.preventDefault();
-    setErr(null);
-    const srv = server.trim().replace(/\/+$/, "");
-    if (!/^https?:\/\//i.test(srv)) { setErr("Sunucu adresi http ya da https ile başlamalı."); return; }
-    // Varsayılan dışındaki sunucu için izin gerekir (yalnız o adres).
-    const pat = originPattern(srv);
-    if (pat && srv !== DEFAULT_SERVER) {
-      try {
-        const has = await ext.permissions.contains({ origins: [pat] });
-        if (!has && !(await ext.permissions.request({ origins: [pat] }))) { setErr("Bu sunucuya bağlanmak için izin gerekli."); return; }
-      } catch { /* izin API'si yoksa dene */ }
-    }
-    setBusy(true);
-    const r = await api.login(srv, email.trim(), password);
-    setBusy(false);
-    if (r.ok) { await setSession({ server: srv, token: r.data.token, email: r.data.user?.email ?? email.trim() }); return; }
-    setErr(r.status === 401 ? "E-posta ya da şifre hatalı." : r.status === 429 ? "Çok fazla deneme. Biraz sonra tekrar dene." : r.status === 0 ? "Sunucuya ulaşılamadı." : r.detail || `Giriş olmadı. Sunucu ${r.status} döndü.`);
-  };
-
-  return (
-    <div className="app">
-      <div className="top"><span className="brand">TechParkHunter</span></div>
-      <form className="body" onSubmit={submit}>
-        <h1 className="h1">Giriş</h1>
-        <label className="field"><span className="label">Sunucu</span><input className="input" name="server" value={server} onChange={(e) => setServer(e.target.value)} /></label>
-        <label className="field"><span className="label">E-posta</span><input className="input" name="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
-        <label className="field"><span className="label">Şifre</span><input className="input" name="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
-        {err ? <div className="note err">{err}</div> : null}
-        <button className="btn primary" type="submit" disabled={busy}>{busy ? "Giriş yapılıyor" : "Giriş yap"}</button>
-      </form>
-    </div>
-  );
+    try {
+      await setSession({ server: localServer(server) });
+      location.reload();
+    } catch { setErr("Yalnız http://127.0.0.1:PORT adresi kullanılabilir."); }
+  }}>
+    <label className="field"><span className="label">Yerel uygulama adresi</span><input className="input" name="server" value={server} onChange={(e) => setServer(e.target.value)} /></label>
+    <button className="btn small" type="submit">Bağlantıyı kaydet</button>
+    {err ? <div className="note err">{err}</div> : null}
+  </form>;
 }
 
 // ---- bu sekme ----------------------------------------------------------------------------------

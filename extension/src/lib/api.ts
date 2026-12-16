@@ -1,11 +1,11 @@
 /**
- * Sunucu istemcisi: adres ve belirteç chrome.storage.local'da. Her çağrı durum kodunu korur (429 retry_after vb.).
+ * Yerel istemci: yalnız loopback adresi chrome.storage.local'da. Her çağrı durum kodunu korur (429 retry_after vb.).
  * 404: sunucu bu ucu henüz sunmuyor, çağıran düzgün düşer.
  */
-import { DEFAULT_SERVER } from "./domains";
+import { DEFAULT_SERVER, localServer } from "./domains";
 import { flattenProfile, type FieldInfo, type FillContext } from "./protocol";
 
-export type Session = { server: string; token: string | null; email: string | null };
+export type Session = { server: string };
 export type Res<T> = { ok: true; data: T } | { ok: false; status: number; detail: string | null; retryAfter: number | null };
 
 const KEY = "tph_session";
@@ -13,24 +13,31 @@ const KEY = "tph_session";
 export async function getSession(): Promise<Session> {
   const r = await chrome.storage.local.get(KEY);
   const s = (r[KEY] ?? {}) as Partial<Session>;
-  return { server: normServer(s.server || DEFAULT_SERVER), token: s.token ?? null, email: s.email ?? null };
+  let server = DEFAULT_SERVER;
+  try { server = localServer(s.server || DEFAULT_SERVER); } catch { /* Eski uzak adresi kullanma. */ }
+  const clean = { server };
+  if (JSON.stringify(s) !== JSON.stringify(clean)) await chrome.storage.local.set({ [KEY]: clean });
+  return clean;
 }
 export async function setSession(s: Partial<Session>) {
-  const cur = await getSession();
-  await chrome.storage.local.set({ [KEY]: { ...cur, ...s } });
+  const server = localServer(s.server ?? (await getSession()).server);
+  await chrome.storage.local.set({ [KEY]: { server } });
 }
-export const normServer = (s: string) => s.trim().replace(/\/+$/, "");
+export const normServer = localServer;
 
 export async function call<T = any>(method: string, path: string, body?: unknown, sess?: Session): Promise<Res<T>> {
   const s = sess ?? (await getSession());
   let res: Response;
   try {
-    res = await fetch(`${s.server}/api${path}`, {
+    const server = localServer(s.server);
+    if (!path.startsWith("/") || path.startsWith("//")) throw new Error("Geçersiz yol");
+    res = await fetch(`${server}/api${path}`, {
+      redirect: "error",
+      credentials: "omit",
       method,
       headers: {
         Accept: "application/json",
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-        ...(s.token ? { Authorization: `Bearer ${s.token}` } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -40,7 +47,6 @@ export async function call<T = any>(method: string, path: string, body?: unknown
   let data: any = null;
   try { const t = await res.text(); data = t ? JSON.parse(t) : null; } catch { data = null; }
   if (!res.ok) {
-    if (res.status === 401 && s.token && !path.startsWith("/auth/login")) await setSession({ token: null });
     const ra = Number(data?.retry_after ?? res.headers.get("Retry-After"));
     return { ok: false, status: res.status, detail: typeof data?.detail === "string" ? data.detail : null, retryAfter: Number.isFinite(ra) && ra > 0 ? ra : null };
   }
@@ -56,12 +62,6 @@ export const jobScore = (j: JobSummary): number | null =>
   typeof j.ai_eval?.score === "number" ? j.ai_eval.score : typeof j.ats?.score === "number" ? j.ats.score : j.ats_score ?? null;
 
 export const api = {
-  login: async (server: string, email: string, password: string) => {
-    const s: Session = { server: normServer(server), token: null, email };
-    return call<{ token: string; user: { email: string; name?: string } }>("POST", "/auth/login", { email, password }, s);
-  },
-  logout: () => call("POST", "/auth/logout"),
-  me: () => call<{ email: string; name: string }>("GET", "/auth/me"),
   jobs: (q = "") => call<{ jobs: JobSummary[]; total: number }>("GET", `/jobs/?limit=60&hide_knocked_out=true${q}`),
   job: (id: string) => call<JobSummary>("GET", `/jobs/${encodeURIComponent(id)}`),
   lookup: (url: string) => call<{ job_id: string | null }>("GET", `/jobs/lookup?url=${encodeURIComponent(url)}`),
@@ -102,9 +102,11 @@ export function bytesToBase64(b: Uint8Array): string {
 
 export async function downloadCv(cvUrl: string): Promise<string | null> {
   const s = await getSession();
-  const url = /^https?:\/\//i.test(cvUrl) ? cvUrl : `${s.server}${cvUrl.startsWith("/") ? "" : "/"}${cvUrl}`;
   try {
-    const res = await fetch(url, { headers: s.token ? { Authorization: `Bearer ${s.token}` } : {} });
+    const origin = localServer(s.server);
+    const url = new URL(cvUrl, `${origin}/`);
+    if (url.origin !== origin || url.username || url.password) return null;
+    const res = await fetch(url.href, { redirect: "error", credentials: "omit" });
     if (!res.ok) return null;
     const buf = new Uint8Array(await res.arrayBuffer());
     if (!buf.length || buf.length > 8 * 1024 * 1024) return null;

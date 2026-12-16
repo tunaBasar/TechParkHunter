@@ -39,7 +39,6 @@ SCRATCH = Path("/home/basar/.jcode/scratch/ext")
 SHOTS = SCRATCH / "shots"
 API_PORT, PARENT_PORT, CHILD_PORT = 18800, 18741, 18742
 API = f"http://127.0.0.1:{API_PORT}"
-EMAIL, PASSWORD = "deniz@example.com", "e2e-sifre-123"
 
 APPLICANT = {
     "first_name": "Deniz", "last_name": "Yılmaz", "email": "deniz.yilmaz@example.com", "phone": "+90 555 000 00 00",
@@ -94,9 +93,9 @@ def serve(port: int):
     return srv, H.posts
 
 
-def http_json(method: str, path: str, body=None, token: str | None = None):
+def http_json(method: str, path: str, body=None):
     req = urllib.request.Request(f"{API}{path}", method=method, data=None if body is None else json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {token}"} if token else {})})
+                                 headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return r.status, json.loads(r.read() or b"null")
@@ -111,8 +110,8 @@ def start_backend():
     data.mkdir(parents=True)
     for f in SCRATCH.glob("tph*.db*"):
         f.unlink()
-    env = {**os.environ, "DATA_DIR": str(data), "DATABASE_URL": str(SCRATCH / "tph.db"), "AUTH_REQUIRED": "true",
-           "TPH_SETUP_CODE": "e2e-kur", "ALLOWED_ORIGINS": "http://localhost:5173", "BROWSER_PROFILE_DIR": str(data / "bp"),
+    env = {**os.environ, "DATA_DIR": str(data), "DATABASE_URL": str(SCRATCH / "tph.db"),
+           "ALLOWED_ORIGINS": "http://localhost:5173", "BROWSER_PROFILE_DIR": str(data / "bp"),
            "CV_PATH": str(SCRATCH / "yok.pdf"), "CV_INVENTORY_PATH": str(data / "inv.yaml"),
            "PYTHONPATH": str(ROOT / "backend")}
     log = open(SCRATCH / "backend.log", "w")
@@ -128,20 +127,17 @@ def start_backend():
     return p
 
 
-def seed() -> tuple[str, str]:
-    st, r = http_json("POST", "/api/auth/setup", {"setup_code": "e2e-kur", "email": EMAIL, "name": "Deniz", "password": PASSWORD})
-    check(st == 200, f"ilk kullanıcı kuruldu ({st})")
-    token = r["token"]
-    st, _ = http_json("PUT", "/api/applicant", {"values": APPLICANT}, token)
+def seed() -> str:
+    st, _ = http_json("PUT", "/api/applicant", {"values": APPLICANT})
     check(st == 200, f"başvuran bilgileri yazıldı ({st})")
     url = f"http://127.0.0.1:{PARENT_PORT}/lever_spotify.html"
     st, r = http_json("POST", "/api/jobs/manual", {"url": url, "title": "Backend Engineer", "company": "Spotify",
-                                                   "text": "Backend Engineer. Python, Go, dağıtık sistemler. İstanbul ya da uzaktan."}, token)
+                                                   "text": "Backend Engineer. Python, Go, dağıtık sistemler. İstanbul ya da uzaktan."})
     check(st == 200 and r and r.get("id"), f"ilan eklendi ({st})")
     job_id = (r or {}).get("id", "")
-    st, _ = http_json("POST", "/api/fill/saved-answers", {"items": [{"question": "Çalışma şekli", "value": "Hibrit"}]}, token)
+    st, _ = http_json("POST", "/api/fill/saved-answers", {"items": [{"question": "Çalışma şekli", "value": "Hibrit"}]})
     check(st == 200, f"kayıtlı cevap eklendi ({st})")
-    return token, job_id
+    return job_id
 
 
 async def shot(page, name: str):
@@ -204,7 +200,7 @@ async def main(greenhouse: str | None):
     _, child_posts = serve(CHILD_PORT)
     be = start_backend()
     try:
-        token, job_id = seed()
+        job_id = seed()
         user_dir = SCRATCH / "chrome-profile"
         shutil.rmtree(user_dir, ignore_errors=True)
         async with async_playwright() as pw:
@@ -219,23 +215,15 @@ async def main(greenhouse: str | None):
             manifest = await sw.evaluate("chrome.runtime.getManifest()")
             check(manifest["manifest_version"] == 3 and "side_panel" in manifest, "MV3 manifest ve side_panel")
 
-            # --- giriş ----------------------------------------------------------------------------------
-            print("[giriş]")
+            # --- yerel bağlantı -------------------------------------------------------------------------
             panel = await panel_page(ctx, ext_id, None)
             await panel.wait_for_selector("input[name=server]")
-            check(await panel.input_value("input[name=server]") == "https://82-70-229-159.sslip.io", "varsayılan sunucu adresi")
-            await shot(panel, "01_giris")
+            check(await panel.input_value("input[name=server]") == "http://127.0.0.1:8765", "varsayılan yerel adres")
             await panel.fill("input[name=server]", API)
-            await panel.fill("input[name=email]", EMAIL)
-            await panel.fill("input[name=password]", "yanlis-sifre")
             await panel.click("button[type=submit]")
-            await panel.wait_for_selector(".note.err")
-            check("hatalı" in (await panel.inner_text(".note.err")), "yanlış şifre mesajı")
-            await panel.fill("input[name=password]", PASSWORD)
-            await panel.click("button[type=submit]")
-            await panel.wait_for_selector("text=Çıkış", timeout=10000)
+            await panel.wait_for_function("document.querySelector('input[name=server]')?.value === '" + API + "'")
             stored = await panel.evaluate("chrome.storage.local.get('tph_session').then(r => r.tph_session)")
-            check(bool(stored.get("token")) and stored.get("server") == API, "belirteç chrome.storage.local'da")
+            check(stored == {"server": API}, "yalnız yerel adres saklanır")
 
             # --- akış ve ilan detayı ----------------------------------------------------------------------
             print("[akış]")
@@ -320,7 +308,7 @@ async def main(greenhouse: str | None):
             check(await submits(job_page) == 0, "submit olayı yok")
             await shot(panel, "20_ac_ve_doldur_panel")
             await shot(job_page, "21_ac_ve_doldur_sayfa")
-            st, ctxr = http_json("GET", f"/api/jobs/{job_id}/fill-context", None, token)
+            st, ctxr = http_json("GET", f"/api/jobs/{job_id}/fill-context", None)
             check(st == 200, f"fill-context {st}")
 
             # --- eşleşmeyen sekme: İlan olarak kaydet -------------------------------------------------------

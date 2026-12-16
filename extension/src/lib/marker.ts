@@ -1,15 +1,15 @@
+import { localServer } from "./domains";
 /**
  * Kurulu işareti: web uygulaması eklentiyi `<html data-tph-extension>` özniteliğinden tanır.
  * Yalnız kullanıcının kayıtlı sunucu adresinin kökeninde, yalnız bu işaret konur. Sayfadan veri okunmaz, form doldurulmaz.
- * Gömülü varsayılan adres kullanılmaz: sunucu ayarlanmamışsa hiçbir şey yapılmaz.
+ * Kayıtlı adres yoksa çağıran varsayılan yerel uygulama adresini kullanır.
  */
 export const MARKER_ATTR = "data-tph-extension";
 
 export function serverOrigin(server: string | null | undefined): string | null {
   if (!server || !server.trim()) return null;
   try {
-    const u = new URL(server.trim());
-    return u.protocol === "https:" || u.protocol === "http:" ? u.origin : null;
+    return localServer(server);
   } catch { return null; }
 }
 

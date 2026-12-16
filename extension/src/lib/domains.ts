@@ -11,7 +11,7 @@ export const KNOWN_MATCHES = [
   "https://*.youthall.com/*",
 ];
 
-export const DEFAULT_SERVER = "https://82-70-229-159.sslip.io";
+export const DEFAULT_SERVER = "http://127.0.0.1:8765";
 
 /** Basit eşleme deseni karşılaştırıcısı (yalnız https, *.alt alan, yol öneki). */
 export function matchesPattern(pattern: string, url: string): boolean {
@@ -33,5 +33,11 @@ export const isKnownApplyUrl = (url: string) => KNOWN_MATCHES.some((p) => matche
 
 /** Sunucu adresi için izin deseni. */
 export function originPattern(server: string): string | null {
-  try { const u = new URL(server); return `${u.protocol}//${u.hostname}/*`; } catch { return null; }
+  try { const u = new URL(localServer(server)); return `${u.protocol}//${u.hostname}/*`; } catch { return null; }
+}
+
+export function localServer(value: string): string {
+  const u = new URL(value.trim());
+  if (u.protocol !== "http:" || u.hostname !== "127.0.0.1" || u.username || u.password || u.pathname !== "/" || u.search || u.hash) throw new Error("Yalnız http://127.0.0.1:PORT adresi kullanılabilir.");
+  return u.origin;
 }

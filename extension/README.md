@@ -5,11 +5,11 @@ Gönder'e her zaman kullanıcı basar, istisna yok.
 
 ## Kurulum
 
-1. Zip dosyasını aç: `extension/.output/techparkhunter-extension-1.5.1-chrome.zip` (sunucuda `/indir/` altında).
+1. Zip dosyasını aç: `extension/.output/techparkhunter-extension-1.5.1-chrome.zip` (yerel uygulamada `/indir/` altında).
 2. Chrome'da `chrome://extensions`, Edge'de `edge://extensions` sayfasını aç.
 3. Geliştirici modu'nu aç.
 4. Paketlenmemiş yükle'ye bas ve zip'ten çıkan klasörü seç.
-5. Araç çubuğundaki TechParkHunter simgesine bas. Yan panel açılır. Sunucu adresi, e-posta ve şifreyle giriş yap.
+5. Araç çubuğundaki TechParkHunter simgesine bas. Yan panel açılır. Giriş gerekmez. Yerel uygulama açık olmalı. Varsayılan adres `http://127.0.0.1:8765`. Uygulama farklı port gösteriyorsa "Yerel uygulama adresi" alanına o adresi yaz ve "Bağlantıyı kaydet"e bas.
 
 Güncellemede klasörü yenisiyle değiştir ve eklentiler sayfasında yenile'ye bas.
 
@@ -26,11 +26,11 @@ Güncellemede klasörü yenisiyle değiştir ve eklentiler sayfasında yenile'ye
 | İzin | Neden |
 |---|---|
 | `sidePanel` | Yan panel. WXT ekler. |
-| `storage` | Sunucu adresi ve oturum belirteci `chrome.storage.local`'da, doldurma açık sekmeler `storage.session`'da. |
+| `storage` | Yalnız yerel uygulama adresi `chrome.storage.local`'da, doldurma açık sekmeler `storage.session`'da. |
 | `scripting` | "Doldur"a basınca motoru sekmenin bütün çerçevelerine koymak. |
 | `webNavigation` | Doldurma açık sekmede sonradan yüklenen çerçeveleri ve sayfa geçişlerini görmek, motoru yeni çerçeveye koymak. |
 | `notifications` | Başvuru kaydedilince bildirim. |
-| Sunucu adresi | `https://82-70-229-159.sslip.io/*`. Başka sunucuya girişte yalnız o adres için izin istenir. |
+| Sunucu adresi | `http://127.0.0.1/*`. Port değişebilir. Uzak sunucu, localhost takma adı ve HTTPS adresleri kabul edilmez. |
 | Bilinen başvuru siteleri | Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Workday, linkedin.com/jobs, kariyer.net, youthall.com. Motor bu sitelerde kendiliğinden kurulur ama kullanıcı basmadan doldurmaz. |
 | `<all_urls>` isteğe bağlı | İlk "Doldur" ya da "Aç ve doldur"da istenir. Başvuru formları şirket sitelerinde ve farklı kökenli iframe'lerde olabilir. Verilmezse yalnız bilinen siteler çalışır. |
 
@@ -72,4 +72,6 @@ Desteklenen tarayıcılar Chrome ve Edge.
 
 ## Kurulu işareti
 
-Eklenti, ayarlardaki sunucu adresinin kökenindeki sayfalarda `<html data-tph-extension="<sürüm>">` özniteliğini koyar; web uygulaması kurulu olduğunu buradan anlar. Yeni izin yok: sunucu için girişte istenen köken izni kullanılır, izin yoksa işaret konmaz. Sayfadan veri okunmaz, form doldurulmaz. Sunucu ayarlı değilse hiçbir şey yapılmaz.
+Eklenti, ayarlardaki sunucu adresinin kökenindeki sayfalarda `<html data-tph-extension="<sürüm>">` özniteliğini koyar; web uygulaması kurulu olduğunu buradan anlar. Yeni izin yok: yalnız loopback köken izni kullanılır, izin yoksa işaret konmaz. Sayfadan veri okunmaz, form doldurulmaz. Sunucu ayarlı değilse hiçbir şey yapılmaz.
+
+Eski sürümden kalan uzak sunucu adresi kullanılmaz, varsayılan yerel adrese dönülür. Eski giriş bilgileri ilk okumada kaldırılır. API ve CV istekleri yalnız kayıtlı loopback kökenine gider, yönlendirmeler izlenmez.
