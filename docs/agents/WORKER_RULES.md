@@ -1016,3 +1016,21 @@ B) Kapalı kaynak (hat `disabled-sources`):
 - Değerlendirme kuyruğu kapalı kaynak ilanlarını almaz, sürmekte olan değerlendirmeden çıkarır; toplama da o kaynağı
   çalıştırmaz. Asistan bağlamına da girmez. Mobil kaynak aç/kapa sonrası ilan listesi tazelenir.
 Testler her iki hatta; gerçek yapay zeka çağrısı yok.
+
+## ÇEKİRDEK AKIŞA DÖNÜŞ (2026-12-16 11:52)
+
+Kullanıcı: "Uygulama amacından çok şaştı. En başta istediğim: İlan al, ATS uyum puanı çıkar, ATS uyum puanını
+arttır, ilana başvur; bunları otomatikleştirmek. Yanında Türkiye'de kişiyle uyumlu şirketlere mail (teknokent).
+Claude sohbetiyle de yapılabilir, hatta daha iyi; ama bağlam kaybı, AI slop ve token bitmesi yüzünden iki sistemi
+birleştirmek istedim: belirli işleri otomatikleştirip token maliyetini ve bağlam kaybını azaltmak, sloptan kaçmak."
+İlkeler (her yeni işte geçerli):
+- Ürün = 4 adımlık hat + teknokent e-postası. Yan özellik (tema, balon, site profilleri, platform cilası) YENİ İŞ
+  ALMAZ; yalnız hata düzeltmesi.
+- Kodla yapılabilen her şey kodla, 0 token: toplama, ATS puanı, anahtar kelime eşleşmesi, CV bölümü seçimi, form
+  doldurma, konum/seviye süzgeci. Yapay zeka yalnız yazı için ve ilan başına sabit, küçük, ölçülen bütçeyle.
+- Durum uygulamada tutulur (ilan, puan, paket, başvuru): Claude sohbeti bağlamı taşımak zorunda kalmaz; sohbet
+  MCP araçlarıyla bu durumu okur ve adımları tetikler.
+- Her adım ölçülür ve kullanıcıya sayıyla gösterilir: ATS önce -> sonra, eklenen anahtar kelimeler, ilan başına
+  yapay zeka çağrısı, başvuru sayısı.
+Ölçülen durum (2026-12-16, kullanıcı 1): 740 ilan, hepsinde ATS puanı var; ortalama temel 54, uyarlanmış 54;
+723/740 ilanda uyarlanmış puan temel puanla AYNI. Yani "puanı arttır" adımı fiilen çalışmıyor. 12 paket, 0 başvuru.
