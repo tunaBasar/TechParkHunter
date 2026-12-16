@@ -9,7 +9,7 @@ export default defineConfig({
   manifest: ({ browser }) => ({
     name: "TechParkHunter",
     description: "İlanları gör, başvuru formlarını doldur. Gönder'e sen basarsın.",
-    version: "1.4.0",
+    version: "1.5.1",
     permissions: ["storage", "scripting", "webNavigation", "notifications"],
     // TPH_E2E=1: yalnız uçtan uca test derlemesi (.output-e2e); izin penceresi otomasyonda açılamadığı için tüm siteler baştan verilir.
     host_permissions: [`${DEFAULT_SERVER}/*`, ...KNOWN_MATCHES, ...(process.env.TPH_E2E ? ["<all_urls>"] : [])],

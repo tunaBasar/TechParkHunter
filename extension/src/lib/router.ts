@@ -20,15 +20,13 @@ export type PanelMsg =
   | { type: "watch"; tabId: number | null }
   | { type: "arm"; tabId: number; jobId?: string | null; url?: string }
   | { type: "open"; url: string; jobId?: string | null }
-  | { type: "approve"; tabId: number }
-  | { type: "cancel_ea"; tabId: number }
   | { type: "ping" };
 
 export interface RouterEnv {
   api: HostApi;
   inject(tabId: number, frameIds?: number[]): Promise<void>;
   openTab(url: string): Promise<number | undefined>;
-  notify(tabId: number, kind: "easy_apply" | "done", title: string, message: string): void;
+  notify(tabId: number, kind: "done", title: string, message: string): void;
 }
 
 export class Router {
@@ -105,12 +103,6 @@ export class Router {
         await h.arm(m.jobId ?? null);
         return;
       }
-      case "approve":
-        await this.host(m.tabId).approve();
-        return;
-      case "cancel_ea":
-        this.host(m.tabId).cancelEa();
-        return;
       case "ping":
         return;
     }

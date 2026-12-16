@@ -1,14 +1,13 @@
 /**
- * Sekme başına doldurma oturumu (arka plan betiğinde yaşar). Android'deki BrowserScreen akışının eşi:
- * motor mesajı -> route() -> eylemler (fill gönder, sunucudan cevap iste, gönderimi kaydet, Easy Apply kartı).
+ * Sekme başına doldurma oturumu (arka plan betiğinde yaşar).
+ * motor mesajı -> route() -> eylemler (fill gönder, sunucudan cevap iste, gönderimi kaydet).
  * Tarayıcı API'leri `HostDeps` ile verilir; birim testlerde sahteleri kullanılır.
  */
-import { eaReduce, type EaEvent, type EaState } from "./easyApply";
 import { markFillSent, pendingFills, route, totals, type Frames, type RouteAction, type Totals } from "./route";
 import { parseEngineMsg, type FileBlob, type FillContext, type HostCmd, type Payload } from "./protocol";
 import { cvFileName, savedList, type Res } from "./api";
 
-export type Done = { duplicate: boolean; via: "in_app" | "easy_apply"; error?: string };
+export type Done = { duplicate: boolean; via: "in_app"; error?: string };
 
 export type TabView = {
   tabId: number;
@@ -24,7 +23,6 @@ export type TabView = {
   skipped: number;
   copyAnswers: { question: string; answer: string }[];
   coverLetter: string | null;
-  ea: EaState;
   done: Done | null;
   engineErr: string | null;
   savedEdited: number;
@@ -39,15 +37,13 @@ export interface HostApi {
   savedAnswers?(): Promise<Res<any>>;
   saveAnswers(items: { question: string; value: string }[]): Promise<Res<unknown>>;
   observed(body: Record<string, unknown>): Promise<Res<{ duplicate: boolean }>>;
-  approve(body: Record<string, unknown>): Promise<Res<{ approval_id: string | number; expires_at: string }>>;
-  approvalResult(id: string, body: { snapshot_hash: string; ok: boolean; reason?: string }): Promise<Res<unknown>>;
 }
 
 export interface HostDeps {
   api: HostApi;
   post(tabId: number, frameId: number, cmd: HostCmd): void;
   inject(tabId: number, frameIds?: number[]): Promise<void>;
-  notify(tabId: number, kind: "easy_apply" | "done", title: string, message: string): void;
+  notify(tabId: number, kind: "done", title: string, message: string): void;
   changed(tabId: number): void;
 }
 
@@ -61,7 +57,6 @@ export class TabHost {
   ctx: FillContext | null = null;
   payload: Payload | null = null;
   frames: Frames = {};
-  ea: EaState = { k: "idle" };
   done: Done | null = null;
   engineErr: string | null = null;
   notes: string[] = [];
@@ -81,12 +76,11 @@ export class TabHost {
       job: this.ctx ? { title: this.ctx.job.title, company: this.ctx.job.company, url: this.ctx.job.apply_url || this.ctx.job.url } : null,
       notes: this.notes, totals: t, filled, skipped: 0,
       copyAnswers: (p?.answers ?? []).filter((a) => a.answer).map((a) => ({ question: a.question, answer: a.answer as string })),
-      coverLetter: p?.cover_letter || null, ea: this.ea, done: this.done, engineErr: this.engineErr, savedEdited: this.savedEdited,
+      coverLetter: p?.cover_letter || null, done: this.done, engineErr: this.engineErr, savedEdited: this.savedEdited,
     };
   }
 
   private ch() { this.d.changed(this.tabId); }
-  private ead(e: EaEvent) { this.ea = eaReduce(this.ea, e); }
 
   /** Kullanıcı "Doldur"a bastı ya da "Aç ve doldur" ile açtı: yük hazırla, motoru çerçevelere koy. */
   async arm(jobId: string | null, url?: string) {
@@ -138,7 +132,7 @@ export class TabHost {
     this.payload = {
       profile, packet: context?.packet ?? null, files,
       saved_answers: saved.map((s) => ({ question: s.question, value: s.value })),
-      options: { easy_apply: !!context?.easy_apply?.enabled },
+      options: {},
     };
     this.notes = notes;
     this.preparing = false;
@@ -160,10 +154,9 @@ export class TabHost {
     if (this.payload) this.d.post(this.tabId, Number(frameId), { v: 1, type: "fill", ...this.payload });
   }
 
-  /** Ana çerçevede yeni belge: eski çerçeveler ve Easy Apply kartı geçersiz. */
+  /** Ana çerçevede yeni belge: eski çerçeveler geçersiz. */
   topNavigated(url: string) {
     this.frames = {};
-    this.ead({ t: "page_changed" });
     if (url !== this.url) { this.url = url; this.maybeLookup(url); }
     this.ch();
   }
@@ -240,63 +233,12 @@ export class TabHost {
         this.ch();
         return;
       }
-      case "easy_apply_ready": {
-        const m = a.msg as any;
-        this.ead({ t: "ready", frameId: a.frameId, hash: m.snapshot_hash, summary: m.summary, url: this.frames[a.frameId]?.url || this.url });
-        if (this.ea.k === "ready") {
-          const who = [m.summary.company || job?.company, m.summary.title || job?.title].filter(Boolean).join(", ");
-          this.d.notify(this.tabId, "easy_apply", "Easy Apply onayı bekliyor", who ? `${who}. Yan panelden onayla.` : "Yan panelden onayla.");
-        }
-        this.ch();
-        return;
-      }
-      case "easy_apply_invalidated":
-        this.ead({ t: "page_changed" });
-        this.ch();
-        return;
-      case "easy_apply_result": {
-        const s = this.ea;
-        this.ead({ t: "result", ok: a.ok, reason: a.reason });
-        if (s.k === "submitting") {
-          await this.d.api.approvalResult(s.approvalId, { snapshot_hash: s.hash, ok: a.ok, ...(a.reason ? { reason: a.reason } : {}) });
-          if (a.ok) { this.observed = true; this.done = { duplicate: false, via: "easy_apply" }; }
-        }
-        this.ch();
-        return;
-      }
       case "error":
         this.engineErr = a.message || "Doldurma motoru bir hata bildirdi.";
         this.ch();
         return;
     }
   }
-
-  async approve() {
-    const s = this.ea;
-    if (s.k !== "ready") return;
-    this.ead({ t: "approve" });
-    this.ch();
-    const job = this.ctx?.job;
-    const company = s.summary.company || job?.company;
-    const title = s.summary.title || job?.title;
-    const r = await this.d.api.approve({
-      ...(this.jobId ? { job_id: this.jobId } : {}), url: s.url || this.url,
-      ...(company ? { company } : {}), ...(title ? { title } : {}), snapshot_hash: s.hash,
-    });
-    if (!r.ok) { this.ead({ t: "approve_failed", status: r.status, detail: r.detail, retryAfter: r.retryAfter }); this.ch(); return; }
-    const approvalId = String(r.data.approval_id);
-    if (this.ea.k !== "approving") {
-      // Kart bu arada geçersiz oldu: onayı kullanmadan kapat.
-      void this.d.api.approvalResult(approvalId, { snapshot_hash: s.hash, ok: false, reason: "changed" });
-      this.ch();
-      return;
-    }
-    this.ead({ t: "approved", approvalId, expiresAt: r.data.expires_at });
-    this.d.post(this.tabId, Number(s.frameId), { v: 1, type: "easy_apply_submit", approval_id: approvalId, snapshot_hash: s.hash, expires_at: r.data.expires_at });
-    this.ch();
-  }
-
-  cancelEa() { this.ead({ t: "cancel" }); this.ch(); }
 }
 
 function safeOrigin(u: string) { try { return new URL(u).origin; } catch { return ""; } }

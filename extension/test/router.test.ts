@@ -21,7 +21,7 @@ const fail = (status: number, extra: Record<string, unknown> = {}) => Promise.re
 
 function mkApi(over: Partial<HostApi> = {}): HostApi & Record<string, any> {
   return {
-    fillContext: vi.fn(() => ok({ job: { id: "j1", title: "Backend", company: "Örnek", url: "https://x/1", apply_url: "https://boards.greenhouse.io/x/jobs/1", source: "manual" }, packet: { id: "p1", status: "ready", lang: "tr", cover_letter: "Merhaba", answers: [{ question: "Maaş", answer: "Konuşalım" }], cv_url: "/api/packets/p1/cv.pdf" }, saved_answers: [{ id: 1, question: "Şekil", value: "Hibrit" }], easy_apply: { enabled: true, remaining_today: 3, min_interval_sec: 180 } })),
+    fillContext: vi.fn(() => ok({ job: { id: "j1", title: "Backend", company: "Örnek", url: "https://x/1", apply_url: "https://boards.greenhouse.io/x/jobs/1", source: "manual" }, packet: { id: "p1", status: "ready", lang: "tr", cover_letter: "Merhaba", answers: [{ question: "Maaş", answer: "Konuşalım" }], cv_url: "/api/packets/p1/cv.pdf" }, saved_answers: [{ id: 1, question: "Şekil", value: "Hibrit" }] })),
     profile: vi.fn(() => ok({ first_name: "Deniz", last_name: "Örnek", email: "d@example.com" })),
     downloadCv: vi.fn(() => Promise.resolve("JVBERi0=")),
     lookup: vi.fn(() => ok({ job_id: null })),
@@ -29,8 +29,6 @@ function mkApi(over: Partial<HostApi> = {}): HostApi & Record<string, any> {
     savedAnswers: vi.fn(() => ok([{ id: 2, question: "Genel", value: "Evet" }])),
     saveAnswers: vi.fn(() => ok({})),
     observed: vi.fn(() => ok({ duplicate: false })),
-    approve: vi.fn(() => ok({ approval_id: "A1", expires_at: "2099-01-01T00:00:00Z" })),
-    approvalResult: vi.fn(() => ok({})),
     ...over,
   } as any;
 }
@@ -67,7 +65,7 @@ describe("router", () => {
     expect(f.files).toEqual([]); // ilan yok: paket CV'si yok
     expect(f.saved_answers).toEqual([{ question: "Genel", value: "Evet" }]); // ilan yok: kayıtlı cevaplar ayrı uçtan
     expect(f.profile.first_name).toBe("Deniz");
-    expect(f.options.easy_apply).toBe(false); // jobId yok: bağlam yok
+    expect(f.options).toEqual({});
     // aynı çerçeveden ikinci hello yeniden fill üretmez
     ifr.emit(hello("https://boards.greenhouse.io/x/jobs/1"));
     expect(ifr.of("fill")).toHaveLength(1);
@@ -162,64 +160,21 @@ describe("router", () => {
     expect(r.host(7).armed).toBe(true);
     const f = frame(7, 0, "https://boards.greenhouse.io/x/jobs/1");
     f.emit(hello("https://boards.greenhouse.io/x/jobs/1"));
-    expect(f.of("fill")[0].options.easy_apply).toBe(true);
+    expect(f.of("fill")[0].options).toEqual({});
   });
 });
 
-describe("easy apply over the router", () => {
-  async function ready(over: Partial<HostApi> = {}) {
-    const s = setup(mkApi(over));
-    const top = s.frame(1, 0, "https://www.linkedin.com/jobs/view/1");
-    await s.r.panelMsg(s.panel, { type: "arm", tabId: 1, jobId: "j1" });
-    top.emit({ v: 1, type: "easy_apply_ready", snapshot_hash: "h".repeat(64), summary: { company: "Örnek", title: "Backend", steps: 3, fields_filled: 9 } });
-    await flush();
-    return { ...s, top };
-  }
-
-  it("approve -> easy_apply_submit -> result recorded", async () => {
-    const { r, panel, top, api, env } = await ready();
-    expect(env.notify).toHaveBeenCalledWith(1, "easy_apply", expect.any(String), expect.stringContaining("Örnek"));
-    expect(lastView(panel).ea.k).toBe("ready");
-    await r.panelMsg(panel, { type: "approve", tabId: 1 });
-    expect(api.approve).toHaveBeenCalledWith(expect.objectContaining({ job_id: "j1", snapshot_hash: "h".repeat(64), company: "Örnek", title: "Backend" }));
-    expect(top.of("easy_apply_submit")[0]).toMatchObject({ approval_id: "A1", snapshot_hash: "h".repeat(64), expires_at: "2099-01-01T00:00:00Z" });
-    expect(lastView(panel).ea.k).toBe("submitting");
+describe("gönder düğmesine yalnız kullanıcı basar", () => {
+  it("eski onay mesajları yok sayılır, motora gönderim komutu gitmez", async () => {
+    const { r, panel, frame } = setup(mkApi());
+    const top = frame(1, 0, "https://www.linkedin.com/jobs/view/1");
+    await r.panelMsg(panel, { type: "arm", tabId: 1, jobId: "j1" });
+    top.emit({ v: 1, type: "easy_apply_ready", snapshot_hash: "h".repeat(64), summary: { steps: 1, fields_filled: 1 } });
     top.emit({ v: 1, type: "easy_apply_result", ok: true });
-    await flush(); await flush();
-    expect(api.approvalResult).toHaveBeenCalledWith("A1", { snapshot_hash: "h".repeat(64), ok: true });
-    expect(lastView(panel).ea).toMatchObject({ k: "done", ok: true });
-    expect(lastView(panel).done).toEqual({ duplicate: false, via: "easy_apply" });
-  });
-
-  it("invalidated before approval: card invalid, approve does nothing", async () => {
-    const { r, panel, top, api } = await ready();
-    top.emit({ v: 1, type: "easy_apply_invalidated", reason: "changed" });
-    expect(lastView(panel).ea.k).toBe("invalid");
-    await r.panelMsg(panel, { type: "approve", tabId: 1 });
-    expect(api.approve).not.toHaveBeenCalled();
-    expect(top.of("easy_apply_submit")).toHaveLength(0);
-  });
-
-  it("invalidated while approval in flight: approval burned with ok=false, no click", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((res) => { release = res; });
-    const { r, panel, top, api } = await ready({ approve: vi.fn(async () => { await gate; return { ok: true as const, data: { approval_id: "A2", expires_at: "2099-01-01T00:00:00Z" } }; }) as any });
-    const p = r.panelMsg(panel, { type: "approve", tabId: 1 });
-    top.emit({ v: 1, type: "easy_apply_invalidated" });
-    release();
-    await p;
-    expect(top.of("easy_apply_submit")).toHaveLength(0);
-    expect(api.approvalResult).toHaveBeenCalledWith("A2", { snapshot_hash: "h".repeat(64), ok: false, reason: "changed" });
-    expect(lastView(panel).ea.k).toBe("invalid");
-  });
-
-  it("429 refusal shows wait text; top navigation invalidates a ready card", async () => {
-    const { r, panel } = await ready({ approve: vi.fn(() => fail(429, { retryAfter: 150 })) as any });
-    await r.panelMsg(panel, { type: "approve", tabId: 1 });
-    expect(lastView(panel).ea).toMatchObject({ k: "refused" });
-    expect(lastView(panel).ea.text).toContain("3 dakika");
-    const s2 = await ready();
-    s2.r.navCommitted(1, 0, "https://www.linkedin.com/jobs/view/2");
-    expect(lastView(s2.panel).ea.k).toBe("invalid");
+    await flush();
+    await r.panelMsg(panel, { type: "approve", tabId: 1 } as any);
+    const types = top.posted.map((m: any) => m.type);
+    expect(types.every((t: string) => t === "fill" || t === "answers")).toBe(true);
+    expect(lastView(panel).done).toBeNull();
   });
 });

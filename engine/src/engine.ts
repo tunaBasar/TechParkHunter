@@ -3,7 +3,7 @@ import { AnswerBook, localize, matchOption, matchOptionStrict } from "./answers"
 import { byId, deepAll, isVisible, markMissing, unmark, writeFiles, writeValue } from "./dom";
 import { describe, fieldValue, isPressed, scan, type Field, type Scan } from "./fields";
 import { isEeo, isMarketing, isOpenButton, isSensitive, isSuccessText, matchKey } from "./rules";
-import { batchSubmit, clickNext, closeCombo, easyApplySubmit, openCombo, pickOption, pressChoice, toggleChoice, UnsafeAction, type BatchGate, type BatchOptions, type EasyApplyApproval, type EasyApplyGate } from "./safe";
+import { clickNext, closeCombo, openCombo, pickOption, pressChoice, toggleChoice, UnsafeAction } from "./safe";
 import { computeComplete, type Complete } from "./complete";
 import { canonicalJson, sha256 } from "./sha256";
 import { norm, textOf } from "./text";
@@ -19,14 +19,13 @@ const MAX_ANSWER_REQUESTS = 2;
 const MAX_WRITES_PER_FIELD = 3;
 
 import { acceptsFile, specToFile, type FileSpec } from "./files";
-import { profileFill } from "./profile";
 export type { FileSpec };
 export interface FillCtx {
   profile: Record<string, string>;
   packet: { lang?: string; cover_letter?: string; answers?: { question?: string; answer?: string; key?: string }[] } | null;
   files: FileSpec[];
   saved_answers: { id?: unknown; question: string; value: string }[];
-  options: { easy_apply: boolean; batch: BatchOptions | null };
+  options: Record<string, never>;
 }
 
 type Source = "profile" | "saved" | "packet" | "server" | "page";
@@ -83,14 +82,8 @@ export class Engine {
   private lastUrl = "";
   private successAtLoad = false;
   private fileCache = new Map<string, File>();
-  gate: EasyApplyGate;
-  /** Toplu başvuru kapısı (safe.batchSubmit). */
-  batchGate: BatchGate;
   /** Açılır liste işleri sırada (sonuç henüz kesin değil). */
   private pendingCombos = false;
-  /** batch_submit sırasında gönderim gözlemi sonuçtan sonra gönderilir. */
-  private holdObserved = false;
-  private heldEvidence: string | null = null;
   private lastScan: Scan | null = null;
   private observer: MutationObserver | null = null;
   private observedRoots = new WeakSet<Node>();
@@ -117,23 +110,6 @@ export class Engine {
     this.doc = win.document;
     this.t = transport;
     this.opts = { helloThrottleMs: opts.helloThrottleMs ?? 1000, debounceMs: opts.debounceMs ?? 250, trusted: opts.trusted ?? ((e: Event) => e.isTrusted) };
-    const self = this;
-    this.gate = {
-      enabled: false, readyHash: null, dirty: false, used: false,
-      recompute: () => self.snapshotHash(true),
-      submitButton: () => {
-        const s = self.scanNow();
-        const b = s.buttons.filter((x) => x.kind === "submit");
-        return b.length ? b[b.length - 1].el : null;
-      },
-    };
-    this.batchGate = {
-      batch: null, linkedin: false, final: false, readyHash: null, dirty: false, used: false,
-      recompute: () => self.batchHash(),
-      complete: () => self.completeness(self.scanNow()),
-      container: () => { const s = self.lastScan || self.scanNow(); return s.scoped ? s.scope : null; },
-      submitButtons: () => (self.lastScan || self.scanNow()).buttons.filter((x) => x.kind === "submit").map((x) => x.el),
-    };
     transport.onMessage((m) => this.handle(m));
   }
 
@@ -274,38 +250,17 @@ export class Engine {
       if (!m || typeof m !== "object") return;
       if (m.type === "fill") this.onFill(m);
       else if (m.type === "answers") this.onAnswers(m);
-      else if (m.type === "easy_apply_submit") this.onEasyApplySubmit(m);
-      else if (m.type === "batch_submit") this.onBatchSubmit(m);
-      else if (m.type === "profile_fill") this.onProfileFill(m);
     } catch (e: any) {
       this.send("error", { message: String(e && e.message || e).slice(0, 300) });
     }
-  }
-
-  /** Profil modu: tıklama yok, yalnız görünür alanlara yazma ve CV dosyası. Sonuç `profile_result`. */
-  private onProfileFill(m: any) {
-    const files = Array.isArray(m.files) ? m.files : [];
-    this.writing++;
-    let r;
-    try {
-      r = profileFill(m.pack, m.site, { root: this.win.document, files, overwrite: m.overwrite === true,
-        experience_index: Number(m.experience_index) || 0, education_index: Number(m.education_index) || 0 });
-    } finally { this.writing--; }
-    this.send("profile_result", { site: r.site, filled: r.filled, skipped: r.skipped });
   }
 
   private onFill(m: any) {
     this.ctx = {
       profile: m.profile || {}, packet: m.packet || null, files: Array.isArray(m.files) ? m.files : [],
       saved_answers: Array.isArray(m.saved_answers) ? m.saved_answers : [],
-      options: { easy_apply: !!(m.options && m.options.easy_apply === true), batch: parseBatch(m.options && m.options.batch) },
+      options: {},
     };
-    this.gate.enabled = this.ctx.options.easy_apply;
-    // Yeni fill: değişmemişlik yeniden başlar. Tek kullanım (used) sayfa ömrü boyunca kalır.
-    this.batchGate.batch = this.ctx.options.batch;
-    this.batchGate.readyHash = null;
-    this.batchGate.dirty = false;
-    this.batchGate.final = false;
     this.saved = new AnswerBook();
     for (const a of this.ctx.saved_answers) this.saved.add(a.question, a.value);
     this.packetBook = new AnswerBook();
@@ -876,17 +831,9 @@ export class Engine {
       if (k !== this.lastStepMsg) { this.lastStepMsg = k; this.send("step", body); }
     }
     const requiredMissing = s.fields.some((f) => this.missing.has(f.key) && (f.required || f.type === "file" && this.files.get(f.key)?.ok === false));
-    const isLI = !!this.adapter?.easyApply;
-    this.batchGate.linkedin = isLI;
-    this.batchGate.final = final && !nexts.length;
-    if (this.batchGate.final && !isLI && this.ctx?.options.batch) this.readyBatch(s);
-    else if (!this.batchGate.used) this.batchGate.readyHash = null;
-    if (final) {
-      if (isLI && this.ctx?.options.easy_apply && !requiredMissing && !this.waitingAnswers) this.readyEasyApply(s);
-      return;
-    }
+    if (final) return;
     if (!nexts.length || requiredMissing || this.waitingAnswers) return;
-    const allowed = this.adapter?.autoAdvance ? this.adapter.autoAdvance(this.ctx!.options) : true;
+    const allowed = this.adapter?.autoAdvance ? this.adapter.autoAdvance() : true;
     if (!allowed || this.advances >= MAX_STEPS || this.lastAdvanced === sig) return;
     this.lastAdvanced = sig;
     try {
@@ -897,87 +844,10 @@ export class Engine {
     }
   }
 
-  // ---------- Easy Apply ----------
-  snapshotHash(live: boolean): string {
-    if (live) {
-      const s = this.scanNow();
-      this.stepValues.set(this.lastSig, this.stepSnapshot(s));
-    }
-    const steps = this.stepSigs.map((sig) => this.stepValues.get(sig) || {});
-    return sha256(canonicalJson({ url: this.win.location.href, steps }));
-  }
-
-  private readyEasyApply(s: Scan) {
-    const hash = this.snapshotHash(false);
-    if (this.gate.readyHash === hash && !this.gate.dirty) return;
-    if (this.gate.used) return;
-    this.gate.readyHash = hash;
-    this.gate.dirty = false;
-    const cv = [...this.files.values()].find((f) => f.kind === "cv" && f.ok);
-    const cvName = this.ctx?.files.find((f) => f.kind === "cv")?.name;
-    const summary: Record<string, unknown> = { steps: this.stepSigs.length, fields_filled: this.filled.size };
-    const title = textOf(this.doc.querySelector(".job-details-jobs-unified-top-card__job-title, .jobs-unified-top-card__job-title, h1, [data-tph-title]")) || "";
-    const company = textOf(this.doc.querySelector(".job-details-jobs-unified-top-card__company-name, .jobs-unified-top-card__company-name, [data-tph-company]")) || "";
-    if (title) summary.title = title.slice(0, 120);
-    if (company) summary.company = company.slice(0, 120);
-    if (cv && cvName) summary.cv_file = cvName;
-    void s;
-    this.send("easy_apply_ready", { snapshot_hash: hash, summary });
-  }
-
-  private onEasyApplySubmit(m: any) {
-    const reason = this.adapter?.easyApply
-      ? easyApplySubmit(m as EasyApplyApproval, this.gate)
-      : "not_easy_apply";
-    if (reason === null) this.submitted = true;
-    this.send("easy_apply_result", reason === null ? { ok: true } : { ok: false, reason });
-  }
-
-  // ---------- toplu başvuru ----------
-  /** Toplu gönderim karması: URL + bu adımın alanları ve değerleri (hassas alanlar hariç). */
-  batchHash(): string {
-    const s = this.scanNow();
-    return sha256(canonicalJson({ url: this.win.location.href, sig: s.fields.map((f) => this.stepKey(f)), values: this.stepSnapshot(s) }));
-  }
-
-  /** Son adımda ve form tamamsa karmayı alır; host batch_submit ile bu duruma göre gönderim ister. */
-  private readyBatch(s: Scan) {
-    if (this.batchGate.used || this.batchGate.dirty) return;
-    this.batchGate.readyHash = this.completeness(s).ok ? this.batchHash() : null;
-  }
-
-  private onBatchSubmit(m: any) {
-    let reason: string | null;
-    if (this.submitted && !this.batchGate.used) reason = "already_submitted";
-    else {
-      let host = "";
-      try { host = new URL(this.win.location.href).hostname; } catch { /* yok */ }
-      this.batchGate.linkedin = !!this.scanNow() && (!!this.adapter?.easyApply || /(^|\.)linkedin\.com$/i.test(host));
-      this.holdObserved = true;
-      try {
-        reason = batchSubmit({ batch_id: m.batch_id, job_id: m.job_id, token: m.token }, this.batchGate);
-      } finally {
-        this.holdObserved = false;
-      }
-    }
-    if (reason === null) this.lastSubmitClick = Date.now();
-    this.send("batch_submit_result", reason === null ? { ok: true, reason: null } : { ok: false, reason });
-    // Gönderim gözlemi (form_submit) sonuçtan sonra; başarı metni/URL değişimi mevcut gözlemle gelir.
-    const held = this.heldEvidence;
-    this.heldEvidence = null;
-    if (held && reason === null) this.observed(held);
-  }
-
   // ---------- gönderim gözlemi ----------
   private onInput(e: Event) {
     if (this.writing) return;
-    // Son fill'den sonra motor dışı her input/change toplu gönderimi geçersiz kılar (bir sonraki fill'e kadar).
-    if (this.ctx?.options.batch && !this.batchGate.used) { this.batchGate.dirty = true; this.batchGate.readyHash = null; }
     if (e.isTrusted) this.lastUserInput = Date.now();
-    if (this.gate.readyHash && !this.gate.dirty && !this.gate.used) {
-      this.gate.dirty = true;
-      this.send("easy_apply_invalidated", { reason: "changed" });
-    }
     const el = e.target as HTMLElement;
     if (!el || !el.getAttribute) return;
     const key = el.getAttribute("data-tph-key");
@@ -1009,7 +879,6 @@ export class Engine {
 
   private observed(evidence: string) {
     if (this.submitted) return;
-    if (this.holdObserved) { if (!this.heldEvidence) this.heldEvidence = evidence; return; }
     this.submitted = true;
     this.send("submit_observed", { url: this.win.location.href, ats: this.adapter?.id ?? null, evidence, edited: this.editedAnswers() });
   }
@@ -1051,17 +920,6 @@ export class Engine {
 }
 
 export { ADAPTERS };
-
-/** fill.options.batch: {id, approved_at, auto_submit, expires_at, token}; eksik ya da bozuksa null (toplu gönderim yok). */
-function parseBatch(b: any): BatchOptions | null {
-  if (!b || typeof b !== "object") return null;
-  const id = typeof b.id === "string" || typeof b.id === "number" ? String(b.id) : "";
-  if (!id) return null;
-  const exp = b.expires_at;
-  if (typeof exp !== "string" && typeof exp !== "number") return null;
-  const token = typeof b.token === "string" ? b.token : "";
-  return { id, auto_submit: b.auto_submit === true, expires_at: exp, token, ...(typeof b.approved_at === "string" ? { approved_at: b.approved_at } : {}) };
-}
 
 /** Örnek düzeyindeki (React izleyici) getter'ı atlayıp DOM'daki gerçek değeri okur. */
 function nativeValue(el: Element): string {

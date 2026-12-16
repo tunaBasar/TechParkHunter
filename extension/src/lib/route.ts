@@ -1,5 +1,5 @@
 /**
- * Çerçeve yönlendirmesi (saf, birim testli). Android'deki mobile/src/features/browser/bridge.ts ile aynı mantık;
+ * Çerçeve yönlendirmesi (saf, birim testli). 
  * çerçeve kimliği `sender.frameId` (dizgeye çevrilir).
  */
 import type { EngineMsg, FieldInfo } from './protocol';
@@ -26,9 +26,6 @@ export type RouteAction =
   | { kind: 'send_fill'; frameId: string }
   | { kind: 'ask_answers'; frameId: string; items: FieldInfo[] }
   | { kind: 'submit_observed'; frameId: string; msg: Extract<EngineMsg, { type: 'submit_observed' }> }
-  | { kind: 'easy_apply_ready'; frameId: string; msg: Extract<EngineMsg, { type: 'easy_apply_ready' }> }
-  | { kind: 'easy_apply_result'; frameId: string; ok: boolean; reason: string | null }
-  | { kind: 'easy_apply_invalidated'; frameId: string }
   | { kind: 'error'; frameId: string; message: string };
 
 function blank(m: Meta): FrameState {
@@ -63,15 +60,6 @@ export function route(frames: Frames, meta: Meta, msg: EngineMsg, canFill: boole
       break;
     case 'submit_observed':
       actions.push({ kind: 'submit_observed', frameId: meta.frameId, msg });
-      break;
-    case 'easy_apply_ready':
-      actions.push({ kind: 'easy_apply_ready', frameId: meta.frameId, msg });
-      break;
-    case 'easy_apply_result':
-      actions.push({ kind: 'easy_apply_result', frameId: meta.frameId, ok: msg.ok, reason: msg.reason ?? null });
-      break;
-    case 'easy_apply_invalidated':
-      actions.push({ kind: 'easy_apply_invalidated', frameId: meta.frameId });
       break;
     case 'error':
       actions.push({ kind: 'error', frameId: meta.frameId, message: msg.message });

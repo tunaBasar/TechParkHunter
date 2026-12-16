@@ -1,11 +1,11 @@
 # TechParkHunter tarayıcı eklentisi (`extension/`)
 
-Chrome ve Edge için MV3 eklentisi. Yan panelde ilanlar, açık sekmenin başvuru formunu doldurma ve Easy Apply onayı.
-Gönder'e her zaman kullanıcı basar. Tek istisna kullanıcının yan panelde onayladığı LinkedIn Easy Apply.
+Chrome ve Edge için MV3 eklentisi. Yan panelde ilanlar, açık sekmenin başvuru formunu doldurma, ilanı kaydetme/eşleştirme ve paket CV dosyasını ekleme.
+Gönder'e her zaman kullanıcı basar, istisna yok.
 
 ## Kurulum
 
-1. Zip dosyasını aç: `extension/.output/techparkhunter-extension-1.4.0-chrome.zip` (sunucuda `/indir/` altında).
+1. Zip dosyasını aç: `extension/.output/techparkhunter-extension-1.5.1-chrome.zip` (sunucuda `/indir/` altında).
 2. Chrome'da `chrome://extensions`, Edge'de `edge://extensions` sayfasını aç.
 3. Geliştirici modu'nu aç.
 4. Paketlenmemiş yükle'ye bas ve zip'ten çıkan klasörü seç.
@@ -19,7 +19,6 @@ Güncellemede klasörü yenisiyle değiştir ve eklentiler sayfasında yenile'ye
 - **Bu sekme**: açık sekmede "Doldur". Dolan ve eksik alan sayısı, eksikler listesi, kopyalanacak cevaplar ve ön yazı.
   Sekme bir ilanla eşleşmezse "İlan olarak kaydet". Eksik alanlar sayfada sarı çerçeveyle işaretli kalır.
 - **Cevaplar**: kayıtlı cevaplar. Formda kendi yazdığın cevaplar gönderimden sonra buraya eklenir.
-- **Easy Apply**: ayarlarda açıksa ve motor son adıma geldiyse yan panelde onay kartı ve tarayıcı bildirimi çıkar.
   Sayfada bir şey değişirse kart geçersiz olur.
 
 ## İzinler
@@ -30,7 +29,7 @@ Güncellemede klasörü yenisiyle değiştir ve eklentiler sayfasında yenile'ye
 | `storage` | Sunucu adresi ve oturum belirteci `chrome.storage.local`'da, doldurma açık sekmeler `storage.session`'da. |
 | `scripting` | "Doldur"a basınca motoru sekmenin bütün çerçevelerine koymak. |
 | `webNavigation` | Doldurma açık sekmede sonradan yüklenen çerçeveleri ve sayfa geçişlerini görmek, motoru yeni çerçeveye koymak. |
-| `notifications` | Easy Apply onayı beklerken ve başvuru kaydedilince bildirim. |
+| `notifications` | Başvuru kaydedilince bildirim. |
 | Sunucu adresi | `https://82-70-229-159.sslip.io/*`. Başka sunucuya girişte yalnız o adres için izin istenir. |
 | Bilinen başvuru siteleri | Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Workday, linkedin.com/jobs, kariyer.net, youthall.com. Motor bu sitelerde kendiliğinden kurulur ama kullanıcı basmadan doldurmaz. |
 | `<all_urls>` isteğe bağlı | İlk "Doldur" ya da "Aç ve doldur"da istenir. Başvuru formları şirket sitelerinde ve farklı kökenli iframe'lerde olabilir. Verilmezse yalnız bilinen siteler çalışır. |
@@ -47,9 +46,9 @@ sorular ve kullanıcının düzelttiği cevaplar gider.
 | `scripts/build-engine.mjs` | Motoru tek IIFE olarak `public/engine.js`'e derler. |
 | `entrypoints/background.ts` | Çerçeve başına bağlantılar, enjeksiyon, webNavigation, bildirimler. |
 | `src/lib/router.ts` | Bağlantıları `tabId` ve `sender.frameId` ile tutar, yan panele yönlendirir. |
-| `src/lib/host.ts` | Sekme oturumu: fill yükü, sorular, gönderim kaydı, Easy Apply. Android `BrowserScreen` ile aynı akış. |
-| `src/lib/route.ts`, `src/lib/easyApply.ts` | Android `bridge.ts` ve `easyApply.ts` ile aynı saf mantık. |
-| `src/ui/` | Yan panel, React. Renk, aralık ve yazı ölçüsü `mobile/src/theme/tokens.ts`'ten. |
+| `src/lib/host.ts` | Sekme oturumu: fill yükü, sorular, gönderim kaydı. |
+| `src/lib/route.ts` | Çerçeve yönlendirmesi (saf mantık). |
+| `src/ui/` | Yan panel, React. Renk, aralık ve yazı ölçüsü `src/ui/tokens.ts`'ten. |
 
 ## Geliştirme
 
@@ -58,7 +57,7 @@ npm install
 npm test                 # vitest: yönlendirme, taşıyıcı, onay durum makinesi, protokol
 npm run typecheck
 npm run build            # .output/chrome-mv3
-npm run zip              # .output/techparkhunter-extension-1.4.0-chrome.zip
+npm run zip              # .output/techparkhunter-extension-1.5.1-chrome.zip
 npm run build:firefox    # .output/firefox-mv3, denenmedi
 TPH_E2E=1 npx wxt build && cd ../backend && uv run python ../extension/scripts/e2e.py --greenhouse <herkese açık ilan>
 ```
@@ -70,3 +69,7 @@ Uçtan uca test yerel backend'i scratch veriyle başlatır, eklentiyi gerçek Ch
 
 WXT yan paneli Firefox'ta `sidebar_action`'a çevirir. `npm run build:firefox` derleniyor ama Firefox'ta denenmedi.
 Desteklenen tarayıcılar Chrome ve Edge.
+
+## Kurulu işareti
+
+Eklenti, ayarlardaki sunucu adresinin kökenindeki sayfalarda `<html data-tph-extension="<sürüm>">` özniteliğini koyar; web uygulaması kurulu olduğunu buradan anlar. Yeni izin yok: sunucu için girişte istenen köken izni kullanılır, izin yoksa işaret konmaz. Sayfadan veri okunmaz, form doldurulmaz. Sunucu ayarlı değilse hiçbir şey yapılmaz.

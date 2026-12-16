@@ -1,5 +1,5 @@
 /**
- * Yan panel: giriş, akış, ilan detayı ("Aç ve doldur"), açık sekmenin doldurma durumu, kayıtlı cevaplar, Easy Apply onayı.
+ * Yan panel: giriş, akış, ilan detayı ("Aç ve doldur"), açık sekmenin doldurma durumu, kayıtlı cevaplar.
  * Doldurma akışı arka planda (src/lib/host.ts) yürür; panel durum görüntüsünü bağlantı üzerinden alır.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -7,7 +7,7 @@ import { api, getSession, jobScore, savedList, setSession, type JobSummary } fro
 import { DEFAULT_SERVER, originPattern } from "../lib/domains";
 import { PANEL_PORT, type PanelMsg } from "../lib/router";
 import type { TabView } from "../lib/host";
-import { scoreBand } from "../../../mobile/src/theme/tokens";
+import { scoreBand } from "./tokens";
 
 type Screen = "sekme" | "akis" | "cevaplar";
 const ext: typeof chrome = (globalThis as any).browser ?? chrome;
@@ -209,11 +209,10 @@ function TabPanel({ bg, openJob }: { bg: Bg; openJob(id: string): void }) {
         <div className="faint" style={{ wordBreak: "break-all" }}>{shortUrl(url)}</div>
       </div>
 
-      {v?.ea && v.ea.k !== "idle" ? <EaCard v={v} bg={bg} /> : null}
 
       {v?.done ? (
         <div className={`note ${v.done.error ? "warn" : "ok"}`}>
-          {v.done.error ?? (v.done.via === "easy_apply" ? "Easy Apply başvurusu kaydedildi." : v.done.duplicate ? "Başvuru zaten kayıtlıydı." : "Başvuru kaydedildi. İlan başvuruldu olarak işaretlendi.")}
+          {v.done.error ?? (v.done.duplicate ? "Başvuru zaten kayıtlıydı." : "Başvuru kaydedildi. İlan başvuruldu olarak işaretlendi.")}
           {v.savedEdited ? ` ${v.savedEdited} cevap kayıtlı cevaplara eklendi.` : ""}
         </div>
       ) : null}
@@ -273,32 +272,6 @@ function TabPanel({ bg, openJob }: { bg: Bg; openJob(id: string): void }) {
         </div>
       ) : matched ? <button className="btn link" onClick={() => openJob(v!.jobId!)}>İlanı gör</button> : null}
     </>
-  );
-}
-
-function EaCard({ v, bg }: { v: TabView; bg: Bg }) {
-  const s = v.ea;
-  if (s.k === "idle") return null;
-  if (s.k === "invalid" || s.k === "refused" || s.k === "done") {
-    const cls = s.k === "done" && s.ok ? "ok" : s.k === "invalid" ? "warn" : "err";
-    return (
-      <div className={`note ${cls}`} data-testid="ea-note">
-        {s.text} {s.k !== "done" ? <button className="btn link" onClick={() => bg.send({ type: "cancel_ea", tabId: v.tabId })}>Kapat</button> : null}
-      </div>
-    );
-  }
-  const busy = s.k === "approving" || s.k === "submitting";
-  return (
-    <div className="card ea" data-testid="ea-card">
-      <div className="h2">Bu haliyle başvuruyorum</div>
-      <div>{s.summary.company || v.job?.company || "Şirket bilinmiyor"}</div>
-      <div className="muted">{s.summary.title || v.job?.title || ""}</div>
-      <div className="faint">{s.summary.steps} adım, {s.summary.fields_filled} alan dolu{s.summary.cv_file ? `, CV: ${s.summary.cv_file}` : ""}</div>
-      <div className="row">
-        <button className="btn primary" disabled={busy} onClick={() => bg.send({ type: "approve", tabId: v.tabId })}>{s.k === "submitting" ? "Gönderiliyor" : s.k === "approving" ? "Onay alınıyor" : "Onayla"}</button>
-        <button className="btn" disabled={busy} onClick={() => bg.send({ type: "cancel_ea", tabId: v.tabId })}>Vazgeç</button>
-      </div>
-    </div>
   );
 }
 

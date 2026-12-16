@@ -4,6 +4,7 @@
  */
 import { api, downloadCv } from "../src/lib/api";
 import { Router } from "../src/lib/router";
+import { MARKER_ATTR, markIfServerPage } from "../src/lib/marker";
 
 const ARMED_KEY = "tph_armed";
 
@@ -25,8 +26,7 @@ export default defineBackground(() => {
     notify(tabId, kind, title, message) {
       try {
         ext.notifications.create(`tph:${kind}:${tabId}:${Date.now()}`, {
-          type: "basic", iconUrl: ext.runtime.getURL("/icon/128.png"), title, message, priority: kind === "easy_apply" ? 2 : 0,
-          ...(kind === "easy_apply" && !import.meta.env.FIREFOX ? { requireInteraction: true } : {}),
+          type: "basic", iconUrl: ext.runtime.getURL("/icon/128.png"), title, message, priority: 0,
         });
       } catch { /* bildirim izni yoksa sessiz */ }
     },
@@ -59,6 +59,26 @@ export default defineBackground(() => {
 
   ext.webNavigation.onCommitted.addListener((d) => router.navCommitted(d.tabId, d.frameId, d.url));
   ext.webNavigation.onCompleted.addListener((d) => router.navCompleted(d.tabId, d.frameId));
+
+  // Web uygulamasına "eklenti kurulu" işareti: yalnız kayıtlı sunucu kökeninde, yalnız öznitelik.
+  const markerDeps = {
+    version: ext.runtime.getManifest().version,
+    async getServer() {
+      const r = await ext.storage.local.get("tph_session");
+      return ((r.tph_session ?? {}) as { server?: string }).server || null;
+    },
+    hasOrigin: (origin: string) => ext.permissions.contains({ origins: [origin] }),
+    async setMarker(tabId: number, version: string) {
+      await ext.scripting.executeScript({
+        target: { tabId },
+        args: [MARKER_ATTR, version],
+        func: (attr: string, v: string) => { document.documentElement.setAttribute(attr, v); },
+      });
+    },
+  };
+  const mark = (d: { tabId: number; frameId: number; url: string }) => { void markIfServerPage(markerDeps, d.tabId, d.frameId, d.url); };
+  ext.webNavigation.onCommitted.addListener(mark);
+  ext.webNavigation.onCompleted.addListener(mark);
   ext.tabs.onRemoved.addListener((tabId) => { router.tabRemoved(tabId); saveArmed(); });
 
   // Simgeye basınca yan panel açılır.

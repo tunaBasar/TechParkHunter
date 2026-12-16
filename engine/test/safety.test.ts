@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { JSDOM } from "jsdom";
 import RULES from "../src/rules.json";
 import { classifyButton, isMarketing, isSensitive } from "../src/rules";
-import { checkNext, clickNext, easyApplySubmit, toggleChoice, UnsafeAction } from "../src/safe";
+import { checkNext, clickNext, toggleChoice, UnsafeAction } from "../src/safe";
 import { fold } from "../src/text";
 
 const SRC = resolve(__dirname, "../src");
@@ -30,12 +30,12 @@ describe("statik tarama", () => {
   it("safe.ts'te tıklama/olay üretimi yalnız izinli fonksiyonlarda", () => {
     const code = readFileSync(join(SRC, "safe.ts"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
     expect(code).not.toMatch(/\.submit\(/);
-    const ALLOWED = new Set(["guardedClick", "mouse", "key", "clickNext", "toggleChoice", "easyApplySubmit", "batchSubmit"]);
+    const ALLOWED = new Set(["guardedClick", "mouse", "key", "clickNext", "toggleChoice"]);
     // Ham .click() yalnız bu fonksiyonlarda; olay kurucuları yalnız mouse/key yardımcılarında.
     const chunks = code.split(/\n(?=(?:export )?function )/);
-    // Form gönderimi (requestSubmit) yalnız batchSubmit'te.
+    // Form gönderimi (requestSubmit) hiçbir yerde yok.
     const withSubmit = chunks.filter((c) => /requestSubmit/.test(c)).map((c) => /function (\w+)/.exec(c)?.[1]);
-    expect(withSubmit).toEqual(["batchSubmit"]);
+    expect(withSubmit).toEqual([]);
     const bad: string[] = [];
     for (const c of chunks) {
       const name = /function (\w+)/.exec(c)?.[1] || "(üst düzey)";
@@ -77,16 +77,6 @@ describe("safe.ts gönderim kelimesini reddeder", () => {
   it("pazarlama kutusu işaretlenmez", () => {
     expect(() => toggleChoice(d.getElementById("nl") as HTMLInputElement, true, "Subscribe to newsletter")).toThrow(UnsafeAction);
     expect((d.getElementById("nl") as HTMLInputElement).checked).toBe(false);
-  });
-  it("easyApplySubmit onaysız/yanlış kapıyla tıklamaz", () => {
-    const gate = { enabled: true, readyHash: "h", dirty: false, used: false, recompute: () => "h", submitButton: () => d.getElementById("x") as HTMLElement };
-    const ok = { approval_id: "a", snapshot_hash: "h", expires_at: Date.now() + 60000 };
-    expect(easyApplySubmit(ok, gate)).toBe("no_submit_button"); // "Hmm" gönderim butonu değil
-    expect(easyApplySubmit({ ...ok, approval_id: "" }, gate)).toBe("bad_approval");
-    expect(easyApplySubmit(ok, { ...gate, recompute: () => "z" })).toBe("hash_mismatch");
-    expect(easyApplySubmit(ok, { ...gate, dirty: true })).toBe("changed");
-    expect(easyApplySubmit(ok, { ...gate, enabled: false })).toBe("mode_off");
-    expect(clicks).not.toContain("x");
   });
 });
 

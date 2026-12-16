@@ -77,12 +77,8 @@ export const api = {
   saveAnswers: (items: { question: string; value: string }[]) => call("POST", "/fill/saved-answers", { items }),
   patchAnswer: (id: string | number, value: string) => call("PATCH", `/fill/saved-answers/${id}`, { value }),
   deleteAnswer: (id: string | number) => call("DELETE", `/fill/saved-answers/${id}`),
-  observed: (body: { job_id?: string; url: string; company?: string; title?: string; ats?: string; evidence: string; via: "in_app" | "easy_apply" }) =>
+  observed: (body: { job_id?: string; url: string; company?: string; title?: string; ats?: string; evidence: string; via: "in_app" }) =>
     call<{ ok: boolean; application_id: unknown; duplicate: boolean }>("POST", "/applications/observed", body),
-  approve: (body: { job_id?: string; url: string; company?: string; title?: string; snapshot_hash: string }) =>
-    call<{ approval_id: string | number; expires_at: string }>("POST", "/easy-apply/approvals", body),
-  approvalResult: (id: string, body: { snapshot_hash: string; ok: boolean; reason?: string }) =>
-    call("POST", `/easy-apply/approvals/${encodeURIComponent(id)}/result`, body),
 };
 
 export function savedList(d: any): { id: number | string; question: string; value: string }[] {

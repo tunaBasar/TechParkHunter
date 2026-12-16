@@ -10,8 +10,7 @@ export interface Adapter {
   /** Alan anahtarı (profil alanı adı); null -> genel eşleme; "-" -> bilerek eşleme yok. */
   keyFor?(f: Field): string | null;
   /** İleri butonuyla kendiliğinden ilerlenebilir mi. */
-  autoAdvance?(opts: { easy_apply: boolean }): boolean;
-  easyApply?: boolean;
+  autoAdvance?(): boolean;
 }
 
 const hostIs = (hosts: string[], ...suffixes: string[]) => hosts.some((h) => suffixes.some((s) => h === s || h.endsWith("." + s)));
@@ -115,7 +114,6 @@ const LI_SCOPES = [
 
 export const linkedin: Adapter = {
   id: "linkedin",
-  easyApply: true,
   match: (h, d) => hostIs(h, "linkedin.com") || !!d.querySelector(LI_SCOPES.join(",")),
   scope: (doc) => {
     for (const sel of LI_SCOPES) {
@@ -132,7 +130,6 @@ export const linkedin: Adapter = {
     if (/email/i.test(id) && f.type === "select") return "email";
     return null;
   },
-  autoAdvance: (o) => o.easy_apply,
 };
 
 export const ADAPTERS: Adapter[] = [linkedin, lever, greenhouse, ashby, workable, smartrecruiters, workday, kariyernet, youthall];

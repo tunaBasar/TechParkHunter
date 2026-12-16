@@ -20,7 +20,7 @@ export function fillMsg(over: Record<string, unknown> = {}) {
   return {
     type: "fill", profile: PROFILE,
     packet: { lang: "en", cover_letter: "Merhaba, bu pozisyona ilgiyle başvuruyorum.", answers: [] },
-    files: FILES, saved_answers: [], options: { easy_apply: false }, ...over,
+    files: FILES, saved_answers: [], options: {}, ...over,
   };
 }
 

@@ -10,9 +10,6 @@ export type EngineMsg =
   | { type: "questions"; items: FieldInfo[] }
   | { type: "step"; index: number; total?: number | null; final: boolean }
   | { type: "submit_observed"; url: string; ats: string | null; evidence: "submit_click" | "form_submit" | "success_text" | "url_change"; edited: { question: string; value: string }[] }
-  | { type: "easy_apply_ready"; snapshot_hash: string; summary: EaSummaryMsg }
-  | { type: "easy_apply_invalidated"; reason?: string }
-  | { type: "easy_apply_result"; ok: boolean; reason?: string | null }
   | { type: "error"; message: string };
 
 const str = (x: unknown, d = "") => (typeof x === "string" ? x : d);
@@ -46,15 +43,6 @@ export function parseEngineMsg(raw: unknown): EngineMsg | null {
     case "submit_observed":
       if (typeof m.url !== "string" || !EVIDENCE.includes(m.evidence)) return null;
       return { type: "submit_observed", url: m.url, ats: typeof m.ats === "string" ? m.ats : null, evidence: m.evidence, edited: arr(m.edited).filter((e) => e && typeof e.question === "string" && typeof e.value === "string").map((e) => ({ question: e.question, value: e.value })) };
-    case "easy_apply_ready": {
-      if (typeof m.snapshot_hash !== "string" || !m.snapshot_hash) return null;
-      const s = m.summary || {};
-      return { type: "easy_apply_ready", snapshot_hash: m.snapshot_hash, summary: { company: typeof s.company === "string" ? s.company : null, title: typeof s.title === "string" ? s.title : null, steps: Number(s.steps) || 0, fields_filled: Number(s.fields_filled) || 0, cv_file: typeof s.cv_file === "string" ? s.cv_file : null } };
-    }
-    case "easy_apply_invalidated":
-      return { type: "easy_apply_invalidated", reason: str(m.reason, "changed") };
-    case "easy_apply_result":
-      return typeof m.ok === "boolean" ? { type: "easy_apply_result", ok: m.ok, reason: typeof m.reason === "string" ? m.reason : null } : null;
     case "error":
       return { type: "error", message: str(m.message) };
   }
@@ -67,12 +55,11 @@ export type Payload = {
   packet: FillPacket | null;
   files: FileBlob[];
   saved_answers: { question: string; value: string }[];
-  options: { easy_apply: boolean };
+  options: Record<string, never>;
 };
 export type HostCmd =
   | ({ v: 1; type: "fill" } & Payload)
-  | { v: 1; type: "answers"; items: { key: string; value: string | null }[] }
-  | { v: 1; type: "easy_apply_submit"; approval_id: string; snapshot_hash: string; expires_at: string };
+  | { v: 1; type: "answers"; items: { key: string; value: string | null }[] };
 
 export type FillPacket = { id: number | string; status: string; lang: string | null; cover_letter: string | null; answers: { question: string; answer: string | null }[]; cv_url: string | null };
 export type FillJob = { id: number | string; title: string | null; company: string | null; url: string | null; apply_url: string | null; source: string | null };
@@ -80,7 +67,6 @@ export type FillContext = {
   job: FillJob;
   packet: FillPacket | null;
   saved_answers: { id: number | string; question: string; value: string }[];
-  easy_apply: { enabled: boolean; remaining_today: number | null; min_interval_sec: number | null };
 };
 
 /** Başvuran bilgileri: düz sözlük ya da {values: {...}}; iç içe bağlantılar `links.github` olur. */

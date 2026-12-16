@@ -1,10 +1,9 @@
 // @vitest-environment node
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { canonicalJson, sha256 } from "../src/sha256";
 // @ts-expect-error .mjs betiği
-import { bundle, generatedSource, GENERATED } from "../scripts/build.mjs";
+import { bundle } from "../scripts/build.mjs";
 
 describe("sha256", () => {
   it.each(["", "abc", "ğüşİ€ 😀", "x".repeat(1000)])("node crypto ile aynı: %#", (s) => {
@@ -16,9 +15,9 @@ describe("sha256", () => {
 });
 
 describe("paket", () => {
-  it("engine.generated.ts güncel ve < 150 KB", async () => {
+  it("paket < 150 KB", async () => {
     const b = await bundle();
     expect(b.code.length).toBeLessThan(150 * 1024);
-    expect(readFileSync(GENERATED, "utf8"), "cd engine && npm run build çalıştır").toBe(generatedSource(b));
+    expect(b.code).not.toMatch(/batch_submit|easy_apply_submit|profile_fill|tphBridge/);
   }, 30000);
 });

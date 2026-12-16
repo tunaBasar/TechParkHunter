@@ -1,5 +1,5 @@
-/** Mobil tasarım token'larını (mobile/src/theme/tokens.ts) CSS değişkenlerine çevirir. Tek kaynak orası. */
-import { light, font, radius, space } from "../../../mobile/src/theme/tokens";
+/** Tasarım token'larını (./tokens.ts) CSS değişkenlerine çevirir. */
+import { light, font, radius, space } from "./tokens";
 
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
