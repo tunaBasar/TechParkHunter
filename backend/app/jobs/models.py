@@ -112,7 +112,14 @@ ON CONFLICT(id) DO UPDATE SET
     apply_type = CASE WHEN excluded.apply_type = 'unknown' THEN jobs.apply_type ELSE excluded.apply_type END,
     posted_at = COALESCE(excluded.posted_at, jobs.posted_at),
     tags = excluded.tags, salary = COALESCE(NULLIF(excluded.salary, ''), jobs.salary),
-    ats_score = excluded.ats_score, ats = excluded.ats,
+    ats_score = CASE WHEN json_extract(jobs.ats, '$.packet.score') IS NOT NULL
+                          AND json_extract(excluded.ats, '$.packet') IS NULL
+                     THEN json_extract(jobs.ats, '$.packet.score') ELSE excluded.ats_score END,
+    ats = CASE WHEN json_extract(jobs.ats, '$.packet') IS NOT NULL
+                    AND json_extract(excluded.ats, '$.packet') IS NULL
+                    AND json_valid(excluded.ats) AND json_type(excluded.ats) = 'object'
+               THEN json_set(excluded.ats, '$.packet', json(json_extract(jobs.ats, '$.packet')))
+               ELSE excluded.ats END,
     updated_at = excluded.updated_at
 """
 

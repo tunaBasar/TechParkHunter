@@ -96,7 +96,7 @@ EVAL_SYSTEM = (
 
 def job_prompt(job) -> str:
     ats = job.ats or {}
-    tailored = ats.get("tailored", {})
+    tailored = ats.get("base") if "matched_labels" in (ats.get("base") or {}) else ats.get("tailored", {})
     signals = tailored.get("signals") or tailored.get("knockouts") or []
     lines = [
         f"Başlık: {job.title}",

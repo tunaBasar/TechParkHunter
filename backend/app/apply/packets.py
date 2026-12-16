@@ -226,7 +226,12 @@ async def _generate(packet_id: str, job, include_cover_letter: bool = True) -> N
     try:
         applicant = get_applicant()
         lang_hint = generate.detect_lang(f"{job.title}\n{job.description}")
-        cv, lang, removed = await generate.generate_cv(job, lang_hint)
+        ctx = _ats_ctx()
+        ats = _fresh_ats(ctx, job)
+        # Zorunlu girdi: eklenebilirler + temel CV'nin zaten eşleşen becerileri (yazım düşürmesin).
+        addable = list((ats.get("potential") or {}).get("addable") or [])
+        addable += [k for k in (ats.get("base") or {}).get("matched") or [] if k not in addable]
+        cv, lang, removed, ai_calls = await generate.generate_cv(job, lang_hint, addable=addable)
         cover, r2 = "", []
         if include_cover_letter:  # partide ön yazı peşin üretilmez (cover_letter_for_job ile ayrıca)
             cover, r2 = await generate.generate_cover_letter(
@@ -244,6 +249,7 @@ async def _generate(packet_id: str, job, include_cover_letter: bool = True) -> N
                 removed=[x for x in removed + r2 + r3 if x.get("kind") != "rewrite"],
                 rewrites=[x for x in removed + r2 + r3 if x.get("kind") == "rewrite"],
                 warnings=warnings + get_packet(packet_id)["warnings"], error="")
+        await _store_packet_score(ctx, job, ats, cv, applicant, ai_calls)
         if getattr(job.status, "value", job.status) in ("new", "shortlisted"):
             await job_store().update(job.id, {"status": "packet_ready"})
     except Exception as exc:
@@ -254,6 +260,46 @@ async def _generate(packet_id: str, job, include_cover_letter: bool = True) -> N
         if isinstance(exc, ProviderNotConfigured):
             msg = f"Yapay zeka sağlayıcısı atanmamış: {exc}"
         await _aupdate(packet_id, status="failed", error=msg[:500])
+
+
+def _ats_ctx():
+    """Puanlama bağlamı (envanter yoksa None: paket puansız kalır)."""
+    from app.config import settings
+    from app.jobs.service import cv_context
+
+    try:
+        if not Path(settings.CV_INVENTORY_PATH).exists():
+            return None
+        return cv_context(settings.CV_INVENTORY_PATH)
+    except Exception:  # noqa: BLE001  bozuk envanter paketi durdurmaz
+        log.warning("ATS bağlamı kurulamadı; paket puansız")
+        return None
+
+
+def _fresh_ats(ctx, job) -> dict:
+    from app.jobs.service import job_text, score_text
+
+    if ctx is None:
+        return dict(job.ats or {})
+    return score_text(ctx, job_text(job), title=job.title, location=job.location)
+
+
+async def _store_packet_score(ctx, job, ats: dict, cv: dict, applicant: dict, ai_calls: int) -> dict | None:
+    """Gönderilecek CV metnini puanlar ve ilana ats.packet + ats_score yazar (0 token)."""
+    if ctx is None:
+        return None
+    from app.apply.generate import cv_text
+    from app.jobs.service import ats_score_of, score_packet_text
+
+    try:
+        name = (applicant or {}).get("cv_display_name") or ""
+        packet = score_packet_text(ctx, job, cv_text(cv, {"name": name}), ai_calls, ats=ats)
+        ats = {**ats, "packet": packet}
+        await job_store().update(job.id, {"ats": ats, "ats_score": ats_score_of(ats)})
+        return packet
+    except Exception:  # noqa: BLE001  puan yazılamazsa paket yine hazır
+        log.exception("Paket ATS puanı yazılamadı")
+        return None
 
 
 async def start_packet(job_id: str, *, force: bool = False, include_cover_letter: bool = True) -> dict:

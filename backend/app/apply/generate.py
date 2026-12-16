@@ -15,6 +15,7 @@ import re
 
 from app.ai import grounding, signature
 from app.ai.router import run_task
+from app.ats.engine import fold
 
 log = logging.getLogger(__name__)
 
@@ -157,14 +158,35 @@ def _bullets_from(text: str) -> list[str]:
     return out
 
 
-async def generate_cv(job, lang_hint: str) -> tuple[dict, str, list]:
-    """(cv_json, lang, removed). cv_json yalnızca doğrulanmış içerik taşır."""
+def _addable_note(labels: list[str]) -> str:
+    if not labels:
+        return ""
+    return ("\n\nATS: İlanın istediği ve Hayat Belgesinde olan şu becerileri CV'ye MUTLAKA koy "
+            "(beceriler bölümüne, Hayat Belgesinde dayanağı varsa ilgili maddeye de), ilandaki "
+            "yazımı kullan: " + ", ".join(labels))
+
+
+async def generate_cv(job, lang_hint: str, addable: list[str] | None = None
+                      ) -> tuple[dict, str, list, int]:
+    """(cv_json, lang, removed, ai_calls). cv_json yalnızca doğrulanmış içerik taşır.
+
+    `addable`: ilanın istediği, kişide olan ama temel CV'de olmayan beceri anahtarları
+    (ats.potential.addable). Yazıma zorunlu girdi olarak verilir; çıktıda yoksa kod, Hayat
+    Belgesinde geçiyorsa beceriler bölümüne ekler. Doğrulama ve üslup kodla yapılır: tek çağrı."""
+    from app.ats.engine import load_skills
+
     context = _job_context(job)
     corpus_text = _corpus()
     corpus = grounding.Corpus(corpus_text)
-    raw = await run_task("cv", CV_SYSTEM, f"{context}\n\nİlan dili (otomatik tespit): {lang_hint}",
+    known = load_skills()
+    addable = [k for k in (addable or []) if k in known]
+    job_text = f"{job.title}\n{job.description or ''}"
+    labels = [mirror_label(k, job_text) for k in addable]
+    raw = await run_task("cv", CV_SYSTEM, f"{context}\n\nİlan dili (otomatik tespit): {lang_hint}"
+                         + _addable_note(labels),
                          CV_SCHEMA, lang=lang_hint, knowledge_query=f"{job.title} {job.description[:1500]}",
                          max_tokens=4096)
+    ai_calls = 1
     lang = raw.get("lang") if raw.get("lang") in ("tr", "en") else lang_hint
     removed: list = []
 
@@ -191,7 +213,7 @@ async def generate_cv(job, lang_hint: str) -> tuple[dict, str, list]:
         dates = fact(e.get("dates", ""), kind)
         bullets = [b for b in e.get("bullets") or [] if b.strip()]
         text = "\n".join(f"- {b.strip()}" for b in bullets)
-        final = await _final(text, "cv", lang, context, corpus_text, kind, removed) if text else ""
+        final = _final_code(text, lang, context, corpus_text, kind, removed) if text else ""
         out = dict(e)
         out.update({"title": title, "dates": dates, "bullets": _bullets_from(final)})
         if kind == "projects":
@@ -200,11 +222,9 @@ async def generate_cv(job, lang_hint: str) -> tuple[dict, str, list]:
             out["link"] = e.get("link", "") if corpus.has_phrase(e.get("link", "") or "§") else ""
         return out
 
-    summary_t = asyncio.create_task(_final(raw.get("summary", ""), "cv", lang, context, corpus_text,
-                                           "summary", removed))
+    summary = _final_code(raw.get("summary", ""), lang, context, corpus_text, "summary", removed)
     exp = await asyncio.gather(*(entry(e, "experience") for e in raw.get("experience") or []))
     proj = await asyncio.gather(*(entry(e, "projects") for e in raw.get("projects") or []))
-    summary = await summary_t
     skills = []
     for g in raw.get("skills") or []:
         items = [i for i in (x.strip() for x in g.get("items") or []) if i and fact(i, "skills")]
@@ -231,7 +251,85 @@ async def generate_cv(job, lang_hint: str) -> tuple[dict, str, list]:
     cv = {"headline": fact(raw.get("headline", ""), "headline"), "summary": summary,
           "experience": [e for e in exp if e], "projects": [p for p in proj if p],
           "skills": skills, "education": education, "extras": extras}
-    return cv, lang, removed
+    cv["skills"] = ensure_skills(cv["skills"], addable, job_text, corpus_text, lang)
+    return cv, lang, removed, ai_calls
+
+
+def _final_code(text: str, lang: str, context: str, corpus_text: str, section: str,
+                removed: list) -> str:
+    """Paket CV yolu: doğrulama ve üslup yalnız kodla (0 çağrı)."""
+    if not (text or "").strip():
+        return ""
+    res = grounding.finalize_text_code(text, lang, context, corpus_text=corpus_text)
+    for r in res["grounding"]["removed"]:
+        removed.append({"section": section, "text": r["text"], "reasons": r["reasons"]})
+    for t in res["style"]["dropped"]:
+        removed.append({"section": section, "text": t, "reasons": ["üslup"]})
+    return res["text"]
+
+
+def mirror_label(key: str, job_text: str) -> str:
+    """Becerinin CV'de yazılacak adı; ilan farklı bir yazım kullanıyorsa onu da parantezle
+    ekler ("Go (Golang)"), gerçek ATS'ler kelime arar."""
+    from app.ats.engine import fold, load_skills, surface_forms
+
+    label = load_skills()[key].label if key in load_skills() else key
+    form = (surface_forms(job_text).get(key) or "").strip()
+    if form and len(form) <= 20 and fold(form) != fold(label) and fold(form) not in fold(label):
+        return f"{label} ({form})"
+    return label
+
+
+def ensure_skills(groups: list[dict], addable: list[str], job_text: str, corpus_text: str,
+                  lang: str) -> list[dict]:
+    """Yazımın atladığı `addable` becerileri beceriler bölümüne ekler (yalnız Hayat Belgesinde
+    geçenler; uydurma yok) ve ilanın yazımını aynalar. Grup listesinin kopyasını döner."""
+    from app.ats.engine import extract_skills, specific_skills, surface_forms
+
+    groups = [{"group": g.get("group", ""), "items": list(g.get("items") or [])} for g in groups or []]
+    life = extract_skills(corpus_text or "", implied=False)  # yalnız belgede adı geçenler
+    forms = surface_forms(job_text)
+
+    def cv_skill_keys() -> set[str]:
+        return extract_skills("\n".join(", ".join(g["items"]) for g in groups))
+
+    # Yazım aynalama: CV'deki beceri adı ilanın yazımını içermiyorsa parantezle ekle.
+    for g in groups:
+        for i, item in enumerate(g["items"]):
+            for key in sorted(specific_skills(item)):
+                form = (forms.get(key) or "").strip()
+                if form and len(form) <= 20 and fold(form) not in fold(item):
+                    g["items"][i] = f"{item} ({form})"
+                    break
+    have = cv_skill_keys()
+    extra = [mirror_label(k, job_text) for k in addable if k not in have and k in life]
+    if extra:
+        name = "Ek" if lang == "tr" else "Additional"
+        if groups:
+            groups[0]["items"] += extra
+        else:
+            groups.append({"group": name, "items": extra})
+    return groups
+
+
+def cv_text(cv: dict, applicant: dict | None = None) -> str:
+    """Paket CV'sinin ATS'nin göreceği düz metni (PDF ile aynı içerik)."""
+    applicant = applicant or {}
+    lines = [applicant.get("name", ""), cv.get("headline", ""), cv.get("summary", "")]
+    for e in cv.get("experience") or []:
+        lines += [" ".join(x for x in (e.get("title", ""), e.get("org", ""), e.get("dates", "")) if x)]
+        lines += e.get("bullets") or []
+    for p in cv.get("projects") or []:
+        lines += [" ".join(x for x in (p.get("name", ""), p.get("dates", "")) if x), p.get("tech", "")]
+        lines += p.get("bullets") or []
+    for g in cv.get("skills") or []:
+        lines.append(f"{g.get('group', '')}: " + ", ".join(g.get("items") or []))
+    for ed in cv.get("education") or []:
+        lines.append(" ".join(x for x in (ed.get("school", ""), ed.get("degree", ""),
+                                          ed.get("note", "")) if x))
+    for x in cv.get("extras") or []:
+        lines.append(f"{x.get('label', '')}: {x.get('text', '')}")
+    return "\n".join(line for line in lines if line)
 
 
 CLOSINGS = signature.CLOSINGS

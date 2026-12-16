@@ -1,18 +1,23 @@
-"""İlanları toplama + ATS puanlama servisi.
+"""İlanları toplama + ATS puanlama servisi (0 token).
 
-Her ilan iki kez puanlanır:
-- `base`: mevcut CV ile (CV.pdf'in içeriği, envanterin tamamı),
-- `tailored`: envanterden ilana göre seçilmiş CV ile (gönderilecek olan).
-`ats_score` = tailored puan; arayüz ikisini de gösterir.
+Her ilan için (bkz. docs/api_contract.md "ATS biçimi"):
+- `base`: kullanıcının GERÇEK mevcut CV'si ile puan. Kaynak `source`: "cv_pdf" (yüklediği
+  CV.pdf metni) ya da yoksa "inventory" (CV envanterinin tamamı).
+- `potential`: kişide (envanter + Hayat Belgesi) OLAN ama temel CV'de OLMAYAN ve ilanın istediği
+  beceriler (`addable`) eklenirse ulaşılacak puan.
+- `missing`: ilanın istediği ama kişide hiç olmayan beceriler (eklenmez).
+- `packet`: paket CV'si üretilince gönderilen CV metninin puanı (app.apply.packets yazar).
+`ats_score` = packet varsa packet.score, yoksa base.score.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.ats.engine import detect_language, score_job
+from app.ats.engine import detect_language, extract_skills, load_skills, score_job
 from app.cv.inventory import InventoryError, inventory_skills, load_inventory, tailor
 from app.jobs.models import JobPosting, JobStore
 from app.jobs.prefilter import apply_prefilter
@@ -20,32 +25,73 @@ from app.jobs.sources import collect_all
 
 logger = logging.getLogger(__name__)
 
+ATS_VERSION = 2  # ats biçimi: base/potential/missing/packet (app.jobs.rescore)
+
 
 @dataclass
 class CvContext:
     inventory: dict
-    skills: set[str]
+    skills: set[str]  # kişide olan tüm beceriler (envanter + Hayat Belgesi)
     base_text: dict[str, str]
-    mtime: float
+    base_source: str  # "cv_pdf" | "inventory"
+    key: tuple
 
 
 _ctx_cache: dict[str, CvContext] = {}
 
 
-def cv_context(inventory_path: str) -> CvContext:
-    """Envanteri bir kez yükler; dosya değişince yeniden yükler."""
+def _mtime(path: Path) -> float:
+    return path.stat().st_mtime if path.exists() else 0
+
+
+def _cv_pdf_text(path: Path) -> str:
+    """Kullanıcının yüklediği CV.pdf'in düz metni ("" okunamazsa)."""
+    if not path.is_file():
+        return ""
+    try:
+        from app.knowledge.store import extract_text
+
+        return extract_text("cv.pdf", path.read_bytes())[1].strip()
+    except Exception:  # noqa: BLE001  bozuk/şifreli PDF: envantere düş
+        logger.warning("CV.pdf okunamadı, temel puan envanterden")
+        return ""
+
+
+def _life_doc_text() -> str:
+    try:
+        from app.knowledge.store import corpus
+
+        return corpus() or ""
+    except Exception:  # noqa: BLE001  Hayat Belgesi tablosu yoksa
+        return ""
+
+
+def _default_cv_path() -> str:
+    from app.config import settings
+
+    return settings.CV_PATH
+
+
+def cv_context(inventory_path: str, cv_path: str | None = None,
+               life_doc: str | None = None) -> CvContext:
+    """Envanteri, CV.pdf'i ve Hayat Belgesini okur; değişmedikçe önbellekten döner."""
     path = Path(inventory_path)
-    mtime = path.stat().st_mtime if path.exists() else 0
+    cv = Path(cv_path if cv_path is not None else _default_cv_path()).expanduser()
+    life = _life_doc_text() if life_doc is None else life_doc
+    key = (_mtime(path), _mtime(cv), hashlib.sha1(life.encode("utf-8")).hexdigest())
     cached = _ctx_cache.get(str(path))
-    if cached and cached.mtime == mtime:
+    if cached and cached.key == key:
         return cached
     inv = load_inventory(path)
-    ctx = CvContext(
-        inventory=inv,
-        skills=inventory_skills(inv),
-        base_text={lang: tailor(inv, "", lang).to_text() for lang in ("tr", "en")},
-        mtime=mtime,
-    )
+    pdf_text = _cv_pdf_text(cv)
+    if pdf_text:
+        base_text = {"tr": pdf_text, "en": pdf_text}
+        source = "cv_pdf"
+    else:
+        base_text = {lang: tailor(inv, "", lang).to_text() for lang in ("tr", "en")}
+        source = "inventory"
+    skills = inventory_skills(inv) | (extract_skills(life) if life else set())
+    ctx = CvContext(inventory=inv, skills=skills, base_text=base_text, base_source=source, key=key)
     _ctx_cache[str(path)] = ctx
     return ctx
 
@@ -55,19 +101,66 @@ def job_text(job: JobPosting) -> str:
                                  job.description) if x)
 
 
+def skill_labels(keys) -> list[str]:
+    skills = load_skills()
+    return [skills[k].label if k in skills else k for k in keys]
+
+
 def score_text(ctx: CvContext, text: str, title: str = "", location: str = "",
                lang: str | None = None) -> dict:
     lang = lang or detect_language(text)
     base = score_job(text, ctx.base_text[lang], ctx.skills, title=title, location=location)
-    doc = tailor(ctx.inventory, text, lang)
-    tailored = score_job(text, doc.to_text(), ctx.skills, title=title, location=location)
-    return {"lang": lang, "base": base.to_dict(), "tailored": tailored.to_dict(),
-            "selection": doc.selection}
+    addable = list(base.missing_in_cv_but_in_inventory)
+    if addable:
+        boosted = ctx.base_text[lang] + "\n" + ", ".join(skill_labels(addable))
+        pot_score = score_job(text, boosted, ctx.skills, title=title, location=location).score
+    else:
+        pot_score = base.score
+    base_d = base.to_dict()
+    base_d["source"] = ctx.base_source
+    return {
+        "v": ATS_VERSION,
+        "lang": lang,
+        "base": base_d,
+        "potential": {"score": max(pot_score, base.score), "addable": addable,
+                      "addable_labels": skill_labels(addable)},
+        "missing": {"skills": list(base.missing_entirely),
+                    "labels": skill_labels(base.missing_entirely)},
+        # Eski istemciler için: "tailored" artık temel puanın kopyası (uyarlama ayrı ölçülmez).
+        "tailored": base_d,
+    }
+
+
+def score_packet_text(ctx: CvContext, job: JobPosting, cv_text: str, ai_calls: int,
+                      ats: dict | None = None) -> dict:
+    """Gönderilecek paket CV metnini puanlar: ats.packet."""
+    text = job_text(job)
+    ats = ats or (job.ats or {})
+    lang = ats.get("lang") or detect_language(text)
+    res = score_job(text, cv_text, ctx.skills, title=job.title, location=job.location)
+    base_matched = set((ats.get("base") or {}).get("matched") or [])
+    added = sorted(set(res.matched) - base_matched)
+    still = sorted(set(res.missing_in_cv_but_in_inventory))
+    return {"score": res.score, "lang": lang, "matched": res.matched,
+            "added": added, "added_labels": skill_labels(added),
+            "still_missing": still, "still_missing_labels": skill_labels(still),
+            "missing_labels": skill_labels(res.missing_entirely),
+            "ai_calls": ai_calls}
 
 
 def score_posting(ctx: CvContext, job: JobPosting) -> JobPosting:
     ats = score_text(ctx, job_text(job), title=job.title, location=job.location)
-    return job.model_copy(update={"ats": ats, "ats_score": ats["tailored"]["score"]})
+    packet = (job.ats or {}).get("packet")
+    if packet:
+        ats["packet"] = packet
+    return job.model_copy(update={"ats": ats, "ats_score": ats_score_of(ats)})
+
+
+def ats_score_of(ats: dict) -> int | None:
+    packet = ats.get("packet") or {}
+    if packet.get("score") is not None:
+        return packet["score"]
+    return (ats.get("base") or {}).get("score")
 
 
 async def collect_and_score(data_dir: str, inventory_path: str, store: JobStore,

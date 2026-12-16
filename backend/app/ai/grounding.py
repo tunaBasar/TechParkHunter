@@ -594,3 +594,29 @@ async def finalize_text(text: str, kind: str, lang: str, context: str = "",
     return {"text": out, "grounding": rep,
             "style": {**style, "dropped": dropped, "duplicates": dups},
             "passed": grounding.passed and not dropped and not check(out, lang)}
+
+
+def finalize_text_code(text: str, lang: str, context: str = "",
+                       corpus_text: str | None = None) -> dict:
+    """finalize_text'in yapay zekasız eşi (paket CV yolu): desteksiz (deterministik sert bulgu)
+    ve üslup kuralına takılan cümleler çıkarılır, yakın-yinelenenler ayıklanır. Çağrı yok."""
+    from app.ai.style import check
+
+    corpus = Corpus(corpus_text if corpus_text is not None else "")
+    sentences = split_sentences(text or "")
+    drop: dict[int, str] = {}
+    removed, dropped = [], []
+    for i, s in enumerate(sentences):
+        hard, _soft, _terms = deterministic_check(s.text, corpus, context)
+        if hard:
+            drop[i] = ""
+            removed.append({"text": s.text, "reasons": hard})
+        elif check(s.text, lang):
+            drop[i] = ""
+            dropped.append(s.text)
+    out = _rebuild(text, sentences, drop) if drop else (text or "")
+    out, dups = dedupe_sentences(out)
+    return {"text": out.strip(),
+            "grounding": {"removed": removed, "rewrites": [], "passed": not removed},
+            "style": {"dropped": dropped, "duplicates": dups},
+            "passed": not removed and not dropped}

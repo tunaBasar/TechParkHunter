@@ -182,8 +182,14 @@ _REQUIRED_HEADERS = re.compile(
     r"sorumluluklar|about you|who you are)", re.I)
 
 
-_INLINE_PREF = re.compile(r"\b(is a plus|are a plus|nice to have|bonus|tercih sebebi|"
+_INLINE_PREF = re.compile(r"\b(is a plus|are a plus|nice to have|nice-to-have|bonus|tercih sebebi|"
                          r"tercih edilir|arti olarak|avantaj)\b")
+# "Nice to have: Kafka, Kubernetes" / "Tercihen: Docker": başlık ve içerik aynı satırda.
+_INLINE_PREF_LEAD = re.compile(
+    r"^\W*(nice to have|nice-to-have|preferred(?: qualifications| skills)?|bonus(?: points)?|"
+    r"plus|good to have|tercih sebebi|tercihen|arti|avantaj(?:li)?)\s*:\s*\S")
+_INLINE_REQ_LEAD = re.compile(
+    r"^\W*(requirements|required|must have|must-have|gereksinimler|aranan nitelikler)\s*:\s*\S")
 
 
 def section_lines(text: str) -> list[tuple[int, int, str]]:
@@ -197,6 +203,13 @@ def section_lines(text: str) -> list[tuple[int, int, str]]:
     for line in (text or "").splitlines(keepends=True):
         start, pos = pos, pos + len(line)
         folded = fold(line).strip()
+        if _INLINE_PREF_LEAD.search(folded):
+            out.append((start, pos, "preferred"))
+            continue
+        if _INLINE_REQ_LEAD.search(folded):
+            mode = "required"
+            out.append((start, pos, "required"))
+            continue
         is_header = len(folded) < 60 and (folded.endswith(":") or len(folded.split()) <= 6)
         if is_header and _PREFERRED_HEADERS.search(folded):
             mode = "preferred"
