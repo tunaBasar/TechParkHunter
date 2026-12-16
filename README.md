@@ -1,6 +1,6 @@
 # TechPark Hunter
 
-İş başvurusu hattı. Bilgisayarda masaüstü uygulaması olarak açılır, Claude Desktop'a bağlanır, formları Chrome/Edge eklentisi doldurur. Hepsi aynı sunucuya bağlanır.
+İş başvurusu hattı. Bilgisayarda masaüstü uygulaması olarak açılır, Claude Desktop'a bağlanır, formları Chrome/Edge eklentisi doldurur. Arka uç ve veriler kendi bilgisayarında çalışır. Uzak sunucu, alan adı ve davet kodu gerekmez.
 
 Bir yapay zeka asistanıyla kuruyorsan asistana önce [AGENTS.md](AGENTS.md) dosyasını okut.
 
@@ -8,7 +8,7 @@ Bir yapay zeka asistanıyla kuruyorsan asistana önce [AGENTS.md](AGENTS.md) dos
 
 Dört adımlık hat:
 
-1. **İlan al**: sunucu kaynaklardan ve e-posta iş alarmlarından ilan toplar, Arama Profiline göre süzer.
+1. **İlan al**: yerel arka uç kaynaklardan ve e-posta iş alarmlarından ilan toplar, Arama Profiline göre süzer.
 2. **ATS puanı**: her ilan için CV'nin ATS uyumunu kodla hesaplar. Yapay zeka harcamaz.
 3. **Puanı arttır**: Hayat Belgende olup CV'nde olmayan, ilanın istediği becerileri bulur ve ilana özel CV yazar. Sonucu sayıyla gösterir: `ATS 54 -> 71 · eklenen: Docker · eksik: AWS`. Eksik beceri uydurulmaz, Hayat Belgende yoksa eklenmez.
 4. **Başvur**: başvuru sayfasını açar, eklenti formu doldurur. Gönder düğmesine sen basarsın, sonra uygulamada **Başvurdum**'a basarsın.
@@ -17,20 +17,27 @@ Yanında **teknokent e-postası**: profiline uyan teknokent firmalarına kısa e
 
 Durum uygulamada tutulur. Claude Desktop sohbeti ilanı, puanı ve paketi araçlarla okur, bağlam taşımak zorunda kalmaz. Kodla yapılabilen her iş kodla yapılır, yapay zeka yalnız yazı için kullanılır.
 
-Her kullanıcı kendi yapay zeka hesabını bağlar. Kullanıcıların verisi birbirinden ayrıdır.
+Kendi yapay zeka hesabını bağlarsın. Verilerin bilgisayarındaki uygulama veri dizininde tutulur.
 
 ## 2. Kurulum
 
-Hazır sunucu davetle çalışır. Davet kodunu sunucuyu işleten kişiden iste. Kod tek kullanımlıktır ve 7 gün geçerlidir. Aşağıda `<alan>` sunucunun adresidir.
+Linux masaüstünde `uv`, Node.js 20+, npm ve Chrome, Edge ya da Chromium gerekir. Depo dizininde:
 
-1. **Uygulamayı aç**: Chrome ya da Edge'de `https://<alan>` adresini aç. **Kayıt ol** ekranında davet kodu, e-posta, ad ve en az 8 karakterlik şifreyle hesap aç.
-2. **Uygulamayı yükle**: adres çubuğunun sağındaki yükle simgesine bas. Menüden de olur: **Kaydet ve paylaş > Uygulamayı yükle**. Uygulama kendi penceresinde açılır.
-3. **Eklentiyi kur**: `https://<alan>/indir/eklenti.html` sayfasından zip'i indir, adımlar sayfada ve [extension/README.md](extension/README.md) dosyasında. Yan panelde sunucu adresi, e-posta ve şifreyle giriş yap.
-4. **Claude Desktop'a bağla**: Claude Desktop'ta **Settings > Connectors > Add custom connector**, adres `https://<alan>/mcp`, OAuth alanları boş. Açılan izin sayfasında uygulama şifrenle gir, **İzin ver**. Uygulamadaki **Claude Desktop'a bağla** ekranı adresi kopyalar ve bağlantı durumunu gösterir.
+```bash
+make install-local
+make run-local
+```
+
+`make install-local` Python bağımlılıklarını ve Chromium'u indirir, web uygulamasını ve eklentiyi derler, uygulama menüsüne ve varsa masaüstüne kısayol ekler. Önce değişiklikleri görmek için `bash scripts/local/install.sh --dry-run` kullanabilirsin. Kurulum bağımlılıkları indirmek için internet kullanır, uzak bir sunucuya dağıtım yapmaz.
+
+1. **Uygulamayı aç**: menüdeki veya masaüstündeki **TechParkHunter** kısayoluna bas. Arka uç yalnız `127.0.0.1` üzerinde açılır. Varsayılan port `8765`, doluysa sonraki boş porttur. Kayıt, şifre ve davet kodu gerekmez.
+2. **Pencereyi kullan**: Chrome/Edge/Chromium ayrı uygulama penceresinde açılır. Pencere kapanınca başlatıcının açtığı arka uç durur. Normal tarayıcıya düşerse başlatıcı terminalini `Ctrl+C` ile kapat.
+3. **Eklentiyi kur**: uygulama adresinin sonuna `/indir/eklenti.html` ekle. Zip'i indirip aç, `chrome://extensions` veya `edge://extensions` ekranında **Geliştirici modu > Paketlenmemiş yükle** ile klasörü seç. Yan panelde aynı yerel uygulama adresini kullan. Port değiştiyse adresi güncelle.
+4. **Claude Desktop'a bağla**: uygulamadaki **Claude Desktop'a bağla** ekranından yerel bağlantıyı kur. Bu işlem `claude_desktop_config.json` dosyasına `techparkhunter` stdio MCP girdisini ekler, mevcut dosyayı önce yedekler ve diğer girdileri korur. Ardından Claude Desktop'u tamamen kapatıp yeniden aç. Uzak bağlayıcı URL'si ve OAuth gerekmez.
 5. **Sağlayıcılar**: uygulamanın kendi yazı işleri için bir yapay zeka hesabı bağla.
    - Claude: **CLI / abonelik** seçip kendi bilgisayarında `claude setup-token` çıktısını yapıştır ya da console.anthropic.com API anahtarı gir.
    - OpenAI: platform.openai.com API anahtarı. Gemini: aistudio.google.com API anahtarı.
-   - Anahtar sunucuda şifreli saklanır, bir daha gösterilmez. **Bağlantıyı dene** ile kontrol et.
+   - Anahtar bilgisayarındaki sır kasasında şifreli saklanır, bir daha gösterilmez. **Bağlantıyı dene** ile kontrol et.
 6. **Hayat Belgesi**: kendini anlatan metni ve belgelerini `.md`, `.txt` ya da `.pdf` olarak yükle. CV ve ön yazı yalnız buradaki gerçekleri kullanır.
 7. **Başvuran bilgileri**: ad, e-posta, şehir gibi form alanları ve CV başlığı buradan gelir.
 8. **CV.pdf**: bugünkü CV'ni PDF olarak yükle. ATS temel puanı bu dosyadan hesaplanır, "puanı arttır" adımı bu temelin üstüne ekler. Yüklemezsen temel puan Hayat Belgesinin tamamından hesaplanır ve gerçek CV'ni temsil etmez.
@@ -68,89 +75,32 @@ Bunlar kodla ve testle korunur:
 - Aynı ilana ya da aynı firmaya daha önce başvurduysan uyarı çıkar.
 - API anahtarları ve şifreler yapay zekaya gönderilmez, günlüğe yazılmaz.
 
-## 5. Kendi sunucunu kurmak
+## 5. Yerel veriler ve yedekleme
 
-### Gereksinimler
+- Linux veri dizini: `${XDG_DATA_HOME:-~/.local/share}/techparkhunter`. `DATA_DIR` ile başka dizin seçilebilir. Gerçek çalışma adresi bu dizindeki `server.json` dosyasındadır.
+- İsteğe bağlı ayarlar `backend/.env.example` içinde açıklanır. Temel kurulum için `.env` oluşturmak gerekmez.
+- Sır kasası anahtarı ayarlanmamışsa veri dizinindeki `secret.key` dosyasında yalnız sahibinin okuyabildiği izinlerle üretilir. Bu dosyayı kaybetme veya yeniden üretme.
+- Yedek almadan önce uygulamayı kapat. Veri dizinini ve ana anahtarı güvenli, bilgisayar dışında bir yere yedekle. `backend/.env` kullanıyorsan onu da güvenle sakla. Sırları depoya ekleme veya asistana gönderme.
+- Eski sunucudan önceden indirilmiş `data.tar.gz` yedeğini içeri almak için uygulama kapalıyken:
 
-- 80 ve 443 portları açık bir Linux sunucu. ARM64 ve x86 çalışır.
-- Docker ve Docker Compose.
-- Bir alan adı. Alan adın yoksa sunucu IP'sini tireli yazıp sslip.io kullan: `203.0.113.10` için `203-0-113-10.sslip.io`. Caddy sertifikayı kendisi alır.
-- Yerel makinede git, ssh, rsync, Node.js ve npm. `deploy/sync.sh` web uygulamasını ve eklentiyi yerelde derler.
-
-### Ayarlar
-
-Sunucuda depo `~/techparkhunter` dizininde durur. İlk kez:
-
-```bash
-git clone <depo-adresi> ~/techparkhunter
-cd ~/techparkhunter
-cp backend/.env.example backend/.env
-echo "DOMAIN=<alan>" > deploy/.env
-python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
-```
-
-`backend/.env` içinde:
-
-| Anahtar | Değer |
-|---|---|
-| `TPH_MASTER_KEY` | Yukarıdaki komutun çıktısı. Sır kasasının anahtarı. Sunucu dışında yedekle, kaybedersen kayıtlı API anahtarları çözülemez. |
-| `AUTH_REQUIRED` | `true` |
-| `ALLOWED_ORIGINS` | `https://<alan>`. Virgülle birden fazla adres yazılabilir. |
-| `MCP_PUBLIC_URL` | `https://<alan>`, sonda `/` yok. Claude Desktop bağlantısı bunu kullanır. |
-| `TPH_SETUP_CODE` | İsteğe bağlı. Boşsa kurulum kodu otomatik üretilir. |
-| `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` | İsteğe bağlı. Kullanıcılar bunu uygulamadan da girebilir. |
-
-`DATA_DIR` ve `DATABASE_URL` satırlarını sil ya da yoruma al. Boş kalırlarsa compose Dockerfile'daki değerleri boşla ezer.
-
-### Yayına alma
-
-Yerel makineden, değişiklikler commit edildikten sonra:
-
-```bash
-TPH_SSH=<kullanici>@<alan> TPH_SSH_KEY=~/.ssh/anahtar deploy/sync.sh
-```
-
-Betik commit edilmiş HEAD'i, derlenmiş web uygulamasını ve eklentiyi gönderir, sunucuda `docker compose up -d --build` çalıştırır ve `https://<alan>/health` adresinin `{"status":"healthy"}` döndüğünü kontrol eder. `.env` dosyaları ve veriler gönderilmez.
-
-### İlk kullanıcı ve davetler
-
-1. `https://<alan>` adresini aç. İlk hesap yönetici olur ve kurulum kodu ister.
-2. Kurulum kodunu sunucuda oku:
-   ```bash
-   cd ~/techparkhunter/deploy && docker compose exec api cat /app/data/setup_code.txt
-   ```
-   Kod API günlüğünde de `KURULUM KODU` satırında görünür. Kurulum bitince dosya silinir.
-3. Davet: kenar çubuğunda **Arkadaşlar** ekranından oluştur. API karşılığı `POST /api/admin/invites`.
-
-### Yedekleme
-
-- Sunucu her gece kullanıcı başına otomatik yedek alır, son 7'yi tutar.
-- Yerel makineye çekmek için:
   ```bash
-  TPH_SSH=<kullanici>@<alan> TPH_SSH_KEY=~/.ssh/anahtar deploy/pull_backup.sh
+  cd backend
+  uv run python ../scripts/local/import_server_backup.py /yol/data.tar.gz
   ```
-  Yedek `~/TechParkHunter-yedek/sunucu/<tarih>/` altına gelir, son 14 kalır. Sırlar yedeğe girmez.
-- `TPH_MASTER_KEY` değerini ayrıca sakla.
+
+  İşlem mevcut yerel veriyi önce zaman damgalı yedekler. İçe aktarma bir veri değişikliğidir, önce mevcut yedeğini doğrula. Uzak sunucuya bağlanmaz. Şifreli sırlar için eski ana anahtarı güvenle koru.
 
 ## 6. Yapay zeka asistanına kurdurmak
 
-Asistana yapıştırabileceğin istemler:
+Asistana yapıştırabileceğin istem:
 
 ```text
-Bu repoyu oku ve AGENTS.md'ye uy. Hazır sunucuda masaüstü uygulamasını, eklentiyi ve Claude Desktop bağlantısını kurmama yardım et.
+Bu repoyu oku ve AGENTS.md'ye uy. TechPark Hunter'ı bu Linux bilgisayarda make install-local ile kurmama, masaüstü kısayolunu, eklentiyi ve yerel Claude Desktop MCP bağlantısını doğrulamama yardım et. Uzak sunucuya bağlanma.
 ```
 
-```text
-Bu repoyu oku ve AGENTS.md'ye uy. TechPark Hunter'ı kendi Linux sunucuma kur ve ilk yönetici hesabını açmama yardım et.
-```
+Asistan yerel bağımlılıkları kontrol eder ve çalıştıracağı komutun neyi değiştirdiğini açıklar. API anahtarını asistana verme, uygulamada kendin gir. Claude Desktop yapılandırmasını değiştirmeden ve yedek içeri aktarmadan önce onayını alır.
 
-Asistan senden şunları ister:
-
-- Hazır sunucu için: sunucu adresi, davet kodu, kullanacağın e-posta.
-- Kendi sunucun için: sunucu IP'si ya da alan adı, SSH kullanıcısı ve anahtar dosyasının yolu.
-- Yapay zeka anahtarını asistana verme. Anahtarı uygulamada kendin gir.
-
-Asistan şunları yapmaz: senin yerine başvuru göndermez, şifre ya da API anahtarını dosyaya ve sohbete yazmaz, sorulmadan hesap ayarı değiştirmez, `TPH_MASTER_KEY` değerini yedeklemeden yeniden üretmez.
+Asistan senin yerine başvuru göndermez, şifre veya API anahtarını sohbete yazmaz, sorulmadan hesap ayarı değiştirmez ve mevcut sır kasası anahtarını yeniden üretmez.
 
 ## 7. Geliştirme
 
@@ -160,13 +110,13 @@ Asistan şunları yapmaz: senin yerine başvuru göndermez, şifre ya da API ana
 | `web/` | Expo web uygulaması, masaüstü |
 | `engine/` | Form doldurma motoru, TypeScript |
 | `extension/` | Chrome/Edge eklentisi, WXT |
-| `deploy/` | Docker, Caddy ve yayın betikleri |
+| `scripts/local/` | Yerel kurulum, başlatıcı ve yedek içeri aktarma |
 | `docs/` | API sözleşmesi, tasarım ve geliştirme notları |
 
 Yerelde çalıştırma, `make dev` ikisini birlikte başlatır:
 
 ```bash
-cd backend && uv sync && AUTH_REQUIRED=false uv run uvicorn app.main:app --reload --port 8000
+cd backend && uv sync && uv run uvicorn app.main:app --reload --port 8000
 cd web && npm install && npx expo start --web
 ```
 
@@ -183,10 +133,10 @@ Ayrıntılar: [docs/api_contract.md](docs/api_contract.md), [docs/gelistirme.md]
 
 ## 8. Sorun giderme
 
-- **"Sunucuya bağlanılıyor" yazısında kalıyor**: tarayıcıda `https://<alan>/health` adresini aç. Açılmıyorsa sunucu kapalıdır.
-- **"Uygulamayı yükle" görünmüyor**: Chrome ya da Edge kullan ve adresin `https://` ile başladığını kontrol et.
-- **Claude Desktop bağlanamıyor**: `https://<alan>/.well-known/oauth-protected-resource/mcp` adresini aç. JSON dönmeli ve `resource` alanı `https://<alan>/mcp` olmalı. Değilse sunucudaki `MCP_PUBLIC_URL` yanlıştır.
-- **Eklenti formu doldurmuyor**: eklenti yan panelinde giriş yaptığını ve sunucu adresinin doğru olduğunu kontrol et, sonra sayfayı yenile.
+- **"Sunucuya bağlanılıyor" yazısında kalıyor**: uygulamayı kısayoldan yeniden aç. Veri dizinindeki `server.json` gerçek adresi, `techparkhunter.log` başlangıç hatasını gösterir. Yerel adresin `/health` yolunu kontrol et.
+- **Masaüstü kısayolu yok**: depo dizininde `make install-local` çalıştır. Bu kurulum Linux içindir, Android/iOS paketi oluşturmaz.
+- **Claude Desktop bağlanamıyor**: uygulamadaki bağlantı ekranından yapılandırma yolunu ve durumunu kontrol et. Claude Desktop'u tamamen kapatıp yeniden aç. Geçersiz JSON dosyası otomatik ezilmez, önce dosyayı yedekleyip düzelt.
+- **Eklenti formu doldurmuyor**: yan paneldeki adresin çalışan yerel uygulamayla aynı olduğunu kontrol et. Port değiştiyse güncelle ve başvuru sayfasını yenile.
 - **ATS puanı artmıyor**: CV.pdf yüklü mü bak. Eksik beceri Hayat Belgende yoksa eklenmez, biliyorsan Hayat Belgene sen ekle.
 - **Claude kullanım sınırı doldu**: abonelik sınırı açılana kadar uygulamanın yapay zeka işleri durur, mesajda açılış saati yazar. Bekle ya da Sağlayıcılar'dan başka bir sağlayıcı ekle.
-- **Indeed sunucudan sonuç vermiyor**: Indeed veri merkezi IP'lerini engeller. Indeed iş alarmını e-postayla kur, Kaynaklar ekranı adımları gösterir.
+- **Indeed sonuç vermiyor**: kaynak erişimi engellenmiş olabilir. Indeed iş alarmını e-postayla kur, Kaynaklar ekranı adımları gösterir.

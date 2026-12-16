@@ -1,8 +1,15 @@
-Expo web app, desktop only. It runs in Chrome or Edge and installs as a PWA. There is no Android or iOS build.
+Expo web app, desktop only. The local launcher opens it in a Chrome/Edge/Chromium desktop app window, served by the loopback backend. There is no Android or iOS build.
 
 ## Expo has changed, check the docs
 
 Expo ships breaking changes every SDK release. Before touching an Expo or React Native API, read the `expo` major in `package.json` and fetch `https://docs.expo.dev/versions/v<major>.0.0/`. For anything else start from https://docs.expo.dev/llms.txt.
+
+## Local runtime
+
+- `make install-local` builds `web/dist`; `make run-local` starts the local backend and app window. Run these from the repository root.
+- The backend serves the exported app on the same origin. Use the running origin, not a hardcoded backend port or remote address. Default port 8765 can change when occupied.
+- Local use has no registration, invite, login or remote OAuth connector. Claude Desktop uses local stdio MCP configured through the app. Preserve the user approval step before changing its configuration.
+- Development uses `npx expo start --web` with the local backend. Do not restore a remote-server requirement in UI text or connection setup.
 
 ## Rules
 
@@ -20,4 +27,4 @@ npx expo export -p web --output-dir dist --clear
 grep -lqF '"./_layout.tsx"' dist/_expo/static/js/web/entry-*.js && echo routes-ok
 ```
 
-The export is green only when `routes-ok` prints. A bundle without the `"./_layout.tsx"` marker has an empty router and serves a blank page. `deploy/sync.sh` runs the same check and stops the release. Delete `dist/` afterwards.
+The export is green only when `routes-ok` prints. A bundle without the `"./_layout.tsx"` marker has an empty router and serves a blank page. Verify this marker for local exports too. Delete `dist/` afterwards.

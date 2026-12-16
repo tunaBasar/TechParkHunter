@@ -1,6 +1,6 @@
 # AGENTS.md
 
-TechPark Hunter: a multi-user job search and application assistant. A FastAPI server, an Expo web app installed as a desktop app (PWA) and connected to Claude Desktop over MCP, a form-filling engine and a Chrome/Edge extension. User-facing text is Turkish. Human docs: [README.md](README.md).
+TechPark Hunter: a local desktop job search and application assistant. A loopback-only FastAPI backend, an Expo web app opened in a desktop browser window and connected to Claude Desktop over local stdio MCP, a form-filling engine and a Chrome/Edge extension. User-facing text is Turkish. Human docs: [README.md](README.md).
 
 ## Map
 
@@ -10,7 +10,7 @@ TechPark Hunter: a multi-user job search and application assistant. A FastAPI se
 | `web/` | Expo web app, desktop only. Read `web/AGENTS.md` before editing. |
 | `engine/` | Form-filling engine, TypeScript. Injected by the extension. |
 | `extension/` | MV3 extension, WXT. |
-| `deploy/` | Docker Compose, Caddy, `sync.sh`, `pull_backup.sh`. |
+| `scripts/local/` | Linux installer, desktop launcher and existing backup import. |
 | `docs/api_contract.md` | API contract. Read before touching any endpoint. |
 | `docs/gelistirme.md` | Make targets, adding a technopark site, Claude Desktop and its MCP tools. |
 | `docs/agents/WORKER_RULES.md` | Internal rules for the maintainer's own worker agents. Read it when you change product code. |
@@ -22,9 +22,11 @@ cd backend && uv sync && uv run pytest -q
 cd web && npm install && npx tsc --noEmit && npx jest
 cd engine && npm install && npm test
 cd extension && npm install && npm test && npm run typecheck
-cd backend && AUTH_REQUIRED=false uv run uvicorn app.main:app --reload --port 8000
+make install-local
+make run-local
+cd backend && uv run uvicorn app.main:app --reload --port 8000
 cd web && npx expo start --web
-bash -n deploy/*.sh
+bash -n scripts/local/install.sh scripts/local/techparkhunter
 ```
 
 Every change ends with the tests of the touched package green.
@@ -38,41 +40,27 @@ These protect real people's job applications and accounts. They hold in code, te
 3. **Fake people only.** Examples, fixtures and docs use a fake person such as Deniz Yılmaz, `deniz@example.com`. Real CVs, life documents, application history, emails, phone numbers and addresses never enter the repo. `backend/data/**` and `.env` files are gitignored, keep them so.
 4. **Secrets stay in the vault.** API keys, tokens, passwords and `TPH_MASTER_KEY` never go to an AI prompt, a log line, a commit or the chat transcript. Ask the user to type secrets into the app or into `.env` themselves.
 5. **Ask before changing a user's account.** Settings, providers, search schedule, sources, deleting data or users: describe the change and wait for a yes.
-6. **Multi-user product.** Every per-person value (city, salary, target roles, excluded companies, writing style, server address of one person) comes from that user's settings or Search Profile. Hardcode none of it.
+6. **User-owned settings.** Every per-person value (city, salary, target roles, excluded companies, writing style, server address of one person) comes from that user's settings or Search Profile. Hardcode none of it.
 7. **Facts come from the Life Document.** Generated CVs and cover letters use only what the user's Hayat Belgesi says. Invent nothing.
 
 ## Helping a user install
 
-Find out which path first: the **ready server** run by the maintainer, or **their own server**. The product runs on a desktop in Chrome or Edge. README section 2 is the source of truth for the steps.
+The supported installation path is a Linux desktop with a local backend. README section 2 is the source of truth. No remote server, domain, invite, registration, SSH or OAuth connector is required.
 
-### Ready server
+1. Check `uv`, Node.js 20+, npm and Chrome/Edge/Chromium locally. Explain that `make install-local` installs dependencies, builds web and extension artifacts and writes local desktop shortcuts. Preview with `bash scripts/local/install.sh --dry-run` when needed.
+2. Run `make install-local` after installation approval, then `make run-local` or open the TechParkHunter shortcut. The launcher binds only to `127.0.0.1`, starting at port 8765 and selecting another free port if necessary. Read the actual URL from `DATA_DIR/server.json`, never assume the port is fixed.
+3. Use the running app's `/indir/eklenti.html` page to install the unpacked Chrome/Edge extension. Its backend address must match the running local app. No login is required.
+4. Explain that the app's Claude Desktop connection screen updates `claude_desktop_config.json` with a local stdio MCP entry, backing up an existing file and preserving unrelated entries. Ask before changing that configuration. Fully restart Claude Desktop afterwards. Entry point: `python -m app.mcp.stdio` in the backend environment.
+5. Walk through README section 2: providers, Life Document, applicant information, CV.pdf, Search Profile and plan, sources. Users type their own provider secrets into the app. Ask before changing account settings.
+6. Done when the desktop app opens, the user presses **Ara** and sees progress, and Claude Desktop lists jobs with local tools.
 
-Ask for: the server address, the invite code, the email they want to use.
+### Local data and safety
 
-1. Open `https://<domain>` in Chrome or Edge, register with invite code, email, name and a password of at least 8 characters.
-2. Install the app: address bar install icon, or menu **Kaydet ve paylaş > Uygulamayı yükle**.
-3. Extension from `https://<domain>/indir/eklenti.html`, per `extension/README.md`.
-4. Claude Desktop: **Settings > Connectors > Add custom connector**, URL `https://<domain>/mcp`, OAuth fields empty, then sign in on the consent page. The user types their own password.
-5. Walk through README section 2 in order: Sağlayıcılar, Hayat Belgesi, Başvuran bilgileri, CV.pdf, Arama Profili and Arama planı, Kaynaklar. The user types API keys and tokens into the app. CV.pdf matters: the ATS base score comes from it.
-6. Done when the user presses **Ara** on Bugün and sees progress, and Claude Desktop lists today's jobs through the connector.
-
-### Own server
-
-Ask for: server IP or domain, SSH user, path to their SSH key file. Never ask for the key contents.
-
-1. Server: Docker installed, ports 80 and 443 open, repo cloned to `~/techparkhunter`.
-2. `cp backend/.env.example backend/.env`, `deploy/.env` with `DOMAIN=`. Fill `backend/.env` per README section 5, including `MCP_PUBLIC_URL`. Remind the user to back up `TPH_MASTER_KEY` off the server. Delete empty `DATA_DIR` and `DATABASE_URL` lines.
-3. From the user's machine: `TPH_SSH=user@host TPH_SSH_KEY=<key path> deploy/sync.sh`. Done when it prints `Tamam: https://<domain>`.
-4. Setup code: `cd ~/techparkhunter/deploy && docker compose exec api cat /app/data/setup_code.txt`. The first account becomes admin.
-5. Invites from **Arkadaşlar** in the app sidebar.
-6. Continue with the ready server steps.
-
-### Before each step
-
-- Show the command and what it changes. Run commands that touch a remote server or a user account only after the user agrees.
-- `deploy/sync.sh` ships the committed HEAD only. Commit only when the user asks.
-- Regenerating `TPH_MASTER_KEY` makes every stored secret unreadable. Keep the existing one.
+- Linux data defaults to `${XDG_DATA_HOME:-~/.local/share}/techparkhunter`, overridable by `DATA_DIR`. Optional environment settings are documented in `backend/.env.example`.
+- Preserve the existing vault key. Without an explicit `TPH_MASTER_KEY`, it is generated as `secret.key` in the data directory. Back it up securely with the data. Never print it or include it in prompts.
+- Import only an already available local backup, with the app stopped and user approval: `cd backend && uv run python ../scripts/local/import_server_backup.py /path/data.tar.gz`. The importer backs up existing local data first. Do not contact a remote host to retrieve a backup without a separate request and approval.
+- Show commands and their effects before installation or user-data changes. Keep work local. Git writes require an explicit user request.
 
 ## Troubleshooting
 
-README section 8 covers a stuck "Sunucuya bağlanılıyor", the install button, the Claude Desktop connector, the extension, ATS scores that stay flat, the Claude usage limit and Indeed blocking server IPs. Health check: `curl -fsS https://<domain>/health` returns `{"status":"healthy"}`.
+README section 8 covers local startup, shortcuts, stdio MCP, extension addresses and ATS scores. Inspect `server.json` and `techparkhunter.log` in the data directory. Health checks use the actual loopback URL plus `/health`. The desktop-window launcher stops the backend it started when that window closes. If it falls back to a normal browser, stop the launcher process explicitly.
