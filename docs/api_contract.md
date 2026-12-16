@@ -34,23 +34,21 @@ güncellenir. Tüm uç noktalar `/api` altında, JSON, `Authorization: Bearer
 | GET | `/api/applications?grouped=1` | normalize şirket adına göre gruplar: `[{company, positions[], channels[], status (en ileri), stage (en ileri aşama), first_applied_at, last_applied_at, count, items[]}]` |
 | POST | `/api/push/subscribe` | Web Push aboneliği kaydeder |
 | GET | `/api/push/vapid-key` | açık VAPID anahtarı |
-| POST | `/api/push/devices` | `{token, platform: "android"\|"ios", app_version}` mobil FCM cihaz kaydı (upsert) |
-| DELETE | `/api/push/devices/{token}` | cihazı siler |
-| PUT | `/api/push/fcm` | Firebase hizmet hesabı JSON'u (gövde doğrudan JSON; `type=service_account`, `project_id`, `private_key` zorunlu). SecretStore `fcm_service_account`; geri döndürülmez. 400 geçersizse |
-| DELETE | `/api/push/fcm` | hizmet hesabını siler |
-| GET | `/api/push/status` | `{web_push, fcm_configured, fcm_project_id, devices: [{platform, app_version, created_at, last_seen}]}` (token dönmez) |
+| — | `/api/push/devices`, `/api/push/fcm` (FCM, Android) | kaldırıldı 2026-12-16 |
+| GET | `/api/push/status` | `{web_push: true}` |
 | GET | `/api/notifications?since=&limit=` | bildirim kutusu `[{id, title, body, url, created_at, read_at}]`, yeniden eskiye; `since` ISO zaman (>), `limit` 1-200 (50) |
 | POST | `/api/notifications/read` | `{ids: []}` -> `{updated}` |
-| GET | `/api/app/version` | Tek APK: `{version, apk_url, notes, published_at}`; `APK_DIR/latest.json` yoksa `{version: null}`. Eski istemci uyumu için yanıtta ayrıca `apk_url_notify` (= apk_url), `variant: "notify"` ve `notify: {version, apk_url, notes}` (aynı değerler) döner. `?variant=` yok sayılır (400 yok). `latest.json` içindeki eski `notify` bloğu ve `apk_url_notify` okunmaz. Giriş gerekir. APK `/indir/<dosya>` altından iner |
+| — | `/api/app/version` (APK) | kaldırıldı 2026-12-16 |
 
-`send_push(title, body, url)` her çağrıda `notifications`'a yazar, Web Push ve FCM'e (hizmet hesabı varsa) ayrı ayrı yollar; biri bozuksa diğeri etkilenmez. FCM'de UNREGISTERED/NOT_FOUND/INVALID_ARGUMENT cevabı veren token silinir. `url` uygulama içi yoldur (`/ilan/{id}`, `/canli/{id}`, `/onay`).
+`send_push(title, body, url)` her çağrıda `notifications`'a yazar ve Web Push ile yollar (FCM kaldırıldı 2026-12-16). `url` uygulama içi yoldur (`/ilan/{id}`, `/canli/{id}`, `/onay`).
 
 Ayar anahtarları (varsayılanlar): `ai_eval_threshold` (40),
 `outreach_threshold` (70), `daily_invite_limit` (10), `daily_email_limit` (10),
 `cv_retention_days` (30), `collect_times` (["08:30", "13:30", "19:30"]),
-`phone_cv_cache` (10, istemcide uygulanır), `search_schedule` ({"enabled": false, "times": ["09:00"]}, bkz.
+`search_schedule` ({"enabled": false, "times": ["09:00"]}, bkz.
 "Arama çalışmaları"). `collect_times` artık zamanlayıcıda kullanılmaz (geriye uyum için okunur/yazılır).
-`auto_packet_daily_limit` kaldırıldı: PUT'ta gelirse yok sayılır (400 değil), GET'te dönmez.
+`auto_packet_daily_limit` kaldırıldı: PUT'ta gelirse yok sayılır (400 değil), GET'te dönmez. Aynısı (kaldırıldı 2026-12-16): `easy_apply_enabled`,
+`easy_apply_daily_limit`, `easy_apply_min_interval_sec`, `easy_apply_remaining_today`, `batch_auto_submit`, `phone_cv_cache`, `live_idle_minutes`.
 
 ### Çok kullanıcı (Faz A)
 
@@ -64,9 +62,7 @@ Ayar anahtarları (varsayılanlar): `ai_eval_threshold` (40),
   isteği yapan kullanıcıyı kapsar. Kişiye özel varsayılan yok: yeni hesapta Arama Profili,
   Hayat Belgesi ve başvuran bilgileri boştur; ana firma listesi ve ortak ilanlar gelir.
 - Sırlar (`/api/secrets`, yapay zeka anahtarları, Gmail uygulama şifresi) kullanıcı başınadır.
-  Sunucu düzeyi FCM hizmet hesabı ortaktır: `PUT/DELETE /api/push/fcm` yönetici olmayana **403**.
-  Push cihazları ve bildirimler kullanıcı başına; aynı cihaz belirteci başka hesapta
-  kaydedilirse eski hesaptan düşer.
+  Web Push abonelikleri ve bildirimler kullanıcı başına (FCM kaldırıldı 2026-12-16).
 - Canlı görünüm: oturumlar sahibine bağlıdır; başkasının oturumu HTTP'de 404, WebSocket
   `?token=` ile 4404 (geçersiz belirteç 4401). Tek tarayıcı kilidi globaldir: başka kullanıcının
   açık canlı oturumu varken yeni oturum 409.
@@ -254,7 +250,37 @@ eklenmiştir. İlan özetinde `ats.signals` (bilgi amaçlı işaretler) vardır;
 | PUT | `/api/jobs/sources/{id}` | aç/kapat, sorgular |
 | GET | `/api/alerts` | önerilen ve aktif iş alarmları |
 | POST | `/api/alerts/{id}/approve` / `reject` | alarmı kur / reddet. Yanıt güncel alarm satırı, tek nesne: `{id, site, query, location, status, reason, last_error, created_at, updated_at}`. `approve` sitede kurmayı dener: başarılıysa `status` `active`, kurulamazsa `approved` kalır ve `last_error` dolar (`needs_login: ...`, `kurulamadı: ...` ya da kurulum kapalıysa açıklama), yani HTTP 200 olsa da `status`'a bakılmalı. `reject` `rejected` yapar. Bilinmeyen id 404, uygun olmayan durum 409 (`active` alarm reddedilemez, `rejected`/`active` olan onaylanamaz). Tutarsızlık notu: `GET /api/alerts` `{"alerts": [...]}` sarmalıyıcı döner, `GET /api/knowledge/suggestions` ise düz dizi |
-| GET | `/api/companies...` | mevcut teknokent uç noktaları |
+| — | `/api/companies...`, `/api/scrape/...` | kaldırıldı 2026-12-16 (teknokent: `/api/campaign/*`) |
+
+### ATS biçimi (`ats`, v2, 2026-12-16)
+
+Her ilanın `ats` alanı (0 token, kodla hesaplanır):
+
+```json
+{"v": 2, "lang": "en",
+ "base": {"score": 70, "source": "cv_pdf", "matched": ["java"], "matched_labels": ["Java"],
+          "missing_in_cv_but_in_inventory": ["docker"], "missing_entirely": ["kubernetes"],
+          "signals": [], "flags": [], "...": "AtsResult alanları"},
+ "potential": {"score": 93, "addable": ["docker", "kafka"], "addable_labels": ["Docker", "Apache Kafka"]},
+ "missing": {"skills": ["kubernetes"], "labels": ["Kubernetes"]},
+ "packet": {"score": 93, "added": ["docker", "kafka"], "added_labels": ["Docker", "Apache Kafka"],
+            "still_missing": [], "still_missing_labels": [], "missing_labels": ["Kubernetes"],
+            "matched": ["docker", "java", "kafka"], "lang": "en", "ai_calls": 1},
+ "tailored": "base ile aynı (eski istemciler için, kullanımdan kalkacak)"}
+```
+
+- `base`: kullanıcının gerçek CV'si. `source: "cv_pdf"` (yüklediği `profile/cv.pdf` metni) ya da yoksa
+  `"inventory"` (CV envanterinin tamamı).
+- `potential`: kişide (envanter + Hayat Belgesi) olan, temel CV'de olmayan ve ilanın istediği beceriler eklenirse puan.
+- `missing`: ilanın istediği, kişide hiç olmayan beceriler. Asla eklenmez ("Hayat Belgende yok").
+- `packet`: yalnız paket üretilince; gönderilecek CV metninin puanı. `ai_calls` paket CV yazımındaki yapay zeka
+  çağrısı (hedef ≤ 2, şu an 1); geri dönük puanlanan eski paketlerde `null`.
+- `ats_score` = `packet.score` varsa o, yoksa `base.score`. Yeniden toplama `packet`'i korur.
+- İlan özetine (liste ve detay `ats`) eklenenler: `base_source`, `potential_score`, `addable`, `packet_score`,
+  `added`; `score` = `ats_score`, `missing` = `missing.labels`. MCP `get_job`/`search_jobs` aynı alanları döner.
+- Geri dönük: sunucu açılışında `ats.v != 2` olan ilanlar ve puansız hazır paketler yapay zekasız yeniden
+  hesaplanır (idempotent). Elle: `uv run python -m scripts.rescore_ats [--apply] [--force] [--user N]`.
+- İlan ayrıştırma: satır içi "Nice to have: X, Y" / "Preferred: …" / "Tercihen: …" tercih sayılır.
 
 ## Başvuru paketi ve canlı görünüm (`apply`, Faz 3)
 
@@ -267,17 +293,11 @@ eklenmiştir. İlan özetinde `ats.signals` (bilgi amaçlı işaretler) vardır;
 | GET/PATCH | `/api/packets/{id}` | görüntüle / `{cover_letter?, answers?}` düzenle (doğrulayıcıdan geçmez; `edit_warnings` döner) |
 | GET | `/api/packets/{id}/cv.pdf` | ilana özel tek sayfa CV |
 | POST | `/api/packets/{id}/applied` | kullanıcı başvurduğunu bildirir (otomatik algılama da var) |
-| GET | `/api/live/sites` | `[{"site":"linkedin","label":"LinkedIn","login_url":"https://www.linkedin.com/login","cookie_urls":["https://www.linkedin.com"],"remote_login":true,"note":""}, ...]` (linkedin, indeed, kariyernet, youthall, secretcv). Ek alanlar (Faz B1): `server_reachable` (indeed false), `phone_collect` (indeed true), `check`: `"server"` (sunucu tarayıcısı kontrol eder: linkedin `/feed`, youthall `/tr/youth/applications/`) \| `"phone"` (yalnız telefon: indeed) \| `"none"` (robots.txt'e uyan güvenilir kontrol adresi yok: kariyernet, secretcv). `remote_login:false` ise sunucu tarayıcısından giriş desteklenmez ve `note` nedenini söyler (indeed: güvenlik kontrolü, ilanlar iş alarmı e-postalarından gelir, başvuru telefondan); diğer sitelerde `remote_login:true`, `note:""`. Kaynak: `backend/app/live/sites.py` |
-| POST | `/api/live/cookies` | `{"site","cookies":[{"name","value","url"}],"user_agent"?}` → `{"ok":true,"site","added":N,"rejected":M,"logged_in":true\|false\|null,"reason":"verified\|not_logged_in\|blocked\|no_check\|error"}` (`blocked`: site 403 verdi ya da başlıkta Cloudflare/"Security Check"/"Bir dakika" var, `logged_in` null; `no_check`: sitenin kontrol adresi yok; kontrol başarısızsa `error`; Playwright hatası/zaman aşımı/5xx'te bir kez yeniden denenir). Açık `kind=login` oturumları işlemden önce otomatik kapatılır; açık bir başvuru (`kind=apply`) oturumu varsa 409 `Açık bir başvuru oturumu var`. Yerel WebView çerezleri kalıcı tarayıcı profiline `add_cookies` ile eklenir. `url` (https) sitenin `cookie_urls` listesindeki bir adres olmalı, aksi çerez reddedilir. Bilinmeyen site / boş liste / hiç geçerli çerez yok: 400. Tarayıcı meşgul: 409 `Tarayıcı şu an meşgul, birazdan tekrar dene`. `logged_in`: oturum sayfası giriş sayfasına yönlenirse false, kontrol edilemezse null (`check` "server" olmayan sitelerde null/`no_check`). Sonuç kullanıcı DB'sine `last_check` olarak yazılır. Değerler loglanmaz/dönmez/DB'ye yazılmaz. |
-| GET | `/api/live/sites/status` | Tarayıcı açmaz. `[{"site","cookies_present":bool,"last_check":{"at","logged_in":true\|false\|null,"reason"}\|null}]` (5 site, `/sites` sırasıyla). `cookies_present`: bu kullanıcı o site için çerez aktardı ya da son kontrol girişliydi. |
-| POST | `/api/live/sites/{site}/check` | `{"site","logged_in":true\|false\|null,"reason":"verified\|not_logged_in\|blocked\|no_check\|error"}`; sunucu tarayıcısıyla kontrol, geçici hatada bir kez yeniden dener, sonucu `last_check` olarak saklar. `check:"none"` → 200 `no_check`. `check:"phone"` / `server_reachable:false` (indeed) → 409 + Türkçe açıklama. Bilinmeyen site 404, tarayıcı meşgul 409. |
-| GET | `/api/jobs/phone-sources` | `[{"site":"indeed","urls":["https://tr.indeed.com/jobs?q=...&sort=date&l=..."],"max_per_url":30}]`; kullanıcının `indeed` kaynak ayarındaki sorgu x şehirlerden (en fazla 30 adres). Sorgu yoksa `[]`. |
-| POST | `/api/jobs/ingest` | `{"site":"indeed","jobs":[{"external_id","title","company"?,"location"?,"url","description"?,"posted_at"?}]}` → `{"received","created","updated","skipped"}`. Site bilinen ve `phone_collect:true` olmalı (aksi 400); en fazla 200 ilan, alan uzunluk sınırları aşılırsa 422. `url` https ve sitenin alan adında olmalı, değilse (boş başlık, aynı istekte tekrar eden `external_id` de) `skipped`. Kayıt kaynağı `indeed_phone`, kullanıcının DB'si, ATS puanlama hattı; aynı `external_id` günceller (kullanıcı alanları korunur). |
+| — | `/api/live/*` (siteler, çerez, oturum kontrolü, check-log), `/api/jobs/phone-sources`, `/api/jobs/ingest` | kaldırıldı 2026-12-16 |
 
 Paket biçimi: `{id, job_id, status, lang, cv_path, cv_url, cv, cv_info, cover_letter, answers: [{key, question, answer, source: life_doc|profile|user}], removed: [{section, text, reasons}], warnings[], edit_warnings[], company_duplicate[], company, title, apply_url, error, user_edited, created_at, applied_at}`.
 Canlı oturumda sayfa yeni pencere/sekme açarsa (ör. "Google ile giriş") ekran akışı ve girdiler ona geçer, kapanınca önceki sayfaya dönülür. Sunucu günlüklerinde WebSocket `?token=` değeri `token=***` olarak maskelenir.
 
-Canlı oturum yöneticisi kalktı. `/api/live/cookies` açık oturumları kapatmaz ve 409 `Açık bir başvuru oturumu var` dönmez.
 Oturum durumları: `starting, filling, ready (son adımda durdu), needs_user, waiting_user (giriş), applied, closed, error`.
 Ayar: (`live_idle_minutes` ve `live_login_idle_minutes` artık etkisiz.) Paket CV'leri `data/applications/packets/` altında; başvurulmamışlar `cv_retention_days` sonunda silinir.
 
@@ -308,10 +328,10 @@ Zamanlanmış işler: `outreach_drafts` (3 saatte bir, eşik üstü ilanlar), `o
 aralıklı; LinkedIn haftalık limit/uyarı/captcha/giriş duvarında hemen durur, push gider; aynı
 adres/şirkete ikinci mail yazılmaz (outbox geçmişi + kuyruk).
 
-## Faz B: doldurma motoru, Easy Apply, URL kaydetme, oturum tazeleme (`backend-b`)
+## Faz B: doldurma motoru, URL kaydetme (`backend-b`)
 
-Hepsi kullanıcı kapsamlıdır (belirteçin sahibinin DB'si). Kod: `backend/app/apply/{fill,fill_routes,easy_apply}.py`,
-`backend/app/jobs/save_url.py`, `backend/app/live/{cookies,refresh}.py`. Yeni tablolar (`saved_answers`,
+Hepsi kullanıcı kapsamlıdır (belirteçin sahibinin DB'si). Kod: `backend/app/apply/{fill,fill_routes}.py`,
+`backend/app/jobs/save_url.py`. Yeni tablolar (`saved_answers`,
 `easy_apply_approvals`) kullanıcı DB'sinde ilk kullanımda oluşur, göç gerekmez.
 
 ### Doldurma
@@ -365,28 +385,14 @@ Kayıtlı cevaplar:
 {"job_id": "manual_1a2b3c4d5e6f", "url": "https://boards.greenhouse.io/x/jobs/1", "company": "Örnek Yazılım",
  "title": "Backend Developer", "ats": "greenhouse", "evidence": "submit_click", "via": "in_app"}
 ```
-`evidence`: `submit_click | form_submit | success_text | url_change`; `via`: `in_app | easy_apply`; `job_id` ya da `url` zorunlu (422).
+`evidence`: `submit_click | form_submit | success_text | url_change`; `via`: `in_app` (`easy_apply` kaldırıldı 2026-12-16, 422); `job_id` ya da `url` zorunlu (422).
 İlan bulunamazsa `url`'den kaynağı `observed` olan bir ilan açılır. Yanıt: `{"ok": true, "application_id": 7, "duplicate": false}`;
 aynı iş tekrar gelirse `{"ok": true, "application_id": 7, "duplicate": true}` ve yeni kayıt yok. İş ve paket `applied` olur (paket yoksa
 boş bir paket açılır), başvuru geçmişine yazılır: `channel` = `via` değeri, `notes` = `"in_app; kanıt: submit_click; ats: greenhouse"`.
 
 ### Easy Apply
 
-Ayarlar `GET/PUT /api/settings` içinde: `easy_apply_enabled` (false), `easy_apply_daily_limit` (10, PUT'ta 0-25'e sıkıştırılır),
-`easy_apply_min_interval_sec` (180, PUT'ta alt sınır 60). `GET/PUT /api/settings` yanıtına salt okunur `easy_apply_remaining_today` (bugünkü kalan hak) eklenir; PUT gövdesinde gönderilirse yok sayılır. Sayaç/aralık kodla uygulanır.
-
-`POST /api/easy-apply/approvals {"job_id"?, "url", "company"?, "title"?, "snapshot_hash"}` (hash 8-128 karakter):
-```json
-{"approval_id": "Xk3r0Pq9LmZ1aBcD", "expires_at": "2026-12-08T16:45:00+00:00"}
-```
-Süre 120 sn. Hatalar `{"detail": "..."}`: 403 mod kapalı; 409 bu ilana ya da aynı firmaya (`company_history`, hukuki ek farkı yok sayılır)
-önceden başvuruldu; 429 `{"detail": "...", "retry_after": 142}` (+ `Retry-After` başlığı) günlük sınır (gece yarısına kadar saniye) ya da
-önceki onaydan beri `min_interval` dolmadı. Kontrol sırası 403, 409, 429. Sayaç onay verilince düşer (`fill-context.easy_apply.remaining_today`).
-
-`POST /api/easy-apply/approvals/{id}/result {"snapshot_hash", "ok": true, "reason"?}` -> `ok` ise
-`{"ok": true, "application_id": 7, "duplicate": false}` (`observed` ile aynı yol, `via: "easy_apply"`, kanal `easy_apply`, ats `linkedin`);
-`ok: false` ise `{"ok": false, "application_id": null, "duplicate": false}` kayıt yazılmaz. Tek kullanımlık: ikinci çağrı 409; hash farklıysa 409
-(onay yanmaz); bilinmeyen ya da başka kullanıcının onayı 404. Sonuç, onay süresi dolduktan sonra gelse de kaydedilir (tıklama süre içindeydi).
+kaldırıldı 2026-12-16 (`/api/easy-apply/*`, ayarlar, `fill-context.easy_apply`). Gönder düğmesine her zaman kullanıcı basar.
 
 ### URL kaydetme
 
@@ -399,17 +405,7 @@ Kaynak `shared`, ATS puanlama hattına normal yoldan girer.
 
 ### Oturum tazeleme
 
-- `POST /api/live/cookies`: `expires` gelmeyen her çereze şimdi + 365 gün eklenir.
-- `POST /api/live/sites/{site}/check` yanıtı artık `cached` taşır: `{"site": "linkedin", "logged_in": true, "reason": "verified", "cached": true}`.
-  Son kontrol LinkedIn için 15 dk'dan, diğerleri için 2 dk'dan yeniyse tarayıcı açılmadan o sonuç döner (`error` sonucu önbelleğe girmez).
-  HTTP 429 -> `{"site": "linkedin", "logged_in": null, "reason": "rate_limited", "cached": false}`, yeniden deneme yok. `reason` değerlerine
-  `rate_limited` eklendi (`cookies` yanıtında da çıkabilir).
-- `GET /api/live/sites/status` öğelerine `needs_reconnect: bool` (çerez aktarılmış ya da bir zamanlar doğrulanmış ve son kontrol `not_logged_in`):
-  `{"site": "linkedin", "cookies_present": true, "last_check": {"at": "...", "logged_in": false, "reason": "not_logged_in"}, "needs_reconnect": true}`.
-- Günlük işi `session_refresh` (kullanıcı kapsamlı): `check: "server"` ve çerezi aktarılmış her site için günde en çok bir kez, kullanıcıya ve güne
-  göre sabit rastgele bir saatte (09:00-22:00). Son 20 saatte doğrulanmış kontrolü olan ya da son 24 saatte `rate_limited` alan site atlanır;
-  tarayıcı meşgulse ertelenir. Geçiş son BİLİNEN duruma göre değerlendirilir (`rate_limited`, `error`, `blocked`, `no_check` sonuçları bilinen durumu değiştirmez): doğrulanmıştan `not_logged_in`'e geçişte (her kontrol yolunda) bir kez push, `not_logged_in` tekrarlarında yok, yeniden doğrulanınca sıfırlanır: başlık "Platform bağlantısı koptu",
-  gövde "{label} bağlantısı koptu. Platformlar'dan yeniden bağlan.", url `/platformlar`.
+kaldırıldı 2026-12-16 (`session_refresh` işi ve `/api/live/*`).
 
 ## Faz C: ilan arama ve başvuru aşamaları (`backend-c`)
 
@@ -458,8 +454,7 @@ Geçersiz `stage` 400, kayıt yok ya da başka kullanıcının 404. Değişiklik
 ### Kaldırıldı (2026-12-10)
 
 Kod ve uç olarak silindi (önce 410 dönüyordu, artık 404/405): `POST /api/packets/{id}/fill`, `GET /api/live/sessions`,
-`GET|DELETE /api/live/{session_id}`, `POST /api/live/login`, WS `/api/live/{session_id}`. Kalanlar: `/api/live/cookies`,
-`/api/live/sites`, `/api/live/sites/status`, `/api/live/sites/{site}/check`.
+`GET|DELETE /api/live/{session_id}`, `POST /api/live/login`, WS `/api/live/{session_id}`. Kalan `/api/live/*` uçları da kaldırıldı 2026-12-16.
 
 ## Bugün özeti, otomatik paket, başvuru adresi (`backend-d`)
 
@@ -500,28 +495,9 @@ Mevcut kayıtlar için (sunucuda, `backend/` içinde): `uv run python -m scripts
 - Kariyer.net alarm ilanları (robots.txt `/is-ilani/` yoluna izin veriyor; alınamazsa çekilmez) ilan başına tek istekle JSON-LD'den zenginleştirilir (`app/alerts/enrich.py`). Indeed'e dokunulmaz.
 - Ön süzgeç (`app/jobs/prefilter.py`): "US Only", "must reside in ..." gibi açık bölge kısıtı olan yeni ilanlar yapay zekaya gitmeden `status=skipped`, `ai_eval={decision:"skip", prefilter:true, reason}` olur. Kabul edilen bölgeler `prefilter_allowed_regions` ayarından gelir (varsayılan Türkiye, Worldwide, Anywhere, Europe, EMEA). Belirsiz ilan süzülmez.
 
-## LinkedIn yalnız telefonda, arama planı (`search-plan`, 2026-12-09)
+## Arama planı (`search-plan`, 2026-12-09)
 
-Bu bölüm yukarıdaki eski `/api/live/cookies`, `/api/live/sites/status`, `/api/jobs/phone-sources`, `/api/jobs/ingest`
-satırlarını genişletir; çakışmada bu bölüm geçerlidir.
-
-### LinkedIn yer adları
-- Arama planı yerleri LinkedIn guest aramasına İngilizce gönderilir (`search_plan.LINKEDIN_PLACES`): Avrupa->Europe, Almanya->Germany, Türkiye->Turkey vb.; tabloda olmayan ad ASCII harfe indirilir. Indeed adresleri değişmez.
-
-### LinkedIn yalnız telefonda
-- `GET /api/live/sites`: `linkedin` -> `server_reachable:false, phone_collect:true, check:"phone"`, `note` dolu.
-- `POST /api/live/cookies` `site:"linkedin"`: çerez **saklanmaz**, tarayıcı açılmaz, doğrulama yapılmaz; her zaman 200
-  `{"ok":true,"site":"linkedin","added":0,"stored":false,"logged_in":null,"reason":"phone_only","rejected":0}`.
-  Diğer sitelerde yanıta `"stored":true` eklendi (geri kalanı aynı).
-- `POST /api/live/sites/linkedin/check`: 409 (telefonda kontrol edilir). Günlük oturum tazeleme ve "bağlantı koptu"
-  bildirimi LinkedIn için çalışmaz. `/sites/status` linkedin satırında `cookies_present:false, last_check:null,
-  needs_reconnect:false`.
-- Sunucu LinkedIn toplayıcısı (`/api/jobs/sources` `linkedin`) varsayılan kapalı; açılsa bile çalışmaz, durum
-  `{"status":"phone_only"}` ve `session:"phone_only"`.
-- Onay kuyruğu: LinkedIn davet taslağı üretilmez (taslak sonucunda `skipped`: "LinkedIn davetleri şimdilik kapalı ...").
-  Kuyruktaki `linkedin_invite` onaylanırsa `rejected[].reason` "LinkedIn davetleri şimdilik kapalı (sunucuda LinkedIn
-  oturumu yok)."; önceden onaylanmış davet gönderimde tarayıcı açılmadan `failed` + aynı `error`. Mail taslakları değişmedi.
-  LinkedIn İK araması (sunucu tarayıcısı) da yapılmaz.
+LinkedIn yalnız telefonda / `/api/live/*` / telefon adresleri: kaldırıldı 2026-12-16. Sunucu LinkedIn toplayıcısı çalışmaz (`phone_only`).
 
 ### `GET|PUT /api/search-plan`, `POST /api/search-plan/suggest`
 Plan nesnesi (kullanıcının DB'sinde, ayar `search_plan`):
@@ -542,51 +518,20 @@ Plan nesnesi (kullanıcının DB'sinde, ayar `search_plan`):
   `toptalent`, `anbeankampus`); kaynaklar açılmaz, kullanıcı Platformlar'dan açar.
 - Arama Profili kaydedilince (`PUT /api/profile/prompt`) plan `stale:true` olur; yeni PUT/suggest `stale:false` yapar.
 
-### `GET /api/jobs/phone-sources` (plan varsa)
-```json
-[{"site": "linkedin", "max_per_url": 20,
-  "detail_url_template": "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{id}",
-  "urls": ["https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=backend%20developer&location=Izmir&f_E=2%2C3&f_TPR=r604800&start=0",
-           "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=Go&location=Turkey&f_E=2%2C3&f_WT=2&f_TPR=r604800&start=0"]},
- {"site": "indeed", "max_per_url": 30,
-  "urls": ["https://tr.indeed.com/jobs?q=backend%20developer&sort=date&l=%C4%B0zmir"]}]
-```
-- Anahtar kelime x yer çiftleri, her kelime ve yer erken temsil edilecek sırada; site başına en çok 12 adres.
-- LinkedIn: `keywords`, `location` (yer adı; Türkçe/aksanlı harfler ASCII'ye indirilir: İzmir -> Izmir, Türkiye -> Turkey, çünkü LinkedIn "İzmir"i çözemeyip ABD ilanları döndürür), `f_E` (intern=1, entry=2, junior=3; virgüllü), `f_WT=2` yalnız `remote`
-  yerlerde, `f_TPR=r<gün*86400>`, `start=0`. Liste yanıtı sayfa başına 10 kart; telefon `start`'ı 10 artırarak en çok
-  2 sayfa açar (`max_per_url` 20). İlan ayrıntısı `detail_url_template`'teki `{id}` ilan kimliğiyle.
-- Indeed: `q`, `sort=date`, `l`, `fromage` (gün; yalnız 1, 3, 7, 14: pencereyi kapsayan en küçüğü, 14'ü aşarsa yok).
-  `explvl`/`remotejob` kullanılmaz (doğrulanamadı). Uzaktan yer için `l` yer adıdır.
-- **Artımlı pencere (2026-12-09):** kullanıcının son `done` arama çalışması 24 saatten yeni bittiyse pencere 1 gün
-  (LinkedIn `f_TPR=r86400`, Indeed `fromage=1`); değilse planın `posted_within_days`'i. `error`/`cancelled` çalışmalar
-  sayılmaz. Sunucu toplayıcıları (RSS/API) değişmedi.
-- **`known_ids` (ek alan, her sitede):** `["4000000002", "4000000001"]`, kullanıcının o siteden (`<site>` ve
-  `<site>_phone` kaynakları) son 30 günde ilk kez kaydettiği `external_id`'ler, yeni önce, en çok 500. Telefon bu
-  ilanların ayrıntısını çekmeden atlar. Kullanıcı başına; eski uygulamalar alanı yok sayar.
-- LinkedIn guest ucu `f_E` ve `f_WT` süzgeçlerini yok sayar (ölçüldü); adreste kalırlar ama seviye süzgeci sunucudadır:
-  plan `levels` yalnız {intern, entry, junior} içeriyorsa başlığında senior/sr/lead/staff/principal/head of/manager/
-  director/architect/vp/kıdemli/lider/müdür/yönetici/direktör geçen ilanlar (telefon toplaması ve sunucu toplayıcıları,
-  bölge süzgeciyle aynı yerde) ön süzgeçle elenir: `ai_eval.by="prefilter"`, reason `Seviye: <kelime>`, etkinlikte
-  `prefiltered`e sayılır. Plan yoksa/levels boşsa/mid-senior içeriyorsa hiçbir şey elenmez. "Uzman"/"Specialist" elenmez.
-- Plan yoksa eski davranış (yalnız Indeed, kaynak ayarındaki sorgular).
-- 2026-12-09'dan beri yalnız telefonu bekleyen bir arama çalışması varken dolu döner (bkz. "Arama çalışmaları").
+### `GET /api/jobs/phone-sources`, `POST /api/jobs/ingest`
 
-### `POST /api/jobs/ingest` `site:"linkedin"`
-`url` https ve `linkedin.com` alan adında olmalı; `external_id` içindeki 6+ haneli sayı ilan kimliği olur (yoksa
-`skipped`). Kayıt: kaynak `linkedin_phone`, `url` ve `apply_url` `https://www.linkedin.com/jobs/view/<id>`. Tüm sitelerde
-ingest artık ön süzgeci (`app/jobs/prefilter.py`) ve ATS puanlamasını uygular ve toplama olayı yazar.
+kaldırıldı 2026-12-16.
 
 ### Toplama olayları
 - `GET /api/activity/today` `kind:"collected"` metni kaynak başına bugünkü yeni ilan sayısı: "LinkedIn'den 12, Indeed'den 8
-  ilan geldi" (sunucu toplaması + telefon ingest; etiket site adı ya da kaynak adı). Bugün sayım yoksa eski metin.
-- `GET /api/live/sites/status` her öğede `last_collect: {"at","found","new"} | null` (son sunucu ya da telefon toplaması).
+  ilan geldi" (sunucu toplaması; etiket site adı ya da kaynak adı). Bugün sayım yoksa eski metin.
 
 
 ## Arama çalışmaları: isteğe bağlı arama, kayıtlı ilanlar önce (`search-runs`, 2026-12-09)
 
 Arama ve yapay zeka kendiliğinden çalışmaz. Zamanlanmış işlerden kaldırılanlar: günde 3 toplama (`collect_jobs`),
 15 dakikada bir değerlendirme (`evaluate_new`), otomatik paket, outreach taslak üretimi (`outreach_drafts`, yapay zeka).
-Kalan zamanlanmış işler: `cv_retention`, `auto_backup`, `shared_backup`, `session_refresh`, `outreach_send` (yalnız
+Kalan zamanlanmış işler: `cv_retention`, `auto_backup`, `shared_backup`, `outreach_send` (yalnız
 onaylanmış kuyruk), `outreach_inbox` (deterministik), `gmail_alerts_capture` (saatte bir, deterministik) ve
 `search_schedule` (yalnız ayar açıkken arama çalışması başlatır). Yapay zeka çağıran tek zamanlanmış iş budur.
 
@@ -598,38 +543,31 @@ Yeni çalışma başlatır, hemen döner (arka planda sürer). Yanıt (ve `GET /
             "evaluated_calls": 9},
  "evaluating": false,
  "notes": ["Gmail alarmlarından 3 yeni ilan kaydedildi."], "extra_queries": ["Mavi Bulut Go geliştirici"],
- "phone": {"status": "pending", "found": null},
  "progress": {"server": {"state": "running", "detail": ["Kariyer.net", "RemoteOK"]},
-              "phone": {"state": "running", "detail": null,
-                        "sites": {"linkedin": {"done": 4, "total": 12}, "indeed": null}},
               "ai": {"done": 15, "total": 72}, "collected_new": 9},
  "collected_new": 9,
  "started_at": "2026-12-09T09:00:00+00:00", "finished_at": null, "error": null}
 ```
 - `progress` (2026-12-10, hızlı arama): canlı ilerleme. `state`: `pending` | `running` | `done` | `skipped` | `stopped`.
-  `server.detail`: o an çalışan sunucu kaynaklarının adları (bitince `[]`). `phone.sites`: telefonun son
-  `phone-progress` bildirimi (yoksa `null`). `ai`: bu çalışmada değerlendirmeye alınan (`total`) ve biten (`done`) ilan
+  `server.detail`: o an çalışan sunucu kaynaklarının adları (bitince `[]`). `phone` alanları kaldırıldı 2026-12-16. `ai`: bu çalışmada değerlendirmeye alınan (`total`) ve biten (`done`) ilan
   sayısı (kayıtlı + yeni). `collected_new` (üst düzeyde de): bu çalışmada yeni gelen, ön süzgeçten geçmiş, henüz
   değerlendirilmemiş ilan sayısı.
 - `evaluated_calls`: çalışmada yapılan değerlendirme çağrısı sayısı (toplu çağrı 5 ilana kadar). `evaluating` yalnız
   `GET /api/search/runs/latest` yanıtında: bu kullanıcı için süren toplu değerlendirme var mı.
-- `phase`: `saved` | `internet` | `done`. `status`: `running` | `waiting_phone` | `done` | `error` | `cancelled`. `trigger`: `manual` | `schedule`.
+- `phase`: `saved` | `internet` | `done`. `status`: `running` | `done` | `error` | `cancelled` (`waiting_phone` kaldırıldı 2026-12-16; eski satırlar yetim sayılıp `error` ile kapanır). `trigger`: `manual` | `schedule`.
 - Aşama `saved`: Gmail iş alarmları o an okunur (Gmail bilgisi ve `gmail_alerts` kaynağı açıksa; yalnız deterministik
   ayrıştırma, ilan sayfası açılmaz), işlenmemiş bildirim ipuçları Claude'a (görev `alerts`) verilir (adresi bildirimde
   birebir geçen ilan kaydedilir, diğerleri `extra_queries`'e en çok 5 sorgu), sonra eşik üstü değerlendirilmemiş kayıtlı
   ilanlar değerlendirilir (en çok 50; eşik ve ön süzgeç değerlendirme ile aynı). `saved_found` değerlendirilmeyi bekleyen
   kayıtlı ilan sayısı.
-- Aşama `internet` (2026-12-10'dan beri paralel): kayıtlı aşama biter bitmez `status` `waiting_phone` olur ve AYNI
-  ANDA sunucunun herkese açık kaynakları (Gmail ve telefon kaynakları hariç) arka planda toplanır: kaynaklar birbirine
-  paralel, kaynak başına 90 sn bütçe (aşılırsa o ana kadarki ilanlar alınır, not "Kariyer.net süre sınırında bitmedi;
-  ..."), başvuru adresi çözümü en çok 4 eşzamanlı, aynı host'a istekler arası bekleme, toplam 60 sn. Değerlendirme boru
-  hattı yalnız bu aşamada yeni gelen ve değerlendirilmemiş ilanları alır: sunucu toplaması bitince ve her
-  `POST /api/jobs/ingest`'ten sonra kuyruğa ekler (toplu 5'li, en çok 2 eşzamanlı çağrı, toplam en çok 50). Telefon
-  bitince (phone-done, zaman aşımı) `status` `running` olur; `done` için sunucu toplaması + telefon + kuyruk bitmeli. Telefon `GET /api/jobs/phone-sources` ile LinkedIn/Indeed toplar, `POST /api/jobs/ingest` ile yollar, sonra
-  `phone-done` çağırır. Telefonun son etkinliğinden (phone-sources çekmesi, `POST /api/jobs/ingest`, phone-done) itibaren 20 dakika, her durumda en çok 40 dakika içinde `phone-done` gelmezse `phone.status` `skipped` ve `notes`'a not düşülür. Çalışma `done` olduktan sonra 15 dakika içinde aynı kullanıcıdan `POST /api/jobs/ingest` gelirse (telefon site bitince yollar), ilan sayısı çalışmanın `phone.found` ve `counts.internet_found` değerine eklenir, not "Telefon geç bildirdi" olur; değerlendirme sonraki Ara'nın kayıtlı ilanlar aşamasına kalır. Sonra yeni ilanlar
-  değerlendirilir (en çok 50), `phase`/`status` `done`. `internet_found` = sunucunun yeni ilanları + telefonun `found`'u.
+- Aşama `internet` (2026-12-10'dan beri paralel): sunucunun herkese açık kaynakları (Gmail ve telefon kaynakları hariç)
+  arka planda toplanır: kaynaklar birbirine paralel, kaynak başına 90 sn bütçe (aşılırsa o ana kadarki ilanlar alınır, not
+  "Kariyer.net süre sınırında bitmedi; ..."), başvuru adresi çözümü en çok 4 eşzamanlı, aynı host'a istekler arası bekleme,
+  toplam 60 sn. Değerlendirme boru hattı yalnız bu aşamada yeni gelen ve değerlendirilmemiş ilanları alır (toplu 5'li, en çok
+  2 eşzamanlı çağrı, toplam en çok 50). `done` için sunucu toplaması + kuyruk bitmeli. Telefon aşaması (`waiting_phone`,
+  phone-sources, ingest, phone-done) kaldırıldı 2026-12-16: koşu telefonu beklemeden sonlanır. `internet_found` = sunucunun yeni ilanları.
 - Değerlendirme sınırına takılan ilanlar değerlendirilmemiş kalır, sonraki çalışmaya kalır.
-- Aynı kullanıcıda etkin (running/waiting_phone) çalışma varken 409 `{"detail": "Bir arama zaten sürüyor.", "run": {...}}`.
+- Aynı kullanıcıda etkin (`running`) çalışma varken 409 `{"detail": "Bir arama zaten sürüyor.", "run": {...}}`.
 - Kullanım sınırında çalışma durur: `status` `error`, `error` "Arama durdu: Claude'un kullanım sınırı doldu, 13:30'da yeniden
   açılır." (saat Europe/Istanbul). Değerlendirme görevine sağlayıcı atanmamışsa da `error` (Türkçe yönerge). Sunucu yeniden
   başlarsa yarıda kalan çalışma `error` ile kapanır.
@@ -648,27 +586,16 @@ Değerlendirilmeyen ilanlar sonraki çalışmaya kalır.
 ### `GET /api/search/runs/latest`
 Son çalışma (yukarıdaki biçim) ya da hiç çalışma yoksa `null` (200).
 
-### `POST /api/search/runs/{id}/phone-done` `{"found": 12}`
-`found` 0-10000. Güncel çalışmayı döner. Çalışma yoksa 404; telefonu beklemiyorsa (bitti, zaman aşımı, iptal, zaten bildirildi) hata değil: 200 `{"ok": true, "late": true}`.
+### `POST /api/search/runs/{id}/phone-done`, `.../phone-progress`
 
-### `POST /api/search/runs/{id}/phone-progress` `{"site": "linkedin", "done": 4, "total": 12}`
-`site` `linkedin` | `indeed`, `done`/`total` 0-1000 (aksi 422). Kaydeder (`progress.phone.sites`) ve telefon zaman
-aşımı sayacını tazeler. Yanıt 200 `{"ok": true}`; çalışma telefonu beklemiyorsa (bitti, atlandı, durduruldu) 200
-`{"ok": true, "late": true}`; kullanıcının böyle bir çalışması yoksa 404.
+kaldırıldı 2026-12-16.
 
 ### `POST /api/search/runs/{id}/collect-stop` (gövdesiz)
 Toplamayı durdurur, değerlendirmeyi sürdürür ("Claude puanlasın mı?" akışı): sunucu toplayıcıları kesilir
-(`progress.server.state` `stopped`), telefon beklemesi biter (`phone.status` `stopped`, not "Toplama durduruldu"),
-`status` `running`; değerlendirme yalnız bu çalışmada o ana kadar toplanmış ilanlarla sürer ve bitince `done`. Sonradan
-gelen ingest kaydedilir ama bu çalışmada değerlendirilmez; phone-done/phone-progress `late`. Yanıt 200
+(`progress.server.state` `stopped`, not "Toplama durduruldu"), `status` `running`; değerlendirme yalnız bu çalışmada o
+ana kadar toplanmış ilanlarla sürer ve bitince `done`. Yanıt 200
 `{"ok": true, "to_evaluate": 9}`; çalışma sürmüyorsa 409 `{"detail": "Bu arama sürmüyor."}`; yoksa 404. Her şeyi
 kesmek için `POST /api/ai/stop`.
-
-### `GET /api/jobs/phone-sources` (değişti)
-Yalnız `status` `waiting_phone` olan bir çalışma varken dolu döner; her öğede `"run_id": 12` bulunur, plan anahtar
-kelimelerine çalışmanın `extra_queries`'i eklenir. Çalışma yokken `[]`. **Geriye uyum:** eski uygulamalar açılışta
-phone-sources çağırıp boş liste aldığı için kendiliğinden toplama yapmaz; yeni uygulama `latest` `waiting_phone` iken
-çağırır, toplar ve `phone-done` yollar. Zamanlanmış çalışmanın telefon aşaması uygulama açılınca tamamlanır (son telefon etkinliğinden 20 dakika, en çok 40 dakika).
 
 ### Zamanlanmış arama: ayar `search_schedule`
 `GET/PUT /api/settings` içinde `{"enabled": false, "times": ["09:00"]}` (varsayılan KAPALI). Doğrulama (400): nesne, yalnız
@@ -677,12 +604,8 @@ Europe/Istanbul. Açıkken sunucu kullanıcı başına o dakikada (günde saat b
 çalışma varsa atlar.
 
 ### Bildirim ipuçları
-`POST /api/alerts/notifications` `{"items": [{"package": "com.linkedin.android", "app": "LinkedIn", "title": "...",
-"text": "...", "posted_at": "2026-12-09T08:55:00Z"}]}` -> `{"received": 2, "created": 1, "duplicates": 1}`.
-- En çok 50 öğe (fazlası 422). Sınırlar: `package` 3-200 ve Java paket adı biçimi (`com.ornek.app`), `app` 100, `title` 300,
-  `text` 4000, `posted_at` 64 karakter (fazlası 422). Başlığı ve metni boş öğe saklanmaz.
-- (package, title, text) karmasıyla tekrarsız (aynı bildirim aynı kayıt). Kullanıcının DB'sinde saklanır, 30 günden eskiler
-  silinir. Yalnız gelen alanlar saklanır, içerik loglanmaz.
+
+`POST /api/alerts/notifications` (Android bildirim yakalama) kaldırıldı 2026-12-16. Kayıtlı eski bildirimler aramada işlenmeye devam eder.
 `GET /api/alerts/notifications?limit=20` (1-100) -> `{"items": [{"id", "package", "app", "title", "text", "posted_at",
 "received_at", "processed_at"}]}` en yeni başta. `processed_at` null ise henüz bir aramada Claude'a verilmedi.
 
@@ -696,102 +619,7 @@ Sayım notu: ortak dizinden tohumlanan ilanlar (`updated_at='seed'`) kullanıcı
 
 ## Toplu başvuru (`batch-backend`, 2026-12-10)
 
-Kural metni: `docs/agents/WORKER_RULES.md` "Toplu başvuru". Kod: `backend/app/apply/batches.py` (durum geçiş tablosu
-`TRANSITIONS` tek yerde), uçlar `backend/app/apply/batch_routes.py`. Tablolar kullanıcının DB'sinde (`apply_batches`,
-`apply_batch_items`, idempotent göç). Kullanıcı başına tek açık parti (`running` ya da `paused`). Başka kullanıcının
-partisi 404.
-
-### `GET /api/apply/batch/suggested`
-Kararı `apply`, durumu açık (skipped/applied/interview/rejected değil), başvuru adresi olan, aynı firmaya daha önce
-başvurulmamış ilanlar. Puan (`ai_eval.score`) azalan, en çok 20. Aynı firmadan birden çok ilan varsa en yüksek puanlı
-seçilir. `skipped` yalnız kararı `apply` olan açık ilanları nedeniyle listeler.
-```json
-{"items": [{"job_id": "teknokent_1a2b3c4d5e6f", "title": "Backend Developer", "company": "Örnek Yazılım", "score": 88,
-            "reason": "Python ve FastAPI uyumlu", "apply_url": "https://boards.greenhouse.io/ornek/jobs/1",
-            "site": "boards.greenhouse.io"}],
- "skipped": [{"job_id": "teknokent_9f8e7d6c5b4a", "reason": "Bu firmaya daha önce başvuruldu"},
-             {"job_id": "kariyernet_0a1b2c3d4e5f", "reason": "Giriş isteyen site"}]}
-```
-Nedenler: `Zaten başvuruldu`, `Bu firmaya daha önce başvuruldu`, `Aynı firmadan başka ilan seçildi`, `Başvuru adresi yok`,
-`E-postayla başvurulur`, `LinkedIn'de yalnız Easy Apply`, `Giriş isteyen site` (kariyer.net, indeed.com, youthall.com,
-secretcv.com, yenibiris.com, eleman.net). POST'ta ayrıca `İlan bulunamadı`, `Uygun değil` (kararı apply değil).
-
-### `POST /api/apply/batches` `{"job_ids": ["teknokent_1a2b3c4d5e6f", "..."]}`
-Kullanıcının toplu onayı (1-20 ilan). Kayıt: onaylayan kullanıcı id'si, zaman (`created_at` = onay anı), onaylanan
-ilan listesi. Sunucu süzgeci yeniden uygular; uymayanlar `skipped` ve nedenli yazılır, hiç uygun ilan yoksa 400
-`{"detail": "Başvurulacak uygun ilan yok."}`. Açık parti varsa 409 `{"detail": "Süren bir toplu başvuru var. Önce onu
-bitir ya da iptal et."}`. `auto_submit` onay anındaki `batch_auto_submit` ayarıdır. Yanıt `GET .../current` biçimi.
-Ardından paketler (`start_packet(include_cover_letter=False)`) tembel üretilir (2026-12-10 14:05, ileri bakış 1):
-pencere = `preparing|ready|filling` öğe sayısı, en çok 2. Parti oluşunca yalnız ilk iki öğenin paketi başlar; bir öğe
-`submitted|skipped|needs_user|failed` olunca sıradaki `queued` öğenin paketi başlar: `queued -> preparing -> ready`
-(ya da `failed`). Partide paket ön yazısız üretilir (`cover_letter: ""`, Claude çağrısı ilan başına `cv` + `answers`);
-zorunlu ön yazı alanı varsa motor engeli `"Ön yazı"` olur ve telefon `POST /api/jobs/{id}/packet/cover-letter` çağırır.
-Sağlayıcı sınırı (ProviderLimited) gelirse o öğe ve kalan `queued` öğeler `waiting_ai` olur (`needs_user` değil),
-`reason` ve parti `message` Türkçe ("Claude'un kullanım sınırı doldu, 14:30'da devam edebilir. Kalan ilanlar
-bekliyor."). Sınır kalkınca `GET .../current` üretimi kendiliğinden sürdürür.
-
-### `GET /api/apply/batches/current`
-Açık parti; yoksa son parti (bitti/iptal görülsün diye); hiç parti yoksa `null` (200).
-```json
-{"id": "3f9a1c2b7d4e", "created_at": "2026-12-10T09:00:00+00:00", "status": "running", "auto_submit": false,
- "message": "", "expires_at": "2026-12-11T09:00:00+00:00",
- "items": [{"job_id": "teknokent_1a2b3c4d5e6f", "title": "Backend Developer", "company": "Örnek Yazılım",
-            "apply_url": "https://boards.greenhouse.io/ornek/jobs/1", "site": "boards.greenhouse.io",
-            "state": "ready", "reason": "", "packet_status": "ready", "updated_at": "2026-12-10T09:01:10+00:00"}]}
-```
-`status`: `running | paused | done | cancelled`. Bütün öğeler `submitted|skipped|failed` olunca `done`. `paused`:
-`POST /api/ai/stop` paket üretimini kesti (`preparing` öğeler `queued`, neden `Durduruldu`). `auto_submit` = onay
-anındaki tercih VE şu anki ayar (ayar kapatılırsa süren parti de gönderemez). `message`, `apply_url`, `site`,
-`expires_at` sözleşmeye eklenen alanlardır. `packet_status`: paket yoksa `null`.
-
-Öğe `state`: `queued | preparing | ready | filling | needs_user | submitted | skipped | failed | waiting_ai`.
-Geçiş tablosu:
-
-| from | to |
-|---|---|
-| queued | preparing, waiting_ai, skipped, failed, submitted |
-| waiting_ai | queued, preparing, skipped, failed, submitted |
-| preparing | ready, failed, waiting_ai, queued, skipped, submitted |
-| ready | filling, needs_user, skipped, failed, submitted |
-| filling | ready, needs_user, skipped, failed, submitted |
-| needs_user | filling, skipped, failed, submitted |
-| failed | queued, skipped |
-| skipped, submitted | (son) |
-
-### `POST /api/apply/batches/{id}/items/{job_id}` `{"state": "needs_user", "reason": "Ülke · KVKK onayı"}`
-Telefonun bildirdiği geçiş. Telefonun gönderebildiği durumlar: `filling`, `needs_user`, `skipped`, `failed`.
-`submitted` burada 400 (gönderim yalnız `POST /api/applications/observed` ile, başvuru geçmişine kayıt düşsün diye).
-Geçersiz geçiş ya da bilinmeyen durum 400 (`{"detail": "Geçersiz geçiş: skipped -> filling"}`), parti ya da öğe yoksa
-404, parti kapalıysa 409. Yanıt `GET .../current` biçimi.
-
-### `POST /api/apply/batches/{id}/cancel` (gövdesiz)
-Üretimi keser, bitmemiş öğeler `skipped` (`Parti iptal edildi`), parti `cancelled`. Kapalı partide 409. Yanıt
-`GET .../current` biçimi.
-
-### Gönderim kaydı ve fill-context
-- `POST /api/applications/observed` (mevcut) açık partideki ilanın öğesini `submitted` yapar (duplicate yanıtında da).
-- `GET /api/jobs/{job_id}/fill-context` yeni alan `batch`: ilan açık partide, öğesi bitmemiş ve onaydan beri 24 saat
-  geçmemişse `{"id": "3f9a1c2b7d4e", "approved_at": "2026-12-10T09:00:00+00:00", "auto_submit": false,
-  "expires_at": "2026-12-11T09:00:00+00:00", "token": "Zk3v9QxL2mTqR8bN1cWd4A"}`, değilse `null`. Motor yalnız `batch`
-  doluysa ve `auto_submit` true ise, WORKER_RULES'taki bütün koşullar sağlanınca gönderebilir.
-- `token`: parti oluşturulurken partideki HER öğe için ayrı üretilen rastgele tek kullanımlık dize
-  (`secrets.token_urlsafe(16)`). Öğe `submitted`, `skipped` ya da `failed` olunca (parti iptali dahil) silinir ve
-  `batch` `null` döner. `GET /api/apply/batches/current` öğelerinde token DÖNMEZ.
-
-### Ayar `batch_auto_submit`
-`GET/PUT /api/settings` içinde, kullanıcı başına, varsayılan `false`. PUT'ta yalnız JSON `true|false`; başka değer 400
-`{"detail": "batch_auto_submit true ya da false olmalı."}`.
-
-### Durdurma
-`POST /api/ai/stop` açık partinin paket üretimini de keser; yanıtta `what` içine `"batch"` eklenir
-(`{"stopped": true, "what": ["batch"]}`). Süren `packet/cover-letter` üretimini de keser (`what` içine `"cover_letter"`).
-
-### Ön yazı engeli (motor, `fill_result.complete.blockers`)
-Zorunlu ön yazı alanı boşsa (metin alanı ya da dosya alanı) engel tek ad `"Ön yazı"`. İsteğe bağlı ön yazı alanı boş
-kalır, engel sayılmaz. Telefon parti ekranında bu engelin yanında "Ön yazı yaz" gösterir: uç bitince bağlamı yeniden
-alır, formu yeniden doldurur (dosya alanına ön yazı düz metin `.txt` olarak), motor yeni `complete` yollar; tamamsa ve
-`auto_submit` açıksa `batch_submit` akışı sürer. Parti kartı başlamadan önce tek satır: `"13 ilan · 13 CV"`.
-
+kaldırıldı 2026-12-16 (`/api/apply/batch*`, `batch_auto_submit`, `fill-context.batch`). Otomatik gönderim yolu yok.
 
 ## Teknokent kampanyası (`campaign-backend`, 2026-12-11)
 
@@ -925,157 +753,16 @@ de aynı dosyayı kullanır) ve bir daha önerilmez.
 
 ## Uygulama içi asistan (`assistant-backend`, 2026-12-14)
 
-Kullanıcının kendi sağlayıcısıyla sohbet. Yalnız kullanıcı mesaj gönderince ve mesaj başına TEK sağlayıcı çağrısı.
-Görev `assistant` (`/api/ai/routing`); atanmamışsa `evaluate`'in sağlayıcısı kullanılır. Sistem metnine güvenlik
-kuralları, Arama Profili, Hayat Belgesinin ilgili parçaları ve yazım kuralları girer. Sunucunun kurduğu bağlam:
-seçili ilan (başlık, firma, konum, açıklamanın ilk 3000 karakteri, uyum puanı ve gerekçesi), son 15 başvuru
-(firma, rol, aşama, tarih), son 10 gelen cevap ya da geri dönen mail (firma, konu, ilk 300 karakter, tarih),
-arama planı özeti. E-posta adresleri maskelenir (`i***@ornek.com`); parola, TC, sır, çerez girmez.
-Konuşmadan yeni mesajla birlikte son 12 mesaj gönderilir. Kullanıcı başına tph.db tabloları `assistant_threads`,
-`assistant_messages`.
-
-### `POST /api/assistant/messages`
-
-```json
-{"thread_id": null, "job_id": "manual_3f2a9c1b7d4e", "text": "Bu ilana başvurayım mı?"}
-```
-
-`thread_id` boş ya da yoksa yeni sohbet açılır (başlık: ilk mesajın ilk 60 karakteri). `job_id` isteğe bağlı;
-verilmezse sohbetin bağlı ilanı kullanılır. Yanıt 200:
-
-```json
-{"thread_id": "9b1c0e5f6a7d4c3b8e2f1a0d9c8b7a6e",
- "message": {"id": 42, "role": "assistant", "text": "Evet. 1) Python ve FastAPI deneyimin ilanla örtüşüyor...",
-             "created_at": "2026-12-14T07:30:00+00:00"}}
-```
-
-Hatalar (`{"detail": "Türkçe neden"}`): metin boş ya da 4000 karakterden uzun 400; bilinmeyen `thread_id` ya da
-`job_id` 404; sağlayıcı atanmamış ya da kullanım sınırında 409 (mevcut biçim, sağlayıcı çağrılmaz, hiçbir şey
-kaydedilmez); sağlayıcı hatası 502. Hata durumunda kullanıcı mesajı kaydedilmez, istemci yeniden gönderebilir.
-
-### `GET /api/assistant/threads`
-
-Son 30 sohbet, en son güncellenen önce:
-
-```json
-[{"id": "9b1c0e5f6a7d4c3b8e2f1a0d9c8b7a6e", "title": "Bu ilana başvurayım mı?",
-  "job_id": "manual_3f2a9c1b7d4e", "updated_at": "2026-12-14T07:30:00+00:00"}]
-```
-
-### `GET /api/assistant/threads/{id}`
-
-```json
-{"id": "9b1c0e5f6a7d4c3b8e2f1a0d9c8b7a6e", "title": "Bu ilana başvurayım mı?", "job_id": "manual_3f2a9c1b7d4e",
- "updated_at": "2026-12-14T07:30:00+00:00",
- "messages": [{"id": 41, "role": "user", "text": "Bu ilana başvurayım mı?", "created_at": "2026-12-14T07:29:58+00:00"},
-              {"id": 42, "role": "assistant", "text": "Evet. ...", "created_at": "2026-12-14T07:30:00+00:00"}]}
-```
-
-Yoksa 404.
-
-### `DELETE /api/assistant/threads/{id}`
-
-`{"ok": true}`; yoksa 404. Sohbet ve mesajları silinir.
+kaldırıldı 2026-12-16 (`/api/assistant/*`). Claude Desktop MCP bağlayıcısı yerini aldı.
 
 ### Gelen kutusu `outreach_inbox.snippet`
 
 Yeni sütun: cevap gövdesinin ilk 300 karakteri (adresler `[e-posta]` ile değiştirilmiş). Eski kayıtlarda boş.
 
-## Site profilleri: LinkedIn, Indeed, Kariyer.net (`profiles-backend`, 2026-12-14)
+## Site profilleri (`profiles-backend`, 2026-12-14)
 
-Kullanıcının bu sitelerdeki profilini Hayat Belgesinden doldurması için alan alan metin. `site`:
-`linkedin` | `indeed` | `kariyernet`; başka değer 404. Yapay zeka çağrısı yalnız `POST .../prepare`'de ve
-site başına TEK çağrı (görev `cv` yönlendirmesi, yeni görev yok). Doğrulama kod içidir, ek çağrı yapmaz:
-Hayat Belgesinde olmayan teknoloji, sayı, ad ya da tarih içeren cümle, üslup denetiminden kalan cümle ve
-yakın-yinelenen cümle düşer; firma/okul adı belgede birebir geçmeli; beceri, dil ve tarih belgede olmalı.
-Düşenler `removed` listesindedir. Sınırlar kodda kesilir (sözcük sınırında):
+kaldırıldı 2026-12-16 (`/api/profiles/*`).
 
-| site | alan sınırları |
-|---|---|
-| linkedin | headline 220, about 2600, experiences[].description 2000, skills en fazla 50, experiences 15, education 10 |
-| indeed | headline 150, summary 2000, experiences[].description 2000, skills en fazla 50 |
-| kariyernet | ozet 2000, deneyimler[].aciklama 2000, yetenekler en fazla 50, yabanci_diller en fazla 10; dil hep `tr` |
+## Platform oturumu, oturum kontrolü günlüğü, oturum işaretleri (2026-12-14)
 
-Paket kullanıcı başına tph.db `site_profiles` tablosunda site başına son hazırlanan olarak saklanır.
-`cv` alanı okuma anında hesaplanır: kullanıcının ana CV'si (`CV_PATH`, kullanıcı başına `profile/cv.pdf`).
-
-### `POST /api/profiles/{site}/prepare`
-
-Gövde isteğe bağlı: `{"lang": "tr" | "en"}` (varsayılan `tr`; kariyernet hep `tr`). Yanıt 200 (linkedin):
-
-```json
-{"site": "linkedin", "lang": "tr", "created_at": "2026-12-14T08:30:00+00:00",
- "fields": {"headline": "Backend Stajyeri, Python ve FastAPI",
-            "about": "Bilgisayar mühendisliği öğrencisiyim. Örnek Yazılım'da Python ve FastAPI ile REST servisleri yazdım.",
-            "experiences": [{"title": "Backend Stajyeri", "company": "Örnek Yazılım", "start": "2025-06",
-                             "end": "2025-09", "description": "Python ve FastAPI ile REST servisleri yazdım."}],
-            "education": [{"school": "Ankara Örnek Üniversitesi", "degree": "lisans",
-                           "field": "Bilgisayar Mühendisliği", "start": "2022", "end": ""}],
-            "skills": ["Python", "FastAPI", "Docker", "Git"]},
- "removed": [{"section": "about", "text": "Kubernetes ile 40 mikroservis yönettim.",
-              "reasons": ["Teknoloji Hayat Belgesinde yok: Kubernetes", "Sayı Hayat Belgesinde yok: 40"]}],
- "cv": {"available": false, "url": "", "filename": "", "reason": "Önce CV oluştur."}}
-```
-
-`fields` indeed için `{headline, summary, experiences, education, skills}` (alt alanlar linkedin ile aynı),
-kariyernet için:
-
-```json
-{"ozet": "Python ve FastAPI ile REST servisleri yazdım.",
- "deneyimler": [{"pozisyon": "Backend Stajyeri", "firma": "Örnek Yazılım", "baslangic": "2025-06",
-                 "bitis": "2025-09", "aciklama": "REST servisleri yazdım."}],
- "egitim": [{"okul": "Ankara Örnek Üniversitesi", "derece": "lisans", "bolum": "Bilgisayar Mühendisliği",
-             "baslangic": "2022", "bitis": ""}],
- "yetenekler": ["Python", "Git"],
- "yabanci_diller": [{"dil": "İngilizce", "seviye": "B2"}]}
-```
-
-CV varsa `"cv": {"available": true, "url": "/api/profiles/cv.pdf", "filename": "cv.pdf", "reason": ""}`.
-Hatalar (`{"detail": "Türkçe neden"}`): bilinmeyen site 404; sağlayıcı atanmamış ya da kullanım sınırında 409
-(mevcut biçim, sağlayıcı çağrılmaz, hiçbir şey kaydedilmez); sağlayıcı hatası 502.
-
-### `GET /api/profiles/{site}`
-
-Son hazırlanan paket, POST yanıtıyla aynı biçim (`cv` güncel). Hazırlanmamışsa ya da site bilinmiyorsa 404.
-Sağlayıcı çağrılmaz.
-
-### `DELETE /api/profiles/{site}`
-
-`{"ok": true}`; paket yoksa ya da site bilinmiyorsa 404.
-
-### `GET /api/profiles/cv.pdf`
-
-Kullanıcının ana CV dosyası (`application/pdf`); yoksa 404 `{"detail": "Önce CV oluştur."}`.
-
-## Platform oturumu: üye sayfası kanıtı (2026-12-14)
-
-- `GET /api/live/sites` öğelerine `member_url` (string|null) ve `session_cookies` (string listesi) eklendi.
-  `member_url` yalnız üyelerin görebildiği sayfadır; oturumsuz açılınca giriş sayfasına yönlendirdiği curl ile
-  doğrulandı: linkedin `/feed/`, indeed `https://myjobs.indeed.com/applied`, youthall `/tr/youth/applications/`,
-  toptalent `/basvurularim`. kariyernet, secretcv, techcareer, anbeankampus: `null`, uygulamadaki oturum hep
-  "bilinmiyor". `session_cookies`: linkedin `["li_at"]`, diğerleri `[]`. Telefon yalnız çerez adının varlığına bakar.
-- Telefon kontrolü `member_url`'i açar. "Oturum açık" yalnız: son adres üye sayfası, giriş/doğrulama yok, görünür
-  giriş formu yok, sayfa yerleşti ve tanımlıysa oturum çerezi var. Adres değişimi tek başına kanıt değildir.
-
-## Oturum kontrolü günlüğü (2026-12-14 16:05)
-
-- `POST /api/live/check-log` `{"site","result":"logged_in|not_logged_in|blocked|unknown","reason","final_host",
-  "final_path","flags":{"password","email","form","challenge","settled","cookie"}}` → `{"ok":true}`. Telefon her
-  oturum kontrolünden sonra yazar. Sunucu sorgu dizesini ve parçayı yoldan, şema ve yolu alan adından atar; bayraklar
-  yalnız `true|false|null`, bilinmeyen anahtar düşer. Çerez değeri, sayfa içeriği yazılmaz. Bilinmeyen site 400,
-  geçersiz `result` 422. Kullanıcının kendi `tph.db`'sinde `check_log`, son 50 kayıt.
-- `GET /api/live/check-log` → en yeni önce `[{"at","site","result","reason","final_host","final_path","flags"}]`,
-  yalnız oturumdaki kullanıcının kayıtları.
-- `reason`: `ok|no_member|timeout|challenge|http_error|other_site|redirect_login|password|login_form|not_settled|home_page|no_cookie`.
-- Karar gevşetildi: "oturum açık" için son adresin üye sayfasıyla tam eşit olması aranmaz; aynı site, giriş ya da
-  doğrulama adresi değil, görünür şifre alanı ve giriş formu yok, sayfa yerleşti, tanımlıysa oturum çerezi var.
-  Görünür e-posta alanı tek başına "oturum yok" sayılmaz.
-
-## Oturum işaretleri ve ara durum (2026-12-14 16:35)
-
-- `GET /api/live/sites` öğelerine `marker_check` (nesne|null) eklendi: `{url, logged_out: [{name, selector|text}],
-  logged_in: [...]}`. member_url olmayan sitede telefon `url`'i açar; text Türkçe karakterleri katlanmış küçük harftir.
-  Karar: oturumlu işaret var ve oturumsuz yok → açık; tersi → yok; ikisi/hiçbiri → bilinmiyor. Yalnız kariyernet.
-- `POST /api/live/check-log` isteğe bağlı `markers` (`"in:<ad>"|"out:<ad>"`, en çok 12; başka biçim düşer);
-  `GET` kayıtlarında `markers` listesi. Yeni `reason`: `markers_out|markers_mixed|no_markers`.
-- Yoklama her 1,5 sn ara durum yollar; zaman aşımında son ara durum karara girer. Doğrulama yalnız görünür öğeyle.
+kaldırıldı 2026-12-16 (`/api/live/*`, `check-log`).

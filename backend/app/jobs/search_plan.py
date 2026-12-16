@@ -1,19 +1,16 @@
-"""Arama planı: telefonun LinkedIn ve Indeed'de arayacağı anahtar kelimeler, yerler, seviyeler.
+"""Arama planı: aranacak anahtar kelimeler, yerler, seviyeler (sunucu kaynakları ve MCP kullanır).
 
 Plan kullanıcının ayarlarında (`app_settings`, anahtar `search_plan`) saklanır; koda gömülü
 tercih yoktur. Yapay zeka (`evaluate` görevi sağlayıcısı) Arama Profili metninden plan önerir.
 Arama Profili değişince plan `stale: true` işaretlenir.
 
-Adres üretimi (`phone_urls`): yalnız gerçek sayfada denenmiş parametreler kullanılır
-(LinkedIn jobs-guest: keywords, location, f_E, f_WT, f_TPR, start; Indeed: q, l, sort, fromage).
-Pencere artımlı: son tamamlanmış arama 24 saatten yeniyse 1 gün.
+Telefon adresi üretimi (`phone_urls`) 2026-12-16 kaldırıldı.
 """
 
 from __future__ import annotations
 
 import unicodedata
 from datetime import datetime, timezone
-from urllib.parse import quote, urlencode
 
 KEY = "search_plan"
 MODES = ("office", "remote", "any")
@@ -161,7 +158,7 @@ SUGGEST_SYSTEM = f"""Kullanıcının Arama Profili'ne bakarak LinkedIn ve Indeed
 Yalnızca JSON döndür."""
 
 
-# Junior kaynakları: planın seviyelerinden biri bunlardaysa kaynak önerilir (Platformlar'da açılır).
+# Junior kaynakları: planın seviyelerinden biri bunlardaysa kaynak önerilir (Kaynaklar'da açılır).
 JUNIOR_SOURCES = {
     "techcareer": ("intern", "entry", "junior"),
     "toptalent": ("intern", "entry", "junior"),
@@ -214,25 +211,6 @@ async def suggest(run_task=None) -> dict:
 
 # --- Telefon adresleri ----------------------------------------------------------------------------
 
-def _pairs(keywords: list[str], places: list[dict]) -> list[tuple[str, dict]]:
-    """(anahtar kelime, yer) çiftleri; sınır kesildiğinde her kelime ve yer temsil edilsin diye
-    köşegen sırada."""
-    places = places or [{"name": "", "mode": "any"}]
-    k, n = len(keywords), len(places)
-    order: list[tuple[int, int]] = []
-    seen: set[tuple[int, int]] = set()
-    t = offset = 0
-    while len(order) < k * n:
-        ij = (t % k, (t + offset) % n)
-        if ij in seen:
-            offset += 1
-            continue
-        seen.add(ij)
-        order.append(ij)
-        t += 1
-    return [(keywords[i], places[j]) for i, j in order]
-
-
 def ascii_fold(text: str) -> str:
     """Aksanlı harfleri ASCII'ye indirir (İ->I, ı->i, ş->s, ğ->g, ü->u, ö->o, ç->c)."""
     text = text.replace("İ", "I").replace("ı", "i")
@@ -248,94 +226,3 @@ LINKEDIN_PLACES = {
     "italya": "Italy", "polonya": "Poland", "isvec": "Sweden", "irlanda": "Ireland",
     "avusturya": "Austria", "isvicre": "Switzerland", "portekiz": "Portugal",
 }
-
-
-def linkedin_location(name: str) -> str:
-    """LinkedIn jobs-guest Türkçe adları çözemiyor (İzmir -> ABD ilanları): ASCII'ye indirilir,
-    bilinen Türkçe bölge/ülke adları İngilizceye çevrilir ("Türkiye" -> "Turkey")."""
-    folded = ascii_fold(name).strip()
-    return LINKEDIN_PLACES.get(" ".join(folded.casefold().split()), folded)
-
-
-RECENT_DAYS = 1  # son tamamlanmış arama 24 saatten yeniyse pencere 1 gün
-INDEED_FROMAGE = (1, 3, 7, 14)  # tr.indeed.com'un tarih süzgecindeki değerler
-
-
-def window_days(plan: dict, recent: bool = False) -> int | None:
-    """Yayın penceresi (gün): son arama 24 saatten yeniyse 1, değilse planın değeri."""
-    return RECENT_DAYS if recent else plan.get("posted_within_days")
-
-
-def indeed_fromage(days: int | None) -> int | None:
-    """Pencereyi kapsayan en küçük desteklenen fromage; 14 günü aşarsa süzgeç yok."""
-    if not days:
-        return None
-    return next((v for v in INDEED_FROMAGE if v >= int(days)), None)
-
-
-def linkedin_url(keyword: str, place: dict, plan: dict, start: int = 0) -> str:
-    params: list[tuple[str, str]] = [("keywords", keyword)]
-    if place.get("name"):
-        params.append(("location", linkedin_location(place["name"])))
-    f_e = sorted({LINKEDIN_F_E[lv] for lv in plan.get("levels") or []})
-    if f_e:
-        params.append(("f_E", ",".join(f_e)))
-    if place.get("mode") == "remote":
-        params.append(("f_WT", LINKEDIN_REMOTE))
-    if plan.get("posted_within_days"):
-        params.append(("f_TPR", f"r{int(plan['posted_within_days']) * 86400}"))
-    params.append(("start", str(start)))
-    return LINKEDIN_LIST + "?" + urlencode(params, quote_via=quote)
-
-
-_TR_NAMES = {"türkiye", "turkiye", "turkey", "türkei", "tr"}
-_NON_TR = {"european union", "eu", "europe", "avrupa", "avrupa birliği", "emea", "worldwide", "global",
-           "dünya", "anywhere", "usa", "us", "united states", "abd", "uk", "united kingdom",
-           "germany", "almanya", "netherlands", "hollanda", "france", "fransa", "canada", "kanada",
-           "remote", "uzaktan"}
-
-
-def _indeed_place(place: dict) -> tuple[bool, str]:
-    """(kullanılabilir mi, l değeri). tr.indeed.com yalnız Türkiye'deki yerler için anlamlı;
-    Türkiye geneli ya da Türkiye uzaktan: l verilmez (ülke geneli)."""
-    name = (place.get("name") or "").strip()
-    low = name.casefold()
-    if not name:
-        return True, ""
-    if low in _TR_NAMES:
-        return True, ""
-    if low in _NON_TR:
-        return False, ""
-    return True, name
-
-
-def indeed_url(keyword: str, place: dict, days: int | None = None) -> str | None:
-    # explvl/remotejob gerçek sayfada doğrulanamadı (sunucu IP'si engelli): kullanılmaz.
-    # fromage (gün) Indeed'in tarih süzgeci; yalnız desteklenen değerler (INDEED_FROMAGE).
-    ok, loc = _indeed_place(place)
-    if not ok:
-        return None
-    params = [("q", keyword), ("sort", "date")]
-    if loc and place.get("mode") != "remote":
-        params.append(("l", loc))
-    fromage = indeed_fromage(days)
-    if fromage:
-        params.append(("fromage", str(fromage)))
-    return INDEED_BASE + "?" + urlencode(params, quote_via=quote)
-
-
-def phone_urls(plan: dict, recent: bool = False) -> list[dict]:
-    """`recent`: kullanıcının son tamamlanmış araması 24 saatten yeni; pencere 1 güne iner
-    (LinkedIn f_TPR=r86400, Indeed fromage=1). Değilse planın posted_within_days değeri."""
-    days = window_days(plan, recent)
-    win = {**plan, "posted_within_days": days}
-    pairs = _pairs(plan["keywords"], plan.get("places") or [])
-    li = list(dict.fromkeys(linkedin_url(k, p, win) for k, p in pairs))[:LINKEDIN_MAX_URLS]
-    ind = list(dict.fromkeys(u for u in (indeed_url(k, p, days) for k, p in pairs) if u))[:INDEED_MAX_URLS]
-    out = []
-    if li:
-        out.append({"site": "linkedin", "urls": li, "max_per_url": LINKEDIN_PAGE_SIZE * LINKEDIN_PAGES,
-                    "detail_url_template": LINKEDIN_DETAIL})
-    if ind:
-        out.append({"site": "indeed", "urls": ind, "max_per_url": 30})
-    return out

@@ -1,17 +1,15 @@
-"""İsteğe bağlı arama çalışmaları (kayıtlı ilanlar önce, sonra sunucu + telefon + değerlendirme paralel).
+"""İsteğe bağlı arama çalışmaları (kayıtlı ilanlar önce, sonra sunucu toplaması + değerlendirme paralel).
 
 Bir çalışma iki aşamalıdır:
 1. `saved`: Gmail iş alarmları o an okunur (deterministik ayrıştırma, yapay zeka yok),
    telefonun yakaladığı bildirim ipuçları Claude'a (görev `alerts`) verilir (tam ilan ->
    kayıt, değilse internet aşaması için ek sorgu), değerlendirilmemiş kayıtlı ilanlar
    değerlendirilir (evaluate_pending: eşik ve ön süzgeç aynen).
-2. `internet`: kayıtlı aşama biter bitmez `waiting_phone` olur (telefon LinkedIn/Indeed
-   toplamasını başlatır) ve AYNI ANDA sunucunun herkese açık kaynakları arka plan görevinde
-   toplanır (collect_and_score, kaynaklar paralel, kaynak başına süre bütçesi). Değerlendirme
-   boru hattı bu aşamada yeni gelen, değerlendirilmemiş ilanları (sunucu toplaması bitince ve
-   telefon ingest ettikçe) kuyruğa alır. Telefon phone-done yollayınca ya da zaman aşımında
-   (PHONE_TIMEOUT/PHONE_MAX; atlanır, not düşülür) telefon biter; durum `running` olur.
-   `done`: sunucu toplaması + telefon + kuyruk bittiğinde. `progress` alanı canlı ilerlemedir.
+2. `internet`: sunucunun herkese açık kaynakları arka plan görevinde toplanır (collect_and_score,
+   kaynaklar paralel, kaynak başına süre bütçesi). Değerlendirme boru hattı bu aşamada yeni gelen,
+   değerlendirilmemiş ilanları kuyruğa alır. `done`: sunucu toplaması + kuyruk bittiğinde.
+   `progress` alanı canlı ilerlemedir. Telefon aşaması (`waiting_phone`) 2026-12-16 kaldırıldı:
+   koşu telefonu beklemeden sonlanır; DB'deki eski `waiting_phone` satırları yetim sayılıp kapatılır.
 
 Kullanıcı başına aynı anda tek çalışma (RunActive -> 409). Kullanım sınırında çalışma
 `error` olur ve `error` metni sınırın açılma saatini söyler. Değerlendirme sınırına
@@ -37,18 +35,13 @@ from app.platform.db import connect, default_db_path
 log = logging.getLogger(__name__)
 TZ = ZoneInfo("Europe/Istanbul")
 
-PHONE_TIMEOUT = 1200.0  # saniye (20 dk): telefonun SON etkinliğinden (phone-sources, ingest, phone-done) sonra
-PHONE_MAX = 2400.0  # saniye (40 dk): bekleme için mutlak üst sınır
-PHONE_LATE = 900.0  # saniye (15 dk): atlanan telefonun `done` sonrası geç ingest'i sayıma eklenir
-_phone_seen: dict = {}  # _key(run_id) -> son telefon etkinliği (_clock)
-PHONE_POLL = 2.0
+POLL = 2.0
 ENRICH_MAX = 20  # capture_gmail çağrısı başına en çok Kariyer.net ilan sayfası
 ENRICH_GAP = 3.0  # ilan sayfaları arası bekleme (sn); testte 0
 SAVED_EVAL_LIMIT = 50
 INTERNET_EVAL_LIMIT = 50
 MAX_EXTRA_QUERIES = 5
-ACTIVE = ("running", "waiting_phone")
-PHONE_SITES = ("linkedin", "indeed")
+ACTIVE = ("running", "waiting_phone")  # waiting_phone: yalnız 2026-12-16 öncesi eski satırlar
 _dirty: dict = {}  # _key(run_id) -> değerlendirme kuyruğu yeniden bakılmalı (yeni ilan geldi)
 _collect_hooks: ContextVar[dict | None] = ContextVar("_collect_hooks", default=None)
 _migrated: set[str] = set()
@@ -114,7 +107,6 @@ def init() -> None:
 
 def _default_progress() -> dict:
     return {"server": {"state": "pending", "detail": []},
-            "phone": {"state": "pending", "detail": None, "sites": {s: None for s in PHONE_SITES}},
             "ai": {"done": 0, "total": 0}, "collected_new": 0}
 
 
@@ -125,9 +117,6 @@ def _merge_progress(cur: dict, upd: dict) -> dict:
             if k == "collected_new":
                 out[k] = int(v or 0)
             elif k in out and isinstance(v, dict):
-                if k == "phone" and isinstance(v.get("sites"), dict):
-                    out[k]["sites"] = {**out[k]["sites"], **v["sites"]}
-                    v = {x: y for x, y in v.items() if x != "sites"}
                 out[k] = {**out[k], **v}
     return out
 
@@ -142,7 +131,7 @@ def _db_progress(run_id: int) -> dict:
 
 
 def set_progress(run_id: int, **upd) -> None:
-    """`progress` alanını birleştirerek günceller (server/phone/ai). Bellekte tutulur, olay
+    """`progress` alanını birleştirerek günceller (server/ai). Bellekte tutulur, olay
     döngüsünü bekletmemek için DB'ye yürütme döngüsü iş parçacığında yazar (_flush_progress)."""
     key = _key(run_id)
     cur = _progress_mem.get(key)
@@ -169,7 +158,6 @@ def _view(r) -> dict:
     return {"id": r["id"], "trigger": r["trigger"], "phase": r["phase"], "status": r["status"],
             "counts": counts, "notes": json.loads(r["notes_json"] or "[]"),
             "extra_queries": json.loads(r["extra_queries_json"] or "[]"),
-            "phone": {"status": r["phone_status"], "found": r["phone_found"]},
             "progress": progress, "collected_new": progress["collected_new"],
             "started_at": r["started_at"], "finished_at": r["finished_at"], "error": r["error"]}
 
@@ -228,7 +216,7 @@ def latest() -> dict | None:
 
 def last_done_recent(hours: float = 24, now: datetime | None = None) -> bool:
     """Kullanıcının son tamamlanmış (`done`) arama çalışması `hours` saatten yeni mi bitti?
-    Telefon adreslerinin yayın penceresi buna göre daralır (artımlı arama)."""
+    Toplayıcıların yayın penceresi buna göre daralır (artımlı arama)."""
     init()
     with connect() as c:
         r = c.execute("SELECT finished_at FROM search_runs WHERE status='done' AND finished_at IS NOT NULL "
@@ -245,29 +233,8 @@ def last_done_recent(hours: float = 24, now: datetime | None = None) -> bool:
     return now - fin < timedelta(hours=hours)
 
 
-def _clock() -> float:
-    import time
-
-    return time.monotonic()
-
-
-def phone_touch() -> None:
-    """Telefon etkinliği (phone-sources, ingest): telefonu bekleyen çalışmanın zaman aşımını uzatır."""
-    run = active()
-    if run and run["status"] == "waiting_phone":
-        _phone_seen[_key(run["id"])] = _clock()
-
-
-def phone_ingested() -> None:
-    """Telefon ilanları kaydedildi: etkin çalışmanın değerlendirme kuyruğu yeniden bakar."""
-    run = active()
-    if run:
-        _dirty[_key(run["id"])] = True
-
-
 async def collect_stop(run_id: int) -> dict:
-    """Toplamayı durdurur (sunucu toplayıcıları kesilir, telefon beklemesi biter, phone_status
-    `stopped`); değerlendirme bu ana kadar toplanan ilanlarla sürer, bitince `done`."""
+    """Toplamayı durdurur (sunucu toplayıcıları kesilir); değerlendirme bu ana kadar toplanan ilanlarla sürer, bitince `done`."""
     run = get(run_id)
     if not run:
         raise RunNotFound(run_id)
@@ -288,45 +255,6 @@ async def collect_stop(run_id: int) -> dict:
     return {"ok": True, "to_evaluate": len([j for j in todo if j.id in _collect_stop[key]])}
 
 
-def phone_progress(run_id: int, site: str, done: int, total: int) -> dict:
-    """Telefonun site başına ilerlemesi; telefon zamanlayıcısını tazeler. Bitmiş/telefonu
-    beklemeyen çalışmaya gelirse {"ok": True, "late": True}."""
-    run = get(run_id)
-    if not run:
-        raise RunNotFound(run_id)
-    if run["status"] != "waiting_phone" or run["phone"]["status"] != "pending":
-        return {"ok": True, "late": True}
-    set_progress(run_id, phone={"state": "running", "sites": {site: {"done": int(done), "total": int(total)}}})
-    _phone_seen[_key(run_id)] = _clock()
-    return {"ok": True}
-
-
-def phone_late_ingest(n: int) -> bool:
-    """Telefon atlandığı için bitmiş çalışmaya, bitişten PHONE_LATE sn içinde gelen ingest'i sayar."""
-    n = int(n)
-    run = latest()
-    if n <= 0 or not run or run["status"] != "done" or run["phone"]["status"] != "skipped" or not run["finished_at"]:
-        return False
-    try:
-        age = (datetime.now(timezone.utc) - datetime.fromisoformat(run["finished_at"])).total_seconds()
-    except ValueError:
-        return False
-    if age > PHONE_LATE:
-        return False
-    counts = dict(run["counts"])
-    counts["internet_found"] = counts.get("internet_found", 0) + n
-    notes = [x for x in run["notes"] if not (x.startswith("Telefon") and "atlandı" in x)]
-    notes = [x for x in notes if not x.startswith("Telefon geç bildirdi")]
-    notes.append(f"Telefon geç bildirdi: {n + (run['phone']['found'] or 0)} ilan sonraki aramada değerlendirilecek.")
-    _update(run["id"], counts=counts, notes=notes, phone_found=(run["phone"]["found"] or 0) + n)
-    return True
-
-
-def waiting_phone_run() -> dict | None:
-    run = active()
-    return run if run and run["status"] == "waiting_phone" else None
-
-
 def create(trigger: str = "manual") -> dict:
     """Yeni çalışma satırı; etkin çalışma varsa RunActive."""
     cur = active()
@@ -343,17 +271,6 @@ def start(trigger: str = "manual") -> dict:
     run = create(trigger)
     _live[_key(run["id"])] = asyncio.create_task(execute(run["id"]))
     return run
-
-
-def phone_done(run_id: int, found: int) -> dict:
-    run = get(run_id)
-    if not run:
-        raise RunNotFound(run_id)
-    if run["status"] != "waiting_phone" or run["phone"]["status"] != "pending":
-        raise RunStateError("Bu arama telefon toplamasını beklemiyor.")
-    _update(run_id, phone_status="done", phone_found=max(0, int(found)))
-    _phone_seen[_key(run_id)] = _clock()
-    return get(run_id)
 
 
 # --- yürütme ---------------------------------------------------------------------------
@@ -447,7 +364,6 @@ async def execute(run_id: int) -> dict:
     finally:
         _live.pop(_key(run_id), None)
         _dirty.pop(_key(run_id), None)
-        _phone_seen.pop(_key(run_id), None)
         _collect_stop.pop(_key(run_id), None)
         try:
             await asyncio.shield(asyncio.to_thread(_flush_progress, run_id))
@@ -559,7 +475,7 @@ async def _server_collect(run: _Run) -> int:
         n = int(await collect_public() or 0)
     except asyncio.CancelledError:
         raise
-    except Exception:  # noqa: BLE001  sunucu kaynakları toplanamasa da telefon ve değerlendirme sürer
+    except Exception:  # noqa: BLE001  sunucu kaynakları toplanamasa da değerlendirme sürer
         log.exception("Sunucu kaynakları toplanamadı (çalışma %s)", run.id)
         run.notes.append("Sunucu kaynakları toplanamadı; bu aramada atlandı.")
         n = 0
@@ -595,10 +511,7 @@ async def _parallel_phase(run: _Run) -> None:
     key = _key(run.id)
     known = await _known_job_ids()
     _known_snap[key] = known
-    await _asave(run, phase="internet", status="waiting_phone", waiting_since=_now())
-    set_progress(run.id, phone={"state": "running"})
-    started = _clock()
-    _phone_seen[key] = started
+    await _asave(run, phase="internet", status="running")
     server = asyncio.create_task(_server_collect(run))
     calls0, rec0 = run.counts["evaluated_calls"], run.counts["recommended"]
     ai0 = get(run.id)["progress"]["ai"]
@@ -606,7 +519,6 @@ async def _parallel_phase(run: _Run) -> None:
     attempted: set = set()
     eval_task: asyncio.Task | None = None
     server_found: int | None = None
-    phone_final = False
     announced = False
 
     def ai_progress(st):
@@ -639,39 +551,15 @@ async def _parallel_phase(run: _Run) -> None:
                         pass
                     server_found = 0
                     set_progress(run.id, server={"state": "stopped", "detail": []})
-                if not phone_final:
-                    await asyncio.to_thread(_update, run.id, phone_status="stopped")
-                    phone_final = True
-                    set_progress(run.id, phone={"state": "stopped"})
-                    _phone_seen.pop(key, None)
-                    await _asave(run, status="running")
                 run.notes.append("Toplama durduruldu")
                 await _asave(run)
                 _dirty[key] = True
-            if not phone_final:
-                r = get(run.id)
-                now = _clock()
-                last = _phone_seen.get(key, started)
-                if r["phone"]["status"] == "done":
-                    run.counts["internet_found"] += int(r["phone"]["found"] or 0)
-                    phone_final = True
-                    set_progress(run.id, phone={"state": "done"})
-                elif now - last >= PHONE_TIMEOUT or now - started >= PHONE_MAX:
-                    await asyncio.to_thread(_update, run.id, phone_status="skipped")
-                    run.notes.append("Telefon 20 dakika içinde LinkedIn/Indeed toplamasını bildirmedi; "
-                                     "bu aramada telefon kaynakları atlandı.")
-                    phone_final = True
-                    set_progress(run.id, phone={"state": "skipped"})
-                if phone_final:
-                    _phone_seen.pop(key, None)
-                    _dirty[key] = True
-                    await _asave(run, status="running")
             if server_found is None and server.done():
                 server_found = server.result()
                 run.counts["internet_found"] += server_found
                 await _asave(run)
                 _dirty[key] = True
-            if phone_final and server_found is not None and not announced:
+            if server_found is not None and not announced:
                 announced = True
                 await _arecord("run_internet", f"İnternette {run.counts['internet_found']} yeni ilan buldu")
             if eval_task is not None and eval_task.done():
@@ -694,10 +582,10 @@ async def _parallel_phase(run: _Run) -> None:
                     attempted.update(j.id for j in todo)
                     ai_progress(stats)
                     eval_task = asyncio.create_task(_eval_batch(todo, stats, ai_progress))
-            if phone_final and server_found is not None and eval_task is None and not _dirty.get(key):
+            if server_found is not None and eval_task is None and not _dirty.get(key):
                 break
             await asyncio.to_thread(_flush_progress, run.id)
-            await asyncio.sleep(PHONE_POLL)
+            await asyncio.sleep(POLL)
     finally:
         for t in (server, eval_task):
             if t is not None and not t.done():
@@ -706,7 +594,6 @@ async def _parallel_phase(run: _Run) -> None:
                     await t
                 except BaseException:  # noqa: BLE001
                     pass
-        _phone_seen.pop(key, None)
         _dirty.pop(key, None)
     await take_stats()
     k = len(stats.get("apply", []))
@@ -931,18 +818,6 @@ async def process_notifications(run: _Run) -> dict:
         run.notes.append(f"Bildirimlerden {new} ilan kaydedildi.")
     await _asave(run)
     return {"jobs": new, "queries": len(run.extra)}
-
-
-# --- telefon kaynakları -------------------------------------------------------------------
-
-def phone_plan_with_extras(plan: dict | None, extra: list[str]) -> dict | None:
-    if not plan or not extra:
-        return plan
-    kws = list(plan["keywords"])
-    for q in extra:
-        if q.casefold() not in {k.casefold() for k in kws}:
-            kws.append(q)
-    return {**plan, "keywords": kws}
 
 
 # --- özet ve zamanlama ---------------------------------------------------------------------

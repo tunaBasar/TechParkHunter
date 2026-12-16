@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -88,7 +87,7 @@ def test_fill_context(ab):
     d = r.json()
     assert d["job"]["id"] == jid and d["job"]["company"] == "Örnek Yazılım" and d["job"]["source"] == "manual"
     assert set(d["job"]) == {"id", "title", "company", "url", "apply_url", "source"}
-    assert d["saved_answers"] == [] and d["easy_apply"] == {"enabled": False, "remaining_today": 10, "min_interval_sec": 180}
+    assert d["saved_answers"] == [] and "easy_apply" not in d and "batch" not in d  # 2026-12-16: onay/toplu yolu yok
     pid = _ready_packet(c, ha, a["user"]["id"], jid)
     d = c.get(f"/api/jobs/{jid}/fill-context", headers=ha).json()
     assert d["packet"]["id"] == pid and d["packet"]["status"] == "ready" and d["packet"]["lang"] == "tr"
@@ -256,118 +255,32 @@ def test_observed_happy_duplicate_and_isolation(ab):
     assert c.post("/api/applications/observed", headers=ha, json={"url": "https://x.example", "evidence": "submit_click", "via": "manual"}).status_code == 422
 
 
-# --- Easy Apply --------------------------------------------------------------------------------
+# --- Kural 1: otomatik gönderim yok ----------------------------------------------------------
 
-def _enable(c, h, **kw):
-    r = c.put("/api/settings", headers=h, json={"easy_apply_enabled": True, **kw})
-    assert r.status_code == 200, r.text
-    return r.json()
+H1 = "a" * 16
 
 
-def _age_approvals(uid, seconds=0, day_shift=0):
-    """Önceki onayları geriye çeker (aralık/gün testleri için)."""
-    from app.platform.db import connect
-
-    with tenancy.use_user(uid), connect() as con:
-        for r in con.execute("SELECT id, created_at, day FROM easy_apply_approvals").fetchall():
-            t = datetime.fromisoformat(r["created_at"]) - timedelta(seconds=seconds)
-            con.execute("UPDATE easy_apply_approvals SET created_at=? WHERE id=?", (t.isoformat(), r["id"]))
-
-
-H1, H2 = "a" * 16, "b" * 16
-
-
-def test_easy_apply_settings_defaults_and_clamps(ab):
+def test_no_auto_submit_paths(ab):
+    """Kural 1: gönder düğmesine her zaman kullanıcı basar. Easy Apply onayı, toplu başvuru ve otomatik
+    gönderim uçları/ayarları yok; eski ayarlar PUT'ta yok sayılır, GET'te dönmez."""
     c, a, b, ha, hb = ab
-    s = c.get("/api/settings", headers=ha).json()
-    assert s["easy_apply_enabled"] is False and s["easy_apply_daily_limit"] == 10 and s["easy_apply_min_interval_sec"] == 180
-    s = c.put("/api/settings", headers=ha, json={"easy_apply_daily_limit": 999, "easy_apply_min_interval_sec": 5}).json()
-    assert s["easy_apply_daily_limit"] == 25 and s["easy_apply_min_interval_sec"] == 60
-    assert c.put("/api/settings", headers=ha, json={"easy_apply_enabled": "evet"}).json()["easy_apply_enabled"] is False
-    assert c.get("/api/settings", headers=hb).json()["easy_apply_daily_limit"] == 10
-
-
-def test_easy_apply_disabled_403(ab):
-    c, a, b, ha, hb = ab
-    r = c.post("/api/easy-apply/approvals", headers=ha, json={"url": "https://www.linkedin.com/jobs/view/1", "snapshot_hash": H1})
-    assert r.status_code == 403 and "detail" in r.json()
-
-
-def test_easy_apply_flow_limits_single_use(ab):
-    c, a, b, ha, hb = ab
-    uid = a["user"]["id"]
-    _enable(c, ha, easy_apply_daily_limit=2)
-    j1 = _job(c, ha, "Birinci AŞ", "Dev 1")
-    j2 = _job(c, ha, "İkinci AŞ", "Dev 2", text=JOB_TEXT + " ikinci")
-    j3 = _job(c, ha, "Üçüncü AŞ", "Dev 3", text=JOB_TEXT + " üçüncü")
-    r = c.post("/api/easy-apply/approvals", headers=ha, json={"job_id": j1, "url": "https://www.linkedin.com/jobs/view/1", "snapshot_hash": H1})
-    assert r.status_code == 200, r.text
-    ap = r.json()
-    exp = datetime.fromisoformat(ap["expires_at"])
-    assert 110 < (exp - datetime.now(timezone.utc)).total_seconds() <= 120
-    assert c.get(f"/api/jobs/{j1}/fill-context", headers=ha).json()["easy_apply"] == {
-        "enabled": True, "remaining_today": 1, "min_interval_sec": 180}  # sayaç onayda düştü
-    # aralık: hemen ikincisi 429 + retry_after
-    r = c.post("/api/easy-apply/approvals", headers=ha, json={"job_id": j2, "url": "https://www.linkedin.com/jobs/view/2", "snapshot_hash": H2})
-    assert r.status_code == 429 and 0 < r.json()["retry_after"] <= 180 and "detail" in r.json()
-    assert r.headers["retry-after"] == str(r.json()["retry_after"])
-    # hash farklı: 409, onay yanmaz
-    url = f"/api/easy-apply/approvals/{ap['approval_id']}/result"
-    assert c.post(url, headers=ha, json={"snapshot_hash": H2, "ok": True}).status_code == 409
-    assert c.post(f"/api/easy-apply/approvals/yok/result", headers=ha, json={"snapshot_hash": H1, "ok": True}).status_code == 404
-    # B, A'nın onayını kullanamaz
-    assert c.post(url, headers=hb, json={"snapshot_hash": H1, "ok": True}).status_code == 404
-    # başarılı sonuç: başvuru kaydı (easy_apply kanalı)
-    r = c.post(url, headers=ha, json={"snapshot_hash": H1, "ok": True})
-    assert r.status_code == 200 and r.json()["ok"] is True and r.json()["duplicate"] is False
-    apps = c.get("/api/applications", headers=ha).json()
-    assert len(apps) == 1 and apps[0]["channel"] == "easy_apply" and apps[0]["company"] == "Birinci AŞ"
-    # tek kullanımlık
-    assert c.post(url, headers=ha, json={"snapshot_hash": H1, "ok": True}).status_code == 409
-    assert len(c.get("/api/applications", headers=ha).json()) == 1
-    # aralık geçince ikinci onay; sonra günlük sınır 429
-    _age_approvals(uid, seconds=200)
-    assert c.post("/api/easy-apply/approvals", headers=ha, json={"job_id": j2, "url": "https://www.linkedin.com/jobs/view/2", "snapshot_hash": H2}).status_code == 200
-    _age_approvals(uid, seconds=400)
-    r = c.post("/api/easy-apply/approvals", headers=ha, json={"job_id": j3, "url": "https://www.linkedin.com/jobs/view/3", "snapshot_hash": H1})
-    assert r.status_code == 429 and r.json()["retry_after"] >= 1
-    assert c.get(f"/api/jobs/{j3}/fill-context", headers=ha).json()["easy_apply"]["remaining_today"] == 0
-    # B'nin sayacı etkilenmedi ve mod kapalı
-    assert c.post("/api/easy-apply/approvals", headers=hb, json={"url": "https://www.linkedin.com/jobs/view/9", "snapshot_hash": H1}).status_code == 403
-
-
-def test_easy_apply_not_ok_result_and_409_rules(ab):
-    c, a, b, ha, hb = ab
-    uid = a["user"]["id"]
-    _enable(c, ha, easy_apply_min_interval_sec=60)
-    j1 = _job(c, ha, "Aynı Firma A.Ş.", "Dev 1")
-    ap = c.post("/api/easy-apply/approvals", headers=ha, json={"job_id": j1, "snapshot_hash": H1}).json()
-    r = c.post(f"/api/easy-apply/approvals/{ap['approval_id']}/result", headers=ha,
-               json={"snapshot_hash": H1, "ok": False, "reason": "sayfa değişti"})
-    assert r.status_code == 200 and r.json()["ok"] is False and c.get("/api/applications", headers=ha).json() == []
-    _age_approvals(uid, seconds=100)
-    # bu ilana başvuruldu: 409
-    c.post("/api/applications/observed", headers=ha, json={"job_id": j1, "url": "https://x.example", "evidence": "submit_click", "via": "in_app"})
-    r = c.post("/api/easy-apply/approvals", headers=ha, json={"job_id": j1, "snapshot_hash": H2})
-    assert r.status_code == 409
-    # aynı firmaya önceki başvuru: başka ilan, aynı firma (hukuki ek farklı) 409
-    j2 = _job(c, ha, "Aynı Firma Anonim Şirketi", "Dev 2", text=JOB_TEXT + " iki")
-    r = c.post("/api/easy-apply/approvals", headers=ha, json={"job_id": j2, "snapshot_hash": H2})
-    assert r.status_code == 409 and "daha önce" in r.json()["detail"]
-    # firma bilgisi gövdeden de gelir
-    r = c.post("/api/easy-apply/approvals", headers=ha, json={"url": "https://www.linkedin.com/jobs/view/7", "company": "Aynı Firma", "snapshot_hash": H2})
-    assert r.status_code == 409
-    assert c.post("/api/easy-apply/approvals", headers=ha, json={"url": "https://www.linkedin.com/jobs/view/7", "company": "Başka", "snapshot_hash": H2}).status_code == 200
-    # kısa hash 422
-    assert c.post("/api/easy-apply/approvals", headers=ha, json={"snapshot_hash": "x"}).status_code == 422
-
-
-def test_easy_apply_approval_unit_limits(multiuser):
-    """Süre ve kısıtlar kod düzeyinde: ayar alt sınırın altına çekilemez, onay süresi 120 sn."""
-    from app.apply import easy_apply as ea
-
-    assert ea.APPROVAL_TTL_SEC == 120 and ea.clamp_daily(100) == 25 and ea.clamp_interval(1) == 60
-    assert ea.clamp_daily("x") == 10 and ea.clamp_interval(None) == 180
+    for method, url, body in (("post", "/api/easy-apply/approvals", {"url": "https://www.linkedin.com/jobs/view/1", "snapshot_hash": H1}),
+                              ("post", "/api/easy-apply/approvals/x/result", {"snapshot_hash": H1, "ok": True}),
+                              ("post", "/api/apply/batches", {"job_ids": ["x"]}),
+                              ("get", "/api/apply/batches/current", None),
+                              ("get", "/api/apply/batch/suggested", None)):
+        r = getattr(c, method)(url, headers=ha, **({"json": body} if body is not None else {}))
+        assert r.status_code in (404, 405), (url, r.status_code)
+    removed = {"easy_apply_enabled": True, "easy_apply_daily_limit": 3, "easy_apply_min_interval_sec": 60,
+               "easy_apply_remaining_today": 9, "batch_auto_submit": True}
+    s = c.put("/api/settings", headers=ha, json=removed)
+    assert s.status_code == 200 and not set(removed) & set(s.json())
+    assert not set(removed) & set(c.get("/api/settings", headers=ha).json())
+    obs = {"url": "https://www.linkedin.com/jobs/view/1", "evidence": "submit_click", "via": "easy_apply"}
+    assert c.post("/api/applications/observed", headers=ha, json=obs).status_code == 422
+    import importlib.util
+    for mod in ("app.apply.easy_apply", "app.apply.batches", "app.apply.batch_routes"):
+        assert importlib.util.find_spec(mod) is None, mod
 
 
 # --- save-url ----------------------------------------------------------------------------------
@@ -463,18 +376,6 @@ def test_save_url_size_limit_and_errors(ab, fake_web):
     assert c.post("/api/jobs/save-url", headers=ha, json={"url": "https://jobs.example.org/redir"}).status_code == 422
     assert not any("10.0.0.5" in s for s in seen)
     assert c.post("/api/jobs/save-url", headers=ha, json={}).status_code == 422
-
-
-def test_settings_remaining_today_read_only(ab):
-    c, a, b, ha, hb = ab
-    s = c.get("/api/settings", headers=ha).json()
-    assert s["easy_apply_remaining_today"] == 10
-    s = c.put("/api/settings", headers=ha, json={"easy_apply_enabled": True, "easy_apply_daily_limit": 3,
-                                                  "easy_apply_remaining_today": 99}).json()
-    assert s["easy_apply_remaining_today"] == 3  # PUT'ta yok sayılır
-    c.post("/api/easy-apply/approvals", headers=ha, json={"url": "https://www.linkedin.com/jobs/view/5", "snapshot_hash": H1})
-    assert c.get("/api/settings", headers=ha).json()["easy_apply_remaining_today"] == 2
-    assert c.get("/api/settings", headers=hb).json()["easy_apply_remaining_today"] == 10
 
 
 # --- share-title: sayfa başlığı istemci başlığından önce gelir ---

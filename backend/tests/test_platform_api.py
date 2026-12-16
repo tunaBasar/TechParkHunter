@@ -267,77 +267,23 @@ SA = {"type": "service_account", "project_id": "demo-proj", "private_key": "----
       "client_email": "x@demo-proj.iam.gserviceaccount.com"}
 
 
-def test_push_devices_fcm_and_notifications(client, monkeypatch):
-    import httpx
+def test_notifications_and_removed_mobile_endpoints(client, monkeypatch):
     h = _login(client)
-    assert client.post("/api/push/devices", json={"token": "tok-a", "platform": "android", "app_version": "1.0"}, headers=h).status_code == 200
-    client.post("/api/push/devices", json={"token": "tok-b", "platform": "android"}, headers=h)
-    assert client.post("/api/push/devices", json={"token": "t", "platform": "web"}, headers=h).status_code == 422
-    st = client.get("/api/push/status", headers=h).json()
-    assert st["fcm_configured"] is False and len(st["devices"]) == 2 and "token" not in st["devices"][0]
-    # geçersiz hizmet hesabı
-    assert client.put("/api/push/fcm", json={"type": "x"}, headers=h).status_code == 400
-    r = client.put("/api/push/fcm", json=SA, headers=h)
-    assert r.status_code == 200 and "private_key" not in r.text
-    st = client.get("/api/push/status", headers=h).json()
-    assert st["fcm_configured"] and st["fcm_project_id"] == "demo-proj" and "private_key" not in json.dumps(st)
-
-    calls = []
-
-    def handler(req: httpx.Request):
-        body = json.loads(req.content)["message"]
-        calls.append((str(req.url), req.headers["authorization"], body))
-        if body["token"] == "tok-b":
-            return httpx.Response(404, json={"error": {"status": "NOT_FOUND", "details": [{"errorCode": "UNREGISTERED"}]}})
-        return httpx.Response(200, json={"name": "ok"})
-
-    monkeypatch.setattr(push, "_http_client", lambda: httpx.Client(transport=httpx.MockTransport(handler)))
-    monkeypatch.setattr(push, "_fcm_access_token", lambda info: "AT")
-    # Web Push bozuk olsa da FCM çalışır
+    # FCM/Android cihaz kaydı ve APK sürüm ucu 2026-12-16 kaldırıldı
+    for method, url, body in (("post", "/api/push/devices", {"token": "t", "platform": "android"}),
+                              ("delete", "/api/push/devices/t", None), ("put", "/api/push/fcm", SA),
+                              ("delete", "/api/push/fcm", None), ("get", "/api/app/version", None)):
+        r = getattr(client, method)(url, headers=h, **({"json": body} if body is not None else {}))
+        assert r.status_code in (404, 405), (url, r.status_code)
+    assert client.get("/api/push/status", headers=h).json() == {"web_push": True}
     monkeypatch.setattr(push, "_webpush", lambda **kw: (_ for _ in ()).throw(RuntimeError("bozuk")))
     push.save_subscription({"endpoint": "https://x/y", "keys": {}})
-    sent = push.send_push("Başlık", "Gövde", "/ilan/j1")
-    assert sent == 1
-    assert calls[0][0] == "https://fcm.googleapis.com/v1/projects/demo-proj/messages:send"
-    assert calls[0][1] == "Bearer AT"
-    assert calls[0][2]["android"]["priority"] == "high" and calls[0][2]["data"]["url"] == "/ilan/j1"
-    assert [d["platform"] for d in push.list_devices()] == ["android"]  # tok-b silindi
-    # bildirim kutusu
+    assert push.send_push("Başlık", "Gövde", "/ilan/j1") == 0  # Web Push bozuk: hata fırlamaz, kutuya yazılır
     n = client.get("/api/notifications", headers=h).json()
     assert len(n) == 1 and n[0]["url"] == "/ilan/j1" and n[0]["read_at"] is None
     assert client.get("/api/notifications", params={"since": n[0]["created_at"]}, headers=h).json() == []
     assert client.post("/api/notifications/read", json={"ids": [n[0]["id"]]}, headers=h).json() == {"updated": 1}
     assert client.get("/api/notifications", headers=h).json()[0]["read_at"]
-    # FCM yokken hata yok
-    assert client.delete("/api/push/fcm", headers=h).status_code == 200
-    calls.clear()
-    push.send_push("b", "c")
-    assert calls == [] and len(push.list_notifications()) == 2
-    assert client.delete("/api/push/devices/tok-a", headers=h).status_code == 200
-    assert client.get("/api/push/status", headers=h).json()["devices"] == []
-
-
-def test_app_version(client, tmp_path, monkeypatch):
-    from app.config import settings as cfg
-    h = _login(client)
-    apk = tmp_path / "apk"
-    monkeypatch.setattr(cfg, "APK_DIR", str(apk))
-    assert client.get("/api/app/version").status_code == 401
-    assert client.get("/api/app/version", headers=h).json() == {"version": None}
-    apk.mkdir()
-    (apk / "latest.json").write_text(json.dumps({"version": "1.2.0", "apk_url": "/indir/techparkhunter-1.2.0.apk",
-                                                  "notes": "Yenilikler", "published_at": "2026-12-08T00:00:00+00:00"}))
-    d = client.get("/api/app/version", headers=h).json()
-    assert d["version"] == "1.2.0" and d["apk_url"].endswith("1.2.0.apk") and d["notes"] == "Yenilikler"
-    # göreli -> mutlak (genel adres yoksa istek başlıklarından)
-    assert d["apk_url"].startswith("http") and d["apk_url"].endswith("/indir/techparkhunter-1.2.0.apk")
-    d2 = client.get("/api/app/version", headers={**h, "X-Forwarded-Proto": "https", "X-Forwarded-Host": "a.example"}).json()
-    assert d2["apk_url"] == "https://a.example/indir/techparkhunter-1.2.0.apk"
-    monkeypatch.setattr(cfg, "MCP_PUBLIC_URL", "https://pub.example/")
-    assert client.get("/api/app/version", headers=h).json()["apk_url"] == "https://pub.example/indir/techparkhunter-1.2.0.apk"
-    # zaten mutlaksa dokunma
-    (apk / "latest.json").write_text(json.dumps({"version": "1.2.0", "apk_url": "https://cdn.example/x.apk"}))
-    assert client.get("/api/app/version", headers=h).json()["apk_url"] == "https://cdn.example/x.apk"
 
 
 def test_applications_packet_id_and_grouped(client):
@@ -386,59 +332,6 @@ def test_backup_excludes_and_prunes(tmp_path):
         (root / f"2026-01-{i + 1:02d}").mkdir(parents=True)
     backup.prune(root, 7)
     assert len(list(root.iterdir())) == 7 and not (root / "2026-01-01").exists()
-
-
-def test_fcm_invalid_argument_only_deletes_on_token_violation(client, monkeypatch):
-    import httpx
-    from app.platform import secrets as sm
-    sm.get_secret_store().set(push.FCM_SECRET, json.dumps(SA))
-    push.save_device("bad-tok", "android")
-    push.save_device("ok-tok", "android")
-    mode = {"v": "payload"}
-
-    def handler(req):
-        tok = json.loads(req.content)["message"]["token"]
-        if mode["v"] == "payload":
-            return httpx.Response(400, json={"error": {"status": "INVALID_ARGUMENT", "details": [
-                {"fieldViolations": [{"field": "message.data"}]}]}})
-        if tok == "bad-tok":
-            return httpx.Response(400, json={"error": {"status": "INVALID_ARGUMENT", "details": [
-                {"fieldViolations": [{"field": "message.token"}]}]}})
-        return httpx.Response(200, json={})
-
-    monkeypatch.setattr(push, "_http_client", lambda: httpx.Client(transport=httpx.MockTransport(handler)))
-    monkeypatch.setattr(push, "_fcm_access_token", lambda info: "AT")
-    push.send_push("a", "b")
-    assert len(push.list_devices()) == 2  # bozuk yük: kimse silinmez
-    mode["v"] = "token"
-    push.send_push("a", "b")
-    assert len(push.list_devices()) == 1
-
-
-def test_app_version_single_apk_old_client_compat(client, tmp_path, monkeypatch):
-    from app.config import settings as cfg
-    h = _login(client)
-    apk = tmp_path / "apk"
-    apk.mkdir()
-    monkeypatch.setattr(cfg, "APK_DIR", str(apk))
-    monkeypatch.setattr(cfg, "MCP_PUBLIC_URL", "https://pub.example")
-    f = apk / "latest.json"
-    f.write_text(json.dumps({"version": "1.5.0", "apk_url": "/indir/techparkhunter-1.5.0.apk", "notes": "n",
-                             "published_at": "t"}))
-    u = "https://pub.example/indir/techparkhunter-1.5.0.apk"
-    # eski standart istemci variant göndermez ve notify alanlarını alır
-    d = client.get("/api/app/version", headers=h).json()
-    assert (d["version"], d["apk_url"], d["notes"], d["published_at"]) == ("1.5.0", u, "n", "t")
-    assert d["apk_url_notify"] == u and d["variant"] == "notify"
-    assert d["notify"] == {"version": "1.5.0", "apk_url": u, "notes": "n"}
-    # eski bildirimli istemci aynı APK'yı alır, geçersiz variant da yok sayılır
-    assert client.get("/api/app/version?variant=notify", headers=h).json() == d
-    assert client.get("/api/app/version?variant=zzz", headers=h).json() == d
-    # latest.json içindeki eski notify bloğu ve apk_url_notify yok sayılır
-    f.write_text(json.dumps({"version": "1.5.0", "apk_url": "/indir/a.apk", "apk_url_notify": "/indir/old.apk",
-                             "notify": {"version": "1.4.3", "apk_url": "/indir/bildirimli-1.4.3.apk"}}))
-    d = client.get("/api/app/version", headers=h).json()
-    assert d["version"] == "1.5.0" and d["apk_url"] == d["apk_url_notify"] == "https://pub.example/indir/a.apk"
 
 
 def test_app_variant_setting_ignored(client):

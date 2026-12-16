@@ -38,8 +38,6 @@ async def startup() -> None:
     scheduler.register_job("auto_backup", backup_job, times=["04:00"])
     scheduler.register_job("shared_backup", shared_backup_job, times=["04:10"], scope="shared")
 
-    from app.live.refresh import refresh_job, refresh_times
-    scheduler.register_job("session_refresh", refresh_job, times=refresh_times)
     # Arama ve yapay zeka kendiliğinden çalışmaz (günde 3 toplama, 15 dakikalık değerlendirme,
     # otomatik paket kaldırıldı). Gmail alarmları saatte bir YALNIZ deterministik okunur;
     # yapay zeka çağıran tek zamanlanmış iş, kullanıcı `search_schedule` açtıysa arama çalışmasıdır.

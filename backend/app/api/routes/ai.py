@@ -243,12 +243,9 @@ async def send_email(
 async def stop_ai():
     """Bu kullanıcının süren toplu değerlendirmesini ve arama çalışmasını durdurur. O an çalışan
     sağlayıcı çağrısı kesilir (CLI alt süreci sonlandırılır). Yanıt: {stopped, what}."""
-    from app.apply import batches
     from app.search import runs
 
     out = runs.stop_user()
-    if batches.stop_user():  # süren toplu başvurunun paket üretimi de kesilir
-        out = {"stopped": True, "what": [*out.get("what", []), "batch"]}
     from app.apply import packets
 
     if packets.stop_cover_letters():  # "Ön yazı yaz" üretimi de kesilir

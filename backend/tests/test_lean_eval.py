@@ -11,10 +11,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app.ai.providers.base import ProviderLimited
-from app.jobs import search_plan as sp
 from app.jobs.models import JobPosting, JobStore
 from tests.test_core_ai import assign_all, env  # noqa: F401
-from tests.test_search_plan import PLAN, _li, _qs, _restore_portability  # noqa: F401
+from tests.test_search_plan import PLAN, _restore_portability  # noqa: F401
 from tests.test_tenancy import _h, _two_users, app_client, multiuser  # noqa: F401
 
 
@@ -241,12 +240,6 @@ def _done_run(hours_ago: float):
                   "VALUES ('manual','done','done',?,?)", (fin, fin))
 
 
-def _windows(recent):
-    out = {x["site"]: x for x in sp.phone_urls(sp.normalize(PLAN, "user"), recent=recent)}
-    return ({_qs(u)["f_TPR"] for u in out["linkedin"]["urls"]},
-            {_qs(u).get("fromage") for u in out["indeed"]["urls"]})
-
-
 def test_window_no_run_recent_old(env):  # noqa: F811
     from app.search import runs
 
@@ -255,9 +248,6 @@ def test_window_no_run_recent_old(env):  # noqa: F811
     assert runs.last_done_recent() is False
     _done_run(2)
     assert runs.last_done_recent() is True
-    assert _windows(True) == ({"r86400"}, {"1"})
-    assert _windows(False) == ({"r604800"}, {"7"})
-    assert sp.indeed_fromage(2) == 3 and sp.indeed_fromage(20) is None and sp.indeed_fromage(None) is None
 
 
 def test_error_run_does_not_narrow_window(env):  # noqa: F811
@@ -270,29 +260,6 @@ def test_error_run_does_not_narrow_window(env):  # noqa: F811
         c.execute("INSERT INTO search_runs (trigger, status, started_at, finished_at) "
                   "VALUES ('manual','error',?,?)", (now, now))
     assert runs.last_done_recent() is False
-
-
-def test_phone_sources_window_and_known_ids(app_client):
-    from app.platform import tenancy as _t
-    from tests.test_live_check import _waiting_run
-
-    c = app_client
-    a, b = _two_users(c)
-    ha, hb = _h(a["token"]), _h(b["token"])
-    c.put("/api/search-plan", json=PLAN, headers=ha)
-    c.put("/api/search-plan", json=PLAN, headers=hb)
-    r = c.post("/api/jobs/ingest", json={"site": "linkedin", "jobs": [_li(1), _li(2)]}, headers=ha)
-    assert r.status_code == 200, r.text
-    with _t.use_user(a["user"]["id"]):
-        _done_run(1)
-    _waiting_run(a["user"]["id"])
-    _waiting_run(b["user"]["id"])
-    sa = {x["site"]: x for x in c.get("/api/jobs/phone-sources", headers=ha).json()}
-    sb = {x["site"]: x for x in c.get("/api/jobs/phone-sources", headers=hb).json()}
-    assert set(sa["linkedin"]["known_ids"]) == {"4000000001", "4000000002"}
-    assert sa["indeed"]["known_ids"] == [] and sb["linkedin"]["known_ids"] == []  # yalıtım
-    assert {_qs(u)["f_TPR"] for u in sa["linkedin"]["urls"]} == {"r86400"}
-    assert {_qs(u)["f_TPR"] for u in sb["linkedin"]["urls"]} == {"r604800"}  # B'nin çalışması yok
 
 
 def test_known_ids_30_days_limit_newest_first(tmp_path):
@@ -373,11 +340,11 @@ def test_stop_search_run_cancelled_and_isolated(app_client, monkeypatch):
 
     monkeypatch.setattr(reg_mod, "_registry", reg_mod._registry)  # süreç geneli kayıt sızmasın
 
-    async def no_collect():
+    async def slow_collect():  # toplama sürerken çalışma etkin kalır
+        await asyncio.sleep(30)
         return 0
-    monkeypatch.setattr(runs, "collect_public", no_collect)
-    monkeypatch.setattr(runs, "PHONE_TIMEOUT", 30.0)
-    monkeypatch.setattr(runs, "PHONE_POLL", 0.02)
+    monkeypatch.setattr(runs, "collect_public", slow_collect)
+    monkeypatch.setattr(runs, "POLL", 0.02)
     c = app_client
     a, b = _two_users(c)
     ha, hb = _h(a["token"]), _h(b["token"])
@@ -385,7 +352,7 @@ def test_stop_search_run_cancelled_and_isolated(app_client, monkeypatch):
         assert c.post("/api/search/runs", headers=h, json={}).status_code == 200
     for h in (ha, hb):
         for _ in range(250):
-            if c.get("/api/search/runs/latest", headers=h).json()["status"] == "waiting_phone":
+            if c.get("/api/search/runs/latest", headers=h).json()["phase"] == "internet":
                 break
             time.sleep(0.02)
     r = c.post("/api/ai/stop", headers=ha).json()
@@ -396,7 +363,7 @@ def test_stop_search_run_cancelled_and_isolated(app_client, monkeypatch):
             break
         time.sleep(0.02)
     assert la["status"] == "cancelled" and la["evaluating"] is False and "evaluated_calls" in la["counts"]
-    assert c.get("/api/search/runs/latest", headers=hb).json()["status"] == "waiting_phone"  # B sürüyor
+    assert c.get("/api/search/runs/latest", headers=hb).json()["status"] == "running"  # B sürüyor
     assert c.post("/api/ai/stop", headers=ha).json() == {"stopped": False, "what": []}
     assert c.post("/api/ai/stop", headers=hb).json()["what"] == ["search"]
     for _ in range(250):  # B'nin görevi de kapansın (sonraki testlere sızmasın)

@@ -1,5 +1,4 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field, field_validator
 from typing import Optional
 
 from app.alerts.setup import approve_alert, propose_from_sources, reject_alert
@@ -16,41 +15,6 @@ def get_alert_store() -> AlertStore:
 
 async def init() -> None:
     await get_alert_store().init()
-
-
-class NotificationItem(BaseModel):
-    package: str = Field(min_length=3, max_length=200)
-    app: str = Field(default="", max_length=100)
-    title: str = Field(default="", max_length=300)
-    text: str = Field(default="", max_length=4000)
-    posted_at: Optional[str] = Field(default=None, max_length=64)
-
-    @field_validator("package")
-    @classmethod
-    def _pkg(cls, v: str) -> str:
-        from app.alerts.notifications import PACKAGE_RE
-
-        if not PACKAGE_RE.match(v):
-            raise ValueError("Geçersiz paket adı")
-        return v
-
-
-class NotificationBody(BaseModel):
-    items: list[NotificationItem] = Field(max_length=50)
-
-
-@router.post("/notifications")
-async def post_notifications(body: NotificationBody):
-    """Telefonun yakaladığı iş uygulaması bildirimleri. İçerik loglanmaz."""
-    from app.alerts import notifications as nt
-
-    items = [i.model_dump() for i in body.items if i.title.strip() or i.text.strip()]
-    for i in items:
-        i["title"], i["text"] = i["title"].strip(), i["text"].strip()
-    out = nt.add_items(items)
-    out["received"] = len(body.items)
-    out["duplicates"] = len(body.items) - out["created"]
-    return out
 
 
 @router.get("/notifications")

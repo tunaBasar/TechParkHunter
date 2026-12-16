@@ -5,7 +5,6 @@ class Settings(BaseSettings):
     APP_NAME: str = "TechPark Hunter"
     DEBUG: bool = True
     DATA_DIR: str = "data"
-    APK_DIR: str = "/app/apk"
     DATABASE_URL: str = "techpark_hunter.db"
 
     # Gmail SMTP ile e-posta gönderimi için. GMAIL_APP_PASSWORD, Google

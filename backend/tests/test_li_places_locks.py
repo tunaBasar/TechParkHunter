@@ -1,15 +1,8 @@
 import threading
 from types import SimpleNamespace
 
-from app.jobs import prefilter, search_plan as sp
+from app.jobs import prefilter
 from app.platform import db, push, tenancy
-
-
-def test_linkedin_place_table():
-    assert sp.linkedin_location("Avrupa") == "Europe"
-    assert sp.linkedin_location("Birleşik Krallık") == "United Kingdom"
-    assert sp.linkedin_location("Türkiye") == "Turkey"
-    assert sp.linkedin_location("İzmir") == "Izmir"
 
 
 def _lv(title):
@@ -25,7 +18,7 @@ def test_level_turkish_suffixes():
     assert _lv("Leadership Intern") is None
 
 
-def test_concurrent_save_device(tmp_path):
+def test_concurrent_record_notification(tmp_path):
     db.set_db_path(str(tmp_path / "t.db"))
     errs = []
 
@@ -33,7 +26,7 @@ def test_concurrent_save_device(tmp_path):
         try:
             tenancy.set_current(tenancy.LEGACY)
             for k in range(20):
-                push.save_device(f"tok{i}-{k % 3}", "android", "1")
+                push.record_notification(f"b{i}-{k}", "", "/")
         except Exception as e:  # noqa: BLE001
             errs.append(e)
 
@@ -43,11 +36,11 @@ def test_concurrent_save_device(tmp_path):
     assert not errs
     with db.connect() as c:
         assert c.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-        assert c.execute("SELECT COUNT(*) FROM push_devices").fetchone()[0] == 18
+        assert c.execute("SELECT COUNT(*) FROM notifications").fetchone()[0] == 120
 
 
 def test_push_endpoints_are_sync():
     import inspect
     from app.platform import api
-    for fn in (api.push_device_add, api.push_device_del, api.notifications, api.notifications_read, api.push_status):
+    for fn in (api.subscribe, api.notifications, api.notifications_read, api.push_status):
         assert not inspect.iscoroutinefunction(fn), fn.__name__

@@ -52,5 +52,6 @@ def test_live_ws_removed_and_kept_endpoints(client):
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect(f"/api/live/abc?token={client.h['Authorization'][7:]}") as ws:
             ws.receive_text()
-    assert client.get("/api/live/sites", headers=client.h).status_code == 200
-    assert client.get("/api/live/sites/status", headers=client.h).status_code == 200
+    # 2026-12-16: kalan /api/live/* uçları da kalktı
+    for url in ("/api/live/sites", "/api/live/sites/status", "/api/live/check-log"):
+        assert client.get(url, headers=client.h).status_code in (404, 405)

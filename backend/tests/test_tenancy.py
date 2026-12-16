@@ -197,8 +197,9 @@ def test_admin_permissions_and_account_delete(app_client, multiuser):
                          ("delete", "/api/admin/users/1")]:
         assert getattr(c, method)(path, headers=hb).status_code == 403, path
     # FCM hizmet hesabı sunucu düzeyi: yalnız yönetici
-    assert c.put("/api/push/fcm", json={"type": "service_account"}, headers=hb).status_code == 403
-    assert c.delete("/api/push/fcm", headers=hb).status_code == 403
+    # FCM hizmet hesabı uçları 2026-12-16 kaldırıldı
+    assert c.put("/api/push/fcm", json={"type": "service_account"}, headers=hb).status_code in (404, 405)
+    assert c.delete("/api/push/fcm", headers=hb).status_code in (404, 405)
     users = c.get("/api/admin/users", headers=ha).json()
     assert [u["id"] for u in users] == [1, bid] and set(users[0]) == {
         "id", "email", "name", "is_admin", "created_at", "last_seen"}
@@ -271,14 +272,10 @@ def _make_data_for_a(c, ha, aid, root):
         "title": f"{M} Backend Developer", "url": JOB_URL, "company": f"{M} Yazılım A.Ş.", "location": "Ankara"})
     assert r.status_code in (200, 201), r.text
     ids["job_id"] = r.json()["id"]
-    # Arama planı ve telefon toplaması (LinkedIn): plan, phone-sources, sites/status, activity
+    # Arama planı (telefon toplaması 2026-12-16 kaldırıldı)
     r = c.put("/api/search-plan", headers=ha, json={"keywords": [f"{M} backend"],
                                                      "places": [{"name": f"{M}şehir", "mode": "office"}]})
     assert r.status_code == 200, r.text
-    r = c.post("/api/jobs/ingest", headers=ha, json={"site": "linkedin", "jobs": [{
-        "external_id": "4100000001", "title": f"{M} Go Developer", "company": f"{M} Ltd",
-        "url": "https://www.linkedin.com/jobs/view/4100000001"}]})
-    assert r.status_code == 200 and r.json()["created"] == 1, r.text
     r = c.post(f"/api/jobs/{ids['job_id']}/packet", headers=ha, json={})
     assert r.status_code == 200, r.text
     ids["packet_id"] = r.json()["id"]
@@ -295,14 +292,14 @@ def _make_data_for_a(c, ha, aid, root):
     assert r.status_code == 200, r.text
     r = c.post("/api/fill/saved-answers", headers=ha, json={"items": [{"question": f"{M} sorusu", "value": f"{M} cevabı"}]})
     assert r.status_code == 200, r.text
-    assert c.post("/api/push/devices", headers=ha, json={"token": f"{M}-fcm", "platform": "android"}).status_code == 200
-    # Ana firma listesinden gelen ortak firmaya A not düşer
-    r = c.get("/api/companies/", headers=ha).json()
-    comp = (r.get("companies") or r.get("items") or [])[0]
-    ids["company_id"] = comp["id"]
-    assert c.patch(f"/api/companies/{comp['id']}", headers=ha,
-                   json={"notes": f"{M} notu", "application_status": "applied"}).status_code == 200
+    # Ana firma listesinden gelen ortak firmaya A not düşer (/api/companies 2026-12-16 kaldırıldı: doğrudan DB)
     with tenancy.use_user(aid):
+        import sqlite3 as _sq
+        from app.config import settings as _st
+        with _sq.connect(_st.DATABASE_URL) as _cx:
+            comp = {"id": _cx.execute("SELECT id FROM companies LIMIT 1").fetchone()[0]}
+            _cx.execute("UPDATE companies SET notes=? WHERE id=?", (f"{M} notu", comp["id"]))
+        ids["company_id"] = comp["id"]
         apps.insert_records([{"company": f"{M} Ltd", "position": "Backend", "channel": "email",
                               "location": "Ankara", "applied_at": "2026-12-01", "status": "applied",
                               "notes": M, "source_ref": f"job:{ids['job_id']}", "cv_path": ""}])
@@ -318,10 +315,10 @@ def _make_data_for_a(c, ha, aid, root):
         (Path(settings.DATA_DIR) / "applications" / comp["id"] / "brief.md").write_text(f"{M} brief")
         from app.mcp import store as ms
         ms.backup_profile(f"{M} eski profil")
-        # Telefonu bekleyen arama çalışması: phone-sources yalnız bu varken dolu döner
+        # Süren arama çalışması
         from app.search import runs
         r = runs.create()
-        runs._update(r["id"], status="waiting_phone", phase="internet", extra_queries=[f"{M} ipucu"])
+        runs._update(r["id"], status="running", phase="internet", extra_queries=[f"{M} ipucu"])
         runs._live[runs._key(r["id"])] = _NeverDone()
         ids["run_id"] = r["id"]
         from app.alerts import notifications as nt
@@ -359,13 +356,13 @@ def test_isolation_all_get_endpoints(app_client, multiuser):
     seen_by_a = 0
     for path in ["/api/jobs/", "/api/profile/prompt", "/api/knowledge/docs", "/api/ai/providers",
                  "/api/secrets", "/api/notifications", "/api/applications", "/api/queue",
-                 "/api/mcp/clients", "/api/applicant", f"/api/companies/{ids['company_id']}", "/api/alerts",
-                 "/api/fill/saved-answers", "/api/fill/profile", "/api/search-plan", "/api/jobs/phone-sources",
+                 "/api/mcp/clients", "/api/applicant", "/api/alerts",
+                 "/api/fill/saved-answers", "/api/fill/profile", "/api/search-plan",
                  "/api/search/runs/latest", "/api/alerts/notifications", "/api/activity/today"]:
         r = c.get(path, headers=ha)
         assert r.status_code == 200, (path, r.text)
         seen_by_a += M in r.text
-    assert seen_by_a == 19
+    assert seen_by_a == 17
 
     routes = _get_routes(app)
     fill = {"job_id": ids["job_id"], "packet_id": ids["packet_id"], "company_id": ids["company_id"],
@@ -431,8 +428,11 @@ def test_new_user_starts_empty_without_personal_defaults(app_client, multiuser):
     vals = c.get("/api/applicant", headers=hb).json()["values"]
     assert not any(vals.values())
     assert c.get("/api/ai/profile", headers=hb).json()["name"] == ""
-    comp = c.get("/api/companies/o1", headers=hb).json()
-    assert comp["application_status"] == "not_applied" and comp["notes"] == ""
+    import sqlite3 as _sq
+    from app.config import settings as _st
+    with tenancy.use_user(b["user"]["id"]), _sq.connect(_st.DATABASE_URL) as _cx:
+        status, notes = _cx.execute("SELECT application_status, notes FROM companies WHERE id='o1'").fetchone()
+    assert status in ("not_applied", None) and notes in ("", None)
     assert c.get("/api/ai/email-preview/o1", headers=hb).status_code == 409
 
 
@@ -641,7 +641,7 @@ def test_migration_dry_run_apply_idempotent(tmp_path, monkeypatch, multiuser):
     data, db = _legacy_install(tmp_path)
     # Eski DB'de FCM hizmet hesabı (eski tek kullanıcılı SecretStore ile şifreli)
     old_store = SecretStore(db_path=str(db))
-    old_store.set(push.FCM_SECRET, json.dumps({"type": "service_account", "project_id": "ornek-proje",
+    old_store.set("fcm_service_account", json.dumps({"type": "service_account", "project_id": "ornek-proje",
                                                "private_key": "-----BEGIN PRIVATE KEY-----x"}))
     old_store.set("gmail_app_password", "kisisel")
     _setraw(monkeypatch, "DATA_DIR", str(data))
@@ -671,11 +671,11 @@ def test_migration_dry_run_apply_idempotent(tmp_path, monkeypatch, multiuser):
         assert sc.execute("SELECT notes FROM companies LIMIT 1").fetchone()[0] in ("", None)
     # FCM sırrı ortak dosyada, kullanıcı kopyasında yok; kişisel sır kullanıcıda kalır
     secrets_mod.reset_secret_store()
-    assert push.fcm_status() == {"fcm_configured": True, "fcm_project_id": "ornek-proje"}
+    assert "ornek-proje" in (secrets_mod.get_shared_secret_store().get("fcm_service_account") or "")
     u = sqlite3.connect(data / "users" / "1" / "tph.db")
     names = {r[0] for r in u.execute("SELECT name FROM secrets")}
     u.close()
-    assert push.FCM_SECRET not in names and "gmail_app_password" in names
+    assert "fcm_service_account" not in names and "gmail_app_password" in names
     snapshot = sorted(str(p.relative_to(data)) for p in data.rglob("*") if "migration_backup" not in str(p))
     again = mig.run("Tuna@Example.com", "Örnek", apply=True)
     assert again == {"changed": False, "steps": []}
@@ -688,8 +688,11 @@ def test_migration_dry_run_apply_idempotent(tmp_path, monkeypatch, multiuser):
         r2 = c.post("/api/auth/login", json={"email": "tuna@example.com", "password": "eski-parola-1"})
         assert r1.status_code == r2.status_code == 200
         h = _h(r2.json()["token"])
-        assert c.get("/api/companies/stats", headers=h).status_code == 200
-        assert c.get("/api/companies/", headers=h).json()["total"] == 5
+        assert c.get("/api/auth/me", headers=h).status_code == 200
+        import sqlite3 as _sq
+        from app.config import settings as _st
+        with tenancy.use_user(r2.json()["user"]["id"]), _sq.connect(_st.DATABASE_URL) as _cx:
+            assert _cx.execute("SELECT COUNT(*) FROM companies").fetchone()[0] == 5
 
 
 import json as _json
@@ -722,55 +725,44 @@ def test_activity_isolated_between_users(app_client, multiuser):
 def test_search_runs_and_notifications_isolated_between_users(app_client, multiuser, monkeypatch):
     from app.search import runs
 
-    async def no_collect():
+    gate = [False]
+
+    async def held_collect():  # toplama `gate` açılana kadar sürer
+        while not gate[0]:
+            await asyncio.sleep(0.01)
         return 0
-    monkeypatch.setattr(runs, "collect_public", no_collect)
-    monkeypatch.setattr(runs, "PHONE_TIMEOUT", 5.0)
-    monkeypatch.setattr(runs, "PHONE_POLL", 0.02)
+    monkeypatch.setattr(runs, "collect_public", held_collect)
+    monkeypatch.setattr(runs, "POLL", 0.02)
     c = app_client
     a, b = _two_users(c)
     ha, hb = _h(a["token"]), _h(b["token"])
-    assert c.post("/api/alerts/notifications", headers=ha, json={"items": [
-        {"package": "com.linkedin.android", "app": "LinkedIn", "title": f"{M} ilan", "text": M}]}).json()["created"] == 1
+    from app.alerts import notifications as nt
+    with tenancy.use_user(a["user"]["id"]):
+        nt.add_items([{"package": "com.linkedin.android", "app": "LinkedIn", "title": f"{M} ilan", "text": M,
+                       "posted_at": None}])
     ra = c.post("/api/search/runs", headers=ha, json={})
     assert ra.status_code == 200
     assert c.post("/api/search/runs", headers=ha, json={}).status_code == 409
     for _ in range(250):
-        if c.get("/api/search/runs/latest", headers=ha).json()["status"] == "waiting_phone":
+        if c.get("/api/search/runs/latest", headers=ha).json()["phase"] == "internet":
             break
         time.sleep(0.02)
-    assert c.get("/api/jobs/phone-sources", headers=hb).json() == []  # B'nin çalışması yok
+    assert c.get("/api/search/runs/latest", headers=ha).json()["status"] == "running"  # waiting_phone yok
     assert c.get("/api/search/runs/latest", headers=hb).json() is None
-    assert c.post(f"/api/search/runs/{ra.json()['id']}/phone-done", headers=hb, json={"found": 1}).status_code in (404, 409)
+    assert c.post(f"/api/search/runs/{ra.json()['id']}/collect-stop", headers=hb).status_code == 404
     assert c.get("/api/alerts/notifications", headers=hb).json() == {"items": []}
     assert c.get("/api/activity/today", headers=hb).json()["saved_waiting"] == 0
     rb = c.post("/api/search/runs", headers=hb, json={})  # A'nın çalışması B'yi engellemez
     assert rb.status_code == 200
-    assert c.post(f"/api/search/runs/{ra.json()['id']}/phone-done", headers=ha, json={"found": 2}).status_code == 200
+    gate[0] = True
     for h in (ha, hb):
         for _ in range(400):
             if c.get("/api/search/runs/latest", headers=h).json()["status"] in ("done", "error"):
                 break
-            if h is hb and c.get("/api/search/runs/latest", headers=h).json()["status"] == "waiting_phone":
-                c.post(f"/api/search/runs/{rb.json()['id']}/phone-done", headers=hb, json={"found": 0})
             time.sleep(0.02)
-    la = c.get("/api/search/runs/latest", headers=ha).json()
-    assert la["status"] == "done" and la["counts"]["internet_found"] == 2
-    assert c.get("/api/search/runs/latest", headers=hb).json()["counts"]["internet_found"] == 0
-
-
-def test_app_version_same_for_all_users(app_client, tmp_path, monkeypatch):
-    from app.config import settings
-    a, b = _two_users(app_client)
-    apk = tmp_path / "apk"
-    apk.mkdir()
-    (apk / "latest.json").write_text(json.dumps({"version": "1.0.0", "apk_url": "/i/a.apk"}))
-    monkeypatch.setattr(settings, "APK_DIR", str(apk))
-    assert app_client.put("/api/settings", json={"app_variant": "notify"}, headers=_h(a["token"])).status_code == 200
-    ra = app_client.get("/api/app/version", headers=_h(a["token"])).json()
-    rb = app_client.get("/api/app/version", headers=_h(b["token"])).json()
-    assert ra == rb and ra["version"] == "1.0.0"
-    assert "app_variant" not in app_client.get("/api/settings", headers=_h(a["token"])).json()
+    for h in (ha, hb):
+        r = c.get("/api/search/runs/latest", headers=h).json()
+        assert r["status"] == "done" and r["counts"]["internet_found"] == 0 and "phone" not in r
 
 
 def test_fit_sort_and_eval_stats_isolated(app_client, multiuser):

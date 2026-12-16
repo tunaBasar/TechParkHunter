@@ -2,30 +2,24 @@
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 
 from app.platform import applications as apps
 from app.platform import portability, push
-from app.platform.auth import require_admin
-from app.platform.secrets import get_secret_store, get_shared_secret_store
-from app.platform.settings import DEFAULTS, all_settings, get_setting, set_setting
+from app.platform.secrets import get_secret_store
+from app.platform.settings import DEFAULTS, all_settings, set_setting
 
 router = APIRouter()
 
 
 def _settings_view() -> dict:
-    from app.apply import easy_apply as ea
-
     from app.campaign import config as campaign_config
 
-    return {**all_settings(), "easy_apply_remaining_today": ea.status()["remaining_today"],
-            "campaign_settings": campaign_config.effective()}
+    return {**all_settings(), "campaign_settings": campaign_config.effective()}
 
 
 @router.get("/settings")
@@ -38,28 +32,17 @@ def update_settings(body: dict[str, Any]):
     from app.platform.settings import REMOVED
 
     # salt okunur ve kaldırılmış ayarlar yok sayılır
-    body = {k: v for k, v in body.items() if k != "easy_apply_remaining_today" and k not in REMOVED}
+    body = {k: v for k, v in body.items() if k not in REMOVED}
     for k in body:
         if k not in DEFAULTS:
             raise HTTPException(400, f"Bilinmeyen ayar: {k}")
-    from app.apply import easy_apply as ea
-
     for k, v in body.items():
-        if k == "easy_apply_enabled":
-            v = v is True
-        elif k == "easy_apply_daily_limit":
-            v = ea.clamp_daily(v)
-        elif k == "search_schedule":
+        if k == "search_schedule":
             from app.search.runs import validate_schedule
             try:
                 v = validate_schedule(v)
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from None
-        elif k == "batch_auto_submit":
-            if not isinstance(v, bool):
-                raise HTTPException(400, "batch_auto_submit true ya da false olmalı.")
-        elif k == "easy_apply_min_interval_sec":
-            v = ea.clamp_interval(v)
         elif k == "campaign_settings":
             from app.campaign import config as campaign_config
             try:
@@ -117,47 +100,9 @@ def subscribe(sub: dict[str, Any]):
     return {"ok": True}
 
 
-class DeviceBody(BaseModel):
-    token: str
-    platform: Literal["android", "ios"]
-    app_version: str = ""
-
-
-@router.post("/push/devices")
-def push_device_add(body: DeviceBody):
-    if not body.token.strip():
-        raise HTTPException(400, "Token boş olamaz.")
-    push.save_device(body.token.strip(), body.platform, body.app_version)
-    return {"ok": True}
-
-
-@router.delete("/push/devices/{token:path}")
-def push_device_del(token: str):
-    push.delete_device(token)
-    return {"ok": True}
-
-
-@router.put("/push/fcm")
-def push_fcm_put(body: dict[str, Any], request: Request):
-    require_admin(request)  # sunucu düzeyi sır: yalnızca yönetici
-    try:
-        info = push.validate_service_account(body)
-    except ValueError as e:
-        raise HTTPException(400, f"Geçersiz hizmet hesabı: {e}")
-    get_shared_secret_store().set(push.FCM_SECRET, json.dumps(info))
-    return {"ok": True, "fcm_configured": True, "fcm_project_id": info["project_id"]}
-
-
-@router.delete("/push/fcm")
-def push_fcm_del(request: Request):
-    require_admin(request)
-    get_shared_secret_store().delete(push.FCM_SECRET)
-    return {"ok": True}
-
-
 @router.get("/push/status")
 def push_status():
-    return {"web_push": True, **push.fcm_status(), "devices": push.list_devices()}
+    return {"web_push": True}
 
 
 @router.get("/notifications")
@@ -172,33 +117,6 @@ class ReadBody(BaseModel):
 @router.post("/notifications/read")
 def notifications_read(body: ReadBody):
     return {"updated": push.mark_read(body.ids)}
-
-
-@router.get("/app/version")
-async def app_version(request: Request):
-    from app.config import settings
-
-    p = Path(settings.APK_DIR) / "latest.json"
-    try:
-        d = json.loads(p.read_text(encoding="utf-8"))
-        if not isinstance(d, dict) or not d.get("version"):
-            raise ValueError
-    except (OSError, ValueError):
-        return {"version": None}
-    base = (getattr(settings, "MCP_PUBLIC_URL", "") or "").rstrip("/")
-    if not base:
-        proto = request.headers.get("x-forwarded-proto") or request.url.scheme
-        host = request.headers.get("x-forwarded-host") or request.headers.get("host")
-        base = f"{proto}://{host}" if host else str(request.base_url).rstrip("/")
-
-    def absolute(u):
-        return base + u if isinstance(u, str) and u.startswith("/") else u
-
-    # Tek APK: variant sorgusu yok sayılır. Eski istemciler için notify alanları aynı değerlerle döner.
-    version, apk, notes = str(d["version"]), absolute(d.get("apk_url", "") or ""), d.get("notes", "")
-    return {"version": version, "apk_url": apk, "apk_url_notify": apk, "variant": "notify",
-            "notify": {"version": version, "apk_url": apk, "notes": notes},
-            "notes": notes, "published_at": d.get("published_at", "")}
 
 
 @router.get("/applications")

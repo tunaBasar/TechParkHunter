@@ -14,20 +14,16 @@ DEFAULTS: dict[str, Any] = {
     "daily_email_limit": 10,
     "cv_retention_days": 30,
     "collect_times": ["08:30", "13:30", "19:30"],
-    "phone_cv_cache": 10,
-    "live_idle_minutes": 15,
     "search_schedule": {"enabled": False, "times": ["09:00"]},
-    "easy_apply_enabled": False,
-    "easy_apply_daily_limit": 10,
-    "easy_apply_min_interval_sec": 180,
-    # Toplu başvuruda motor, form TAMAM ise kendisi gönderebilir (yalnız parti onayıyla).
-    "batch_auto_submit": False,
     # Teknokent kampanyası süzgeçleri; None: Arama planından türetilir (app/campaign/config.py).
     "campaign_settings": None,
 }
 
 # Kaldırılan ayarlar: uca gelirse yok sayılır, GET'te dönmez.
-REMOVED = {"auto_packet_daily_limit", "app_variant"}
+REMOVED = {"auto_packet_daily_limit", "app_variant",
+           # 2026-12-16 masaüstü ürün: Easy Apply, toplu otomatik gönderim, telefon ayarları kalktı.
+           "easy_apply_enabled", "easy_apply_daily_limit", "easy_apply_min_interval_sec",
+           "easy_apply_remaining_today", "batch_auto_submit", "phone_cv_cache", "live_idle_minutes"}
 
 CREATE_SQL = """
 CREATE TABLE IF NOT EXISTS app_settings (

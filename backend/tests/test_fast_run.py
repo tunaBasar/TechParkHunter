@@ -1,5 +1,5 @@
 """Hızlı arama: paralel aşamalar, değerlendirme boru hattı, kaynak bütçesi, eşzamanlılık
-sınırları, phone-progress, collect-stop ve Durdur. Gerçek siteye ya da yapay zekaya gidilmez."""
+sınırları, collect-stop ve Durdur (telefon aşaması yok). Gerçek siteye ya da yapay zekaya gidilmez."""
 
 from __future__ import annotations
 
@@ -45,7 +45,6 @@ def slow(rs, monkeypatch):  # noqa: F811
             raise
         return await runs._upsert_new(rs.internet_jobs)
     monkeypatch.setattr(runs, "collect_public", collect_public)
-    monkeypatch.setattr(runs, "PHONE_TIMEOUT", 30.0)
     assign_all(rs)
     return rs
 
@@ -57,26 +56,19 @@ def test_phases_parallel_and_done_condition(slow):
     async def go():
         r = runs.create()
         t = asyncio.create_task(runs.execute(r["id"]))
-        await _until(lambda: rs.gate is not None and runs.get(r["id"])["status"] == "waiting_phone")
+        await _until(lambda: rs.gate is not None and runs.get(r["id"])["phase"] == "internet")
         cur = runs.get(r["id"])
-        assert runs.waiting_phone_run()["id"] == r["id"]  # phone-sources run_id döner
+        assert cur["status"] == "running" and "phone" not in cur and "phone" not in cur["progress"]
         assert cur["progress"]["server"]["state"] == "running"
-        assert cur["progress"]["phone"]["state"] == "running"
-        # telefon ilanı sunucu toplaması sürerken değerlendirilir
-        await rs.store.upsert([_job(31)])
-        runs.phone_ingested()
-        await _until(lambda: "eval:Backend 31" in rs.order)
-        await asyncio.to_thread(runs.phone_done, r["id"], 1)
-        await _until(lambda: runs.get(r["id"])["status"] == "running")
         await asyncio.sleep(0.1)
         assert runs.get(r["id"])["status"] == "running"  # sunucu bitmeden done olmaz
         rs.gate.set()
         return await t
     res = run(go())
-    assert res["status"] == "done" and res["phone"]["status"] == "done"
-    assert res["counts"]["internet_found"] == 2 and res["counts"]["internet_evaluated"] == 2
-    assert res["progress"]["server"]["state"] == "done" and res["progress"]["ai"]["done"] >= 2
-    assert rs.order.index("eval:Backend 31") < rs.order.index("eval:Backend 21")
+    assert res["status"] == "done"
+    assert res["counts"]["internet_found"] == 1 and res["counts"]["internet_evaluated"] == 1
+    assert res["progress"]["server"]["state"] == "done" and res["progress"]["ai"]["done"] >= 1
+    assert "eval:Backend 21" in rs.order
 
 
 def test_stop_cancels_everything(slow):
@@ -86,7 +78,7 @@ def test_stop_cancels_everything(slow):
         r = runs.create()
         runs._live[runs._key(r["id"])] = asyncio.create_task(runs.execute(r["id"]))
         t = runs._live[runs._key(r["id"])]
-        await _until(lambda: rs.gate is not None and runs.get(r["id"])["status"] == "waiting_phone")
+        await _until(lambda: rs.gate is not None and runs.get(r["id"])["phase"] == "internet")
         assert runs.stop_user()["what"] == ["search"]
         return await t
     res = run(go())
@@ -99,20 +91,18 @@ def test_collect_stop_evaluates_only_collected(slow):
     async def go():
         r = runs.create()
         runs._live[runs._key(r["id"])] = t = asyncio.create_task(runs.execute(r["id"]))
-        await _until(lambda: rs.gate is not None and runs.get(r["id"])["status"] == "waiting_phone")
+        await _until(lambda: rs.gate is not None and runs.get(r["id"])["phase"] == "internet")
         # değerlendirme kilitli: ilan bekler, sayılır
         from app.ai import evaluate
         async with evaluate._lock:
             await rs.store.upsert([_job(41)])
             out = await runs.collect_stop(r["id"])
         assert out == {"ok": True, "to_evaluate": 1}
-        await _until(lambda: rs.server_cancelled and runs.get(r["id"])["phone"]["status"] == "stopped")
+        await _until(lambda: rs.server_cancelled)
         await rs.store.upsert([_job(42)])  # durdurmadan sonra gelen: kaydedilir, değerlendirilmez
-        runs.phone_ingested()
-        assert runs.phone_progress(r["id"], "linkedin", 1, 2) == {"ok": True, "late": True}
         return await t
     res = run(go())
-    assert res["status"] == "done" and res["phone"]["status"] == "stopped"
+    assert res["status"] == "done" and res["progress"]["server"]["state"] == "stopped"
     assert "Toplama durduruldu" in res["notes"]
     assert "eval:Backend 41" in rs.order and "eval:Backend 42" not in rs.order
     with pytest.raises(runs.RunStateError):
@@ -234,27 +224,14 @@ def _wait(c, pred, timeout=5.0):
     raise AssertionError(c.get("/api/search/runs/latest").json())
 
 
-def test_phone_progress_endpoint(api):
+def test_collect_stop_endpoint_no_phone(api):
     c = api
-    runs = c.rs.runs
     rid = c.post("/api/search/runs", json={}).json()["id"]
-    _wait(c, lambda x: x["status"] == "waiting_phone")
-    url = f"/api/search/runs/{rid}/phone-progress"
-    assert c.post(f"/api/search/runs/{rid + 5}/phone-progress",
-                  json={"site": "linkedin", "done": 1, "total": 2}).status_code == 404
-    for bad in ({"site": "kariyernet", "done": 1, "total": 2}, {"site": "linkedin", "done": -1, "total": 2},
-                {"site": "indeed", "done": 1, "total": 1001}):
-        assert c.post(url, json=bad).status_code == 422
-    before = runs._clock() - 5
-    runs._phone_seen[runs._key(rid)] = before
-    assert c.post(url, json={"site": "linkedin", "done": 4, "total": 12}).json() == {"ok": True}
-    assert runs._phone_seen[runs._key(rid)] > before  # zamanlayıcı tazelendi
-    r = c.get("/api/search/runs/latest").json()
-    assert r["progress"]["phone"]["sites"] == {"linkedin": {"done": 4, "total": 12}, "indeed": None}
-    assert r["collected_new"] == 0
+    cur = _wait(c, lambda x: x["phase"] == "internet")
+    assert "phone" not in cur and "phone" not in cur["progress"]
+    assert c.post(f"/api/search/runs/{rid}/phone-progress", json={"site": "linkedin", "done": 1, "total": 2}).status_code in (404, 405)
     assert c.post(f"/api/search/runs/{rid}/collect-stop").json()["ok"] is True
     done = _wait(c, lambda x: x["status"] == "done")
-    assert done["phone"]["status"] == "stopped" and done["progress"]["server"]["state"] == "stopped"
-    assert c.post(url, json={"site": "indeed", "done": 1, "total": 1}).json() == {"ok": True, "late": True}
+    assert done["progress"]["server"]["state"] == "stopped"
     assert c.post(f"/api/search/runs/{rid}/collect-stop").status_code == 409
     assert c.post(f"/api/search/runs/{rid + 5}/collect-stop").status_code == 404
