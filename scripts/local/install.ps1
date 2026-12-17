@@ -9,6 +9,14 @@ Her çalıştırma kurulum klasörüne kurulum.log yazar. Sorun bildirirken bu d
 #>
 param([switch]$DryRun, [switch]$NoShortcut, [switch]$BuildWeb)
 $ErrorActionPreference = 'Stop'
+# PowerShell 7'den başlatılınca devralınan modül yolu Windows PowerShell'de çekirdek modülleri bozar.
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+    $env:PSModulePath = (@(
+        (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell\Modules'),
+        (Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules'),
+        (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\Modules')
+    ) -join ';')
+}
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $Backend = Join-Path $Root 'backend'
 $Web = Join-Path $Root 'web'

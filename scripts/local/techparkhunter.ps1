@@ -7,6 +7,14 @@ Edge ya da Chrome yoksa varsayılan tarayıcı açılır ve arka uç çalışmay
 #>
 param([switch]$NoWindow)
 $ErrorActionPreference = 'Stop'
+# PowerShell 7'den başlatılınca devralınan modül yolu Windows PowerShell'de çekirdek modülleri bozar.
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+    $env:PSModulePath = (@(
+        (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell\Modules'),
+        (Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules'),
+        (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\Modules')
+    ) -join ';')
+}
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $Backend = Join-Path $Root 'backend'
 $Py = Join-Path $Backend '.venv\Scripts\python.exe'
