@@ -127,7 +127,8 @@ jobs:
           $p = Start-Process $exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$dir",'/TASKS=desktopicon',"/LOG=$env:RUNNER_TEMP\setup.log" -Wait -PassThru
           Write-Host "setup çıkış kodu: $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 60; exit 1 }
-          if (Test-Path "$dir\KURULUM-HATASI.txt") { Get-Content "$dir\KURULUM-HATASI.txt"; Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 60; exit 1 }
+          if (Test-Path "$dir\KURULUM-HATASI.txt") { Get-Content "$dir\KURULUM-HATASI.txt" -Encoding UTF8; Get-Content "$dir\kurulum.log" -Encoding UTF8 -ErrorAction SilentlyContinue; exit 1 }
+          Get-Content "$dir\kurulum.log" -Encoding UTF8 -Tail 15
           foreach ($f in @("$dir\backend\.venv\Scripts\python.exe", "$dir\web\dist\index.html",
                            (Join-Path ([Environment]::GetFolderPath('Programs')) 'TechParkHunter.lnk'),
                            (Join-Path ([Environment]::GetFolderPath('Programs')) 'TechParkHunter kurulumunu onar.lnk'),

@@ -89,6 +89,7 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
   Ok: Boolean;
+  Lines: TArrayOfString;
 begin
   if CurStep = ssPostInstall then
   begin
@@ -98,11 +99,14 @@ begin
       ExpandConstant('{app}'), SW_SHOW, ewWaitUntilTerminated, ResultCode);
     if (not Ok) or (ResultCode <> 0) then
     begin
-      SaveStringToFile(ExpandConstant('{app}\KURULUM-HATASI.txt'),
-        'Bağımlılık kurulumu tamamlanamadı (kod ' + IntToStr(ResultCode) + ').' + #13#10 +
-        'İnternet bağlantısını kontrol edip Başlat menüsündeki "TechParkHunter kurulumunu onar" kısayolunu çalıştır.' + #13#10, False);
+      SetArrayLength(Lines, 3);
+      Lines[0] := 'Bağımlılık kurulumu tamamlanamadı (kod ' + IntToStr(ResultCode) + ').';
+      Lines[1] := 'İnternet bağlantısını kontrol edip Başlat menüsündeki "TechParkHunter kurulumunu onar" kısayolunu çalıştır.';
+      Lines[2] := 'Ayrıntılar: ' + ExpandConstant('{app}\kurulum.log');
+      SaveStringsToUTF8File(ExpandConstant('{app}\KURULUM-HATASI.txt'), Lines, False);
       SuppressibleMsgBox('Bağımlılıklar kurulamadı (kod ' + IntToStr(ResultCode) + ').' + #13#10 + #13#10 +
-        'İnternet bağlantını kontrol et, sonra Başlat menüsündeki "TechParkHunter kurulumunu onar" kısayolunu çalıştır.',
+        'İnternet bağlantını kontrol et, sonra Başlat menüsündeki "TechParkHunter kurulumunu onar" kısayolunu çalıştır.' + #13#10 + #13#10 +
+        'Ayrıntılar: ' + ExpandConstant('{app}\kurulum.log'),
         mbError, MB_OK, IDOK);
     end;
   end;
