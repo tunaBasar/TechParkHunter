@@ -1,5 +1,0 @@
-{
-  "extends": "./.wxt/tsconfig.json",
-  "compilerOptions": { "jsx": "react-jsx", "strict": true, "noUncheckedIndexedAccess": false, "types": ["chrome"] },
-  "include": ["entrypoints", "src", "test", ".wxt/wxt.d.ts"]
-}
