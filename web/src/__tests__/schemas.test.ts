@@ -67,6 +67,9 @@ test('Ayar formu doğrulaması', () => {
   const form = { ai_eval_threshold: '40', outreach_threshold: '70', daily_invite_limit: '10', daily_email_limit: '10', cv_retention_days: '30', phone_cv_cache: '10' };
   expect(buildSettingsPayload(form).payload?.ai_eval_threshold).toBe(40);
   expect(buildSettingsPayload({ ...form, cv_retention_days: '0' }).errors.cv_retention_days).toBeTruthy();
+  // Günlük mail sınırını kullanıcı belirler: 0-500.
+  expect(buildSettingsPayload({ ...form, daily_email_limit: '250' }).payload?.daily_email_limit).toBe(250);
+  expect(buildSettingsPayload({ ...form, daily_email_limit: '501' }).errors.daily_email_limit).toBeTruthy();
   expect(isTime('23:59')).toBe(true);
 });
 

@@ -240,3 +240,26 @@ def test_app_variant_setting_ignored(client):
     assert client.put("/api/settings", json={"app_variant": "notify"}, headers=h).status_code == 200
     assert client.put("/api/settings", json={"app_variant": "x"}, headers=h).status_code == 200
     assert "app_variant" not in client.get("/api/settings", headers=h).json()
+
+
+def test_daily_email_limit_user_settable_up_to_500(tmp_path):
+    """Günlük mail sınırını kullanıcı belirler (0-500); aralık dışı ve sayı olmayan değer 400."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.platform import api as platform_api
+    from app.platform.db import set_db_path
+
+    set_db_path(str(tmp_path / "t.db"))
+    try:
+        app = FastAPI()
+        app.include_router(platform_api.router, prefix="/api")
+        c = TestClient(app)
+        assert c.put("/api/settings", json={"daily_email_limit": 250}).json()["daily_email_limit"] == 250
+        for bad in (501, -1, "50", 12.5, True):
+            r = c.put("/api/settings", json={"daily_email_limit": bad})
+            assert r.status_code == 400 and "Günlük mail sınırı" in r.json()["detail"], bad
+        assert c.get("/api/settings").json()["daily_email_limit"] == 250
+        assert c.put("/api/settings", json={"daily_invite_limit": 101}).status_code == 400
+    finally:
+        set_db_path(None)

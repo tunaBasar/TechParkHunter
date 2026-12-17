@@ -43,6 +43,35 @@ log = logging.getLogger(__name__)
 _SINGLETON_FILES = ("SingletonLock", "SingletonCookie", "SingletonSocket")
 
 
+def pid_alive(pid: int) -> bool:
+    """Süreç yaşıyor mu. Windows'ta os.kill(pid, 0) CTRL_C_EVENT gönderir (kendi süreç grubunu
+    keser); bu yüzden orada OpenProcess + GetExitCodeProcess kullanılır."""
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED: süreç var
+        try:
+            code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return False
+            return code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 def clear_stale_singleton(pdir: Path) -> bool:
     """Eski konteynerden kalan Chromium Singleton* dosyalarını siler. Silindiyse True."""
     lock = pdir / "SingletonLock"
@@ -55,13 +84,7 @@ def clear_stale_singleton(pdir: Path) -> bool:
     host, _, pid_s = target.rpartition("-")
     stale = True
     if host == socket.gethostname() and pid_s.isdigit():
-        try:
-            os.kill(int(pid_s), 0)
-            stale = False
-        except ProcessLookupError:
-            stale = True
-        except PermissionError:
-            stale = False
+        stale = not pid_alive(int(pid_s))
     if not stale:
         return False
     log.warning("Bayat Chromium kilidi siliniyor: %s -> %s", lock, target)

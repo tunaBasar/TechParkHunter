@@ -17,7 +17,7 @@ export const NUM: [NumKey, string, string, number, number][] = [
   ['ai_eval_threshold', 'Yapay zeka değerlendirme eşiği', '', 0, 100],
   ['outreach_threshold', 'Outreach eşiği', '', 0, 100],
   ['daily_invite_limit', 'Günlük LinkedIn daveti sınırı', '', 0, 100],
-  ['daily_email_limit', 'Günlük mail sınırı', '', 0, 100],
+  ['daily_email_limit', 'Günlük mail sınırı', '', 0, 500],
   ['cv_retention_days', 'CV saklama süresi, gün', '', 1, 365],
 ];
 

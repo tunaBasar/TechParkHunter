@@ -75,3 +75,25 @@ def test_posix_lock_conflict(tmp_path):
         browser._unlock(fd)
         browser.os.close(fd)
     asyncio.run(go())
+
+
+def test_pid_alive_never_uses_os_kill_on_windows(monkeypatch):
+    """Windows'ta os.kill(pid, 0) Ctrl+C gönderir; canlılık denetimi onu çağırmamalı."""
+    import os
+
+    from app.automation import browser
+
+    assert browser.pid_alive(os.getpid()) is True
+    assert browser.pid_alive(0) is False
+    called = []
+    monkeypatch.setattr(browser.sys, "platform", "win32")
+    monkeypatch.setattr(browser.os, "kill", lambda *a: called.append(a))
+
+    class FakeKernel:
+        def OpenProcess(self, *a):
+            return 0
+
+    import ctypes
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *a, **k: FakeKernel(), raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 87, raising=False)
+    assert browser.pid_alive(12345) is False and called == []

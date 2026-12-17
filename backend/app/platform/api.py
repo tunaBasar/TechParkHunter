@@ -27,6 +27,17 @@ def read_settings():
     return _settings_view()
 
 
+# Kullanıcının ayarlayabildiği sayısal ayarlar: (en az, en çok, etiket). Mail sınırının üstü Gmail'in
+# kişisel hesap günlük gönderim sınırıdır; mailler arasında yine 1-2 dakika beklenir.
+NUMERIC_LIMITS = {
+    "daily_email_limit": (0, 500, "Günlük mail sınırı"),
+    "daily_invite_limit": (0, 100, "Günlük LinkedIn daveti sınırı"),
+    "ai_eval_threshold": (0, 100, "Yapay zeka değerlendirme eşiği"),
+    "outreach_threshold": (0, 100, "Outreach eşiği"),
+    "cv_retention_days": (1, 365, "CV saklama süresi"),
+}
+
+
 @router.put("/settings")
 def update_settings(body: dict[str, Any]):
     from app.platform.settings import REMOVED
@@ -37,6 +48,10 @@ def update_settings(body: dict[str, Any]):
         if k not in DEFAULTS:
             raise HTTPException(400, f"Bilinmeyen ayar: {k}")
     for k, v in body.items():
+        if k in NUMERIC_LIMITS:
+            lo, hi, label = NUMERIC_LIMITS[k]
+            if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+                raise HTTPException(400, f"{label}: {lo}-{hi} arası tam sayı olmalı.")
         if k == "search_schedule":
             from app.search.runs import validate_schedule
             try:
