@@ -36,7 +36,9 @@ Ayar anahtarları (varsayılanlar): `ai_eval_threshold` (40),
 `outreach_threshold` (70), `daily_invite_limit` (10), `daily_email_limit` (10),
 `cv_retention_days` (30), `collect_times` (["08:30", "13:30", "19:30"]),
 `search_schedule` ({"enabled": false, "times": ["09:00"]}, bkz.
-"Arama çalışmaları"). `collect_times` artık zamanlayıcıda kullanılmaz (geriye uyum için okunur/yazılır).
+"Arama çalışmaları"). Sayısal ayarlar PUT'ta tam sayı ve aralık içinde olmalı, aksi 400: `daily_email_limit` 0-500
+(kullanıcı belirler; mailler arası 60-120 sn beklenir, yalnız uygulama açıkken), `daily_invite_limit` 0-100,
+`ai_eval_threshold` ve `outreach_threshold` 0-100, `cv_retention_days` 1-365. `collect_times` artık zamanlayıcıda kullanılmaz (geriye uyum için okunur/yazılır).
 `auto_packet_daily_limit` kaldırıldı: PUT'ta gelirse yok sayılır (400 değil), GET'te dönmez. Aynısı (kaldırıldı 2026-12-16): `easy_apply_enabled`,
 `easy_apply_daily_limit`, `easy_apply_min_interval_sec`, `easy_apply_remaining_today`, `batch_auto_submit`, `phone_cv_cache`, `live_idle_minutes`.
 
