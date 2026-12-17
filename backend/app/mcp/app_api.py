@@ -90,6 +90,14 @@ def running_url() -> str | None:
     return None
 
 
+def _detach_kwargs() -> dict:
+    if sys.platform == "win32":
+        flags = (subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+                 | subprocess.CREATE_NO_WINDOW)
+        return {"creationflags": flags}
+    return {"start_new_session": True}
+
+
 def start_backend(wait_s: float = 90) -> str:
     """Pencere açmadan arka ucu başlatır; hazır olunca adresini döner."""
     from app.platform.tenancy import root_data_dir
@@ -101,7 +109,7 @@ def start_backend(wait_s: float = 90) -> str:
         # stdout MCP protokolüdür: alt süreç ona asla yazmamalı.
         subprocess.Popen([sys.executable, "-m", "app.serve"], cwd=str(backend_dir),
                          stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                         start_new_session=True, env={**os.environ, "DATA_DIR": str(root)})
+                         **_detach_kwargs(), env={**os.environ, "DATA_DIR": str(root)})
     deadline = time.monotonic() + wait_s
     while time.monotonic() < deadline:
         url = running_url()

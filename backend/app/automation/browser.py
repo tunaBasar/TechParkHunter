@@ -12,7 +12,7 @@ ile kullanıcı tarafından elle yapılır.
 from __future__ import annotations
 
 import asyncio
-import fcntl
+import sys
 import os
 import platform
 import random
@@ -101,6 +101,39 @@ def resolve_headless(headless: bool | None) -> bool:
     return not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+try:
+    import msvcrt
+except ImportError:  # POSIX
+    msvcrt = None
+
+
+def _try_lock(fd: int) -> None:
+    """Süreçler arası dışlayıcı kilit; doluysa BlockingIOError."""
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return
+    os.lseek(fd, 0, os.SEEK_SET)
+    try:
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    except OSError as exc:
+        raise BlockingIOError(str(exc)) from exc
+
+
+def _unlock(fd: int) -> None:
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return
+    os.lseek(fd, 0, os.SEEK_SET)
+    try:
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    except OSError:
+        pass
+
+
 async def _acquire_file_lock(path: Path, timeout: float) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
@@ -108,7 +141,7 @@ async def _acquire_file_lock(path: Path, timeout: float) -> int:
     deadline = loop.time() + timeout
     while True:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _try_lock(fd)
             return fd
         except BlockingIOError:
             if loop.time() >= deadline:
@@ -155,7 +188,7 @@ async def browser_session(headless: bool | None = None, *, lock_timeout: float =
                 await context.close()
     finally:
         if fd is not None:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            _unlock(fd)
             os.close(fd)
         proc_lock.release()
 

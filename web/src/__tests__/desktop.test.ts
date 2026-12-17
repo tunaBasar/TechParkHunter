@@ -24,9 +24,9 @@ test('Başvur başvuru adresini yeni sekmede açar, not eklenti demez, paket ind
   expect(fs.existsSync(path.join(root, 'app/kayitli-cevaplar.tsx'))).toBe(false);
 });
 
-test('sürüm 2.4.0, Android yapılandırması yok', () => {
+test('sürüm 1.0.0, Android yapılandırması yok', () => {
   const cfg = read('app.config.ts');
-  expect(cfg).toContain("version: '2.4.0'");
+  expect(cfg).toContain("version: '1.0.0'");
   expect(cfg).not.toMatch(/android:|googleServicesFile|versionCode/);
   const pkg = JSON.parse(read('package.json'));
   for (const dep of ['react-native-webview', 'expo-notifications', '@preeternal/react-native-cookie-manager', 'expo-share-intent']) {

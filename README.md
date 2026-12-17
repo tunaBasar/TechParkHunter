@@ -1,6 +1,6 @@
 # TechPark Hunter
 
-İş başvurusu hattı. Bilgisayarda masaüstü uygulaması olarak açılır ve Claude Desktop'a bağlanır. Arka uç ve veriler kendi bilgisayarında çalışır. Uzak sunucu, alan adı ve davet kodu gerekmez.
+İş başvurusu hattı. Yalnız masaüstü uygulamasıdır, Linux ve Windows için. Kendi bilgisayarında çalışır ve Claude Desktop'a bağlanır. Mobil uygulama, tarayıcı eklentisi, uzak sunucu, hesap ve giriş yoktur. Arayüz Edge, Chrome ya da Chromium'un uygulama penceresinde açılır.
 
 Bir yapay zeka asistanıyla kuruyorsan asistana önce [AGENTS.md](AGENTS.md) dosyasını okut.
 
@@ -21,18 +21,35 @@ Kendi yapay zeka hesabını bağlarsın. Verilerin bilgisayarındaki uygulama ve
 
 ## 2. Kurulum
 
-Linux masaüstünde `uv`, Node.js 20+, npm ve Chrome, Edge ya da Chromium gerekir. Depo dizininde:
+Gereksinim: Windows 10/11 (Edge yerleşiktir) ya da Linux masaüstü ile Chrome, Edge veya Chromium. İnternet kurulumda bağımlılıkları indirmek için, kullanımda ilan kaynakları ve yapay zeka sağlayıcın için gerekir. Node.js gerekmez, web arayüzü pakette derlenmiş gelir.
+
+Paketler [GitHub Releases](https://github.com/tunaBasar/TechParkHunter/releases) sayfasındadır. Depo özeldir, erişimi olanlar indirir. Sürümle birlikte `TechParkHunter-1.0.0-SHA256SUMS.txt` dosyasını da indir.
+
+**Windows**
+
+1. `TechParkHunter-1.0.0-windows.zip` dosyasını indir ve bir klasöre çıkar.
+2. `Kur.cmd` dosyasına çift tıkla. uv yoksa resmî betikle kullanıcı dizinine kurulur, Python 3.12'yi uv indirir, Playwright Chromium iner. Başlat menüsüne ve masaüstüne **TechParkHunter** kısayolu eklenir.
+3. SmartScreen ya da "Bilinmeyen yayıncı" uyarısı çıkarsa **Ek bilgi > Yine de çalıştır** de.
+4. Klasörü kurulumdan sonra taşıma. Kısayollar o yolu gösterir. Taşırsan `Kur.cmd` dosyasını yeniden çalıştır.
+
+Doğrulama: `Get-FileHash .\TechParkHunter-1.0.0-windows.zip -Algorithm SHA256` çıktısını SHA256SUMS dosyasındaki değerle karşılaştır.
+
+**Linux**
 
 ```bash
-make install-local
-make run-local
+curl -LsSf https://astral.sh/uv/install.sh | sh
+sha256sum -c --ignore-missing TechParkHunter-1.0.0-SHA256SUMS.txt
+tar xzf TechParkHunter-1.0.0-linux.tar.gz
+cd TechParkHunter-1.0.0 && ./kur.sh
 ```
 
-`make install-local` Python bağımlılıklarını ve Chromium'u indirir, web uygulamasını derler, uygulama menüsüne ve varsa masaüstüne kısayol ekler. Önce değişiklikleri görmek için `bash scripts/local/install.sh --dry-run` kullanabilirsin. Kurulum bağımlılıkları indirmek için internet kullanır, uzak bir sunucuya dağıtım yapmaz.
+Uv zaten kuruluysa ilk satırı atla. Kurulum uygulama menüsüne ve varsa masaüstüne kısayol ekler. Önce değişiklikleri görmek için `bash scripts/local/install.sh --dry-run` kullanabilirsin. Uzak bir sunucuya dağıtım yapılmaz.
 
-1. **Uygulamayı aç**: menüdeki veya masaüstündeki **TechParkHunter** kısayoluna bas. Arka uç yalnız `127.0.0.1` üzerinde açılır. Varsayılan port `8765`, doluysa sonraki boş porttur. Kayıt, şifre ve davet kodu gerekmez.
+**İlk açılış**
+
+1. **Uygulamayı aç**: Başlat menüsündeki, menüdeki veya masaüstündeki **TechParkHunter** kısayoluna bas. Arka uç yalnız `127.0.0.1` üzerinde açılır. Varsayılan port `8765`, doluysa sonraki boş porttur. Kayıt, şifre ve davet kodu gerekmez.
 2. **Pencereyi kullan**: Chrome/Edge/Chromium ayrı uygulama penceresinde açılır. Pencere kapanınca başlatıcının açtığı arka uç durur. Normal tarayıcıya düşerse başlatıcı terminalini `Ctrl+C` ile kapat.
-3. **Claude Desktop'a bağla**: uygulamadaki **Claude Desktop'a bağla** ekranından yerel bağlantıyı kur. Bu işlem `claude_desktop_config.json` dosyasına `techparkhunter` stdio MCP girdisini ekler, mevcut dosyayı önce yedekler ve diğer girdileri korur. Ardından Claude Desktop'u tamamen kapatıp yeniden aç. Uzak bağlayıcı URL'si ve OAuth gerekmez.
+3. **Claude Desktop'a bağla**: uygulamadaki **Claude Desktop'a bağla** ekranından yerel bağlantıyı kur. Bu işlem `claude_desktop_config.json` dosyasına `techparkhunter` stdio MCP girdisini ekler, mevcut dosyayı önce yedekler ve diğer girdileri korur. Windows'ta bu dosya `%APPDATA%\Claude\claude_desktop_config.json` yoludur, Microsoft Store sürümünde farklı olabilir ve ekran gerçek yolu gösterir. Ardından Claude Desktop'u tamamen kapatıp yeniden aç. Uzak bağlayıcı URL'si ve OAuth gerekmez.
 4. **Sağlayıcılar**: uygulamanın kendi yazı işleri için bir yapay zeka hesabı bağla.
    - Claude: **CLI / abonelik** seçip kendi bilgisayarında `claude setup-token` çıktısını yapıştır ya da console.anthropic.com API anahtarı gir.
    - OpenAI: platform.openai.com API anahtarı. Gemini: aistudio.google.com API anahtarı.
@@ -65,7 +82,7 @@ Claude uygulamadaki her şeyi kullanabilir: arama planı, arama, kaynaklar, ayar
 - **Başvur**: ilan detayında. CV ve ön yazı hazırlanır, başvuru sayfası açılır. Formu sen doldurursun.
 - **Başvurularım**: aşamalar başvuruldu, yanıt, mülakat, teklif, ret ve geri çekildi. Aşamayı elle değiştirirsin.
 - **Teknokent kampanyası**: teknokent firma listeleri ve e-posta taslakları. Gönderim **Onay bekleyenler**'den senin onayınla olur.
-- **Humanize**: Onay bekleyenler'deki mail taslağını, kendi eliyle yazılmış gibi duran sade bir Türkçeye çevirir. Taslakta **Humanize et**'e bas ya da birkaç taslak seçip toplu humanize et. Eski ve yeni metin yan yana gelir, **Kabul et** demeden taslak değişmez, **Geri al** önceki metne döner. İmza, konu, alıcı ve ek aynen kalır. Kendi yapay zeka sağlayıcın kullanılır; prompt'u **Ayarlar > Humanize**'dan düzenlersin, aynı yerde "Yeni taslakları otomatik humanize et" anahtarı var (varsayılan kapalı). Yeni metin taslak denetiminden geçer: Hayat Belgende olmayan bir iddia çıkarılır, firma bilgisinde doğrulanamayan bir ifade uyarı olarak gösterilir.
+- **Humanize**: Onay bekleyenler'deki mail taslağını, kendi eliyle yazılmış gibi duran sade bir Türkçeye çevirir. Taslakta **Humanize et**'e bas ya da birkaç taslak seçip toplu humanize et. Eski ve yeni metin yan yana gelir, **Kabul et** demeden taslak değişmez, **Geri al** önceki metne döner. İmza, konu, alıcı ve ek aynen kalır. Kendi yapay zeka sağlayıcın kullanılır; prompt'u **Ayarlar > Humanize**'dan düzenlersin, aynı yerde "Yeni taslakları otomatik humanize et" anahtarı var, varsayılan kapalıdır. Yeni metin taslak denetiminden geçer: Hayat Belgende olmayan bir iddia çıkarılır, firma bilgisinde doğrulanamayan bir ifade uyarı olarak gösterilir.
 
 ### Güvenlik kuralları
 
@@ -79,9 +96,9 @@ Bunlar kodla ve testle korunur:
 
 ## 5. Yerel veriler ve yedekleme
 
-- Linux veri dizini: `${XDG_DATA_HOME:-~/.local/share}/techparkhunter`. `DATA_DIR` ile başka dizin seçilebilir. Gerçek çalışma adresi bu dizindeki `server.json` dosyasındadır.
+- Linux veri dizini: `~/.local/share/techparkhunter`. Windows veri dizini: `%APPDATA%\TechParkHunter`. `DATA_DIR` ile başka dizin seçilebilir. Gerçek çalışma adresi bu dizindeki `server.json` dosyasındadır.
 - İsteğe bağlı ayarlar `backend/.env.example` içinde açıklanır. Temel kurulum için `.env` oluşturmak gerekmez.
-- Sır kasası anahtarı ayarlanmamışsa veri dizinindeki `secret.key` dosyasında yalnız sahibinin okuyabildiği izinlerle üretilir. Bu dosyayı kaybetme veya yeniden üretme.
+- Sır kasası anahtarı ayarlanmamışsa veri dizinindeki `secret.key` dosyasında yalnız sahibinin okuyabildiği izinlerle üretilir. Bu dosyayı verilerle birlikte yedekle, kaybetme ve yeniden üretme.
 - Yedek almadan önce uygulamayı kapat. Veri dizinini ve ana anahtarı güvenli, bilgisayar dışında bir yere yedekle. `backend/.env` kullanıyorsan onu da güvenle sakla. Sırları depoya ekleme veya asistana gönderme.
 - Eski sunucudan önceden indirilmiş `data.tar.gz` yedeğini içeri almak için uygulama kapalıyken:
 
@@ -92,12 +109,17 @@ Bunlar kodla ve testle korunur:
 
   İşlem mevcut yerel veriyi önce zaman damgalı yedekler. İçe aktarma bir veri değişikliğidir, önce mevcut yedeğini doğrula. Uzak sunucuya bağlanmaz. Şifreli sırlar için eski ana anahtarı güvenle koru.
 
+### Güncelleme ve kaldırma
+
+- Güncelleme: yeni sürüm paketini ayrı bir klasöre çıkar ve kur. Veriler veri dizininde kaldığı için korunur.
+- Kaldırma: kısayolları ve program klasörünü sil. Verilerini istersen veri dizinini ayrıca sil.
+
 ## 6. Yapay zeka asistanına kurdurmak
 
 Asistana yapıştırabileceğin istem:
 
 ```text
-Bu repoyu oku ve AGENTS.md'ye uy. TechPark Hunter'ı bu Linux bilgisayarda make install-local ile kurmama, masaüstü kısayolunu ve yerel Claude Desktop MCP bağlantısını doğrulamama yardım et. Uzak sunucuya bağlanma.
+Bu repoyu oku ve AGENTS.md'ye uy. TechPark Hunter'ı bu bilgisayara release paketinden (Windows'ta Kur.cmd, Linux'ta kur.sh) kurmama, masaüstü kısayolunu ve yerel Claude Desktop MCP bağlantısını doğrulamama yardım et. Uzak sunucuya bağlanma.
 ```
 
 Asistan yerel bağımlılıkları kontrol eder ve çalıştıracağı komutun neyi değiştirdiğini açıklar. API anahtarını asistana verme, uygulamada kendin gir. Claude Desktop yapılandırmasını değiştirmeden ve yedek içeri aktarmadan önce onayını alır.
@@ -111,7 +133,20 @@ Asistan senin yerine başvuru göndermez, şifre veya API anahtarını sohbete y
 | `backend/` | FastAPI sunucusu, Python 3.12, uv |
 | `web/` | Expo web uygulaması, masaüstü |
 | `scripts/local/` | Yerel kurulum, başlatıcı ve yedek içeri aktarma |
+| `scripts/release/` | Sürüm paketleme ve duman testi |
 | `docs/` | API sözleşmesi, tasarım ve geliştirme notları |
+
+Kaynaktan kurulum. Linux:
+
+```bash
+make install-local
+```
+
+Bu komut web'i `--build-web` ile derler. Windows, Node.js 20+ gerekir:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\local\install.ps1 -BuildWeb
+```
 
 Yerelde çalıştırma, `make dev` ikisini birlikte başlatır:
 
@@ -127,12 +162,16 @@ cd backend && uv run pytest -q
 cd web && npx tsc --noEmit && npx jest
 ```
 
+Sürüm yayını: `git tag v1.0.0 && git push origin v1.0.0`. `.github/workflows/release.yml` testleri ve Linux ile Windows duman testlerini çalıştırır, paketleri GitHub Release olarak yayınlar.
+
 Ayrıntılar: [docs/api_contract.md](docs/api_contract.md), [docs/gelistirme.md](docs/gelistirme.md), [docs/design/2026-12-arayuz.md](docs/design/2026-12-arayuz.md).
 
 ## 8. Sorun giderme
 
 - **"Sunucuya bağlanılıyor" yazısında kalıyor**: uygulamayı kısayoldan yeniden aç. Veri dizinindeki `server.json` gerçek adresi, `techparkhunter.log` başlangıç hatasını gösterir. Yerel adresin `/health` yolunu kontrol et.
-- **Masaüstü kısayolu yok**: depo dizininde `make install-local` çalıştır. Bu kurulum Linux içindir, Android/iOS paketi oluşturmaz.
+- **Masaüstü kısayolu yok**: Linux'ta `./kur.sh`, Windows'ta `Kur.cmd` dosyasını yeniden çalıştır.
+- **Windows'ta kısayol açılmıyor**: `%APPDATA%\TechParkHunter\techparkhunter.err.log` dosyasına bak.
+- **"Betik çalıştırma devre dışı" hatası**: PowerShell betiğini elle değil `Kur.cmd` ile çalıştır.
 - **Claude Desktop bağlanamıyor**: uygulamadaki bağlantı ekranından yapılandırma yolunu ve durumunu kontrol et. Claude Desktop'u tamamen kapatıp yeniden aç. Geçersiz JSON dosyası otomatik ezilmez, önce dosyayı yedekleyip düzelt.
 - **ATS puanı artmıyor**: CV.pdf yüklü mü bak. Eksik beceri Hayat Belgende yoksa eklenmez, biliyorsan Hayat Belgene sen ekle.
 - **Claude kullanım sınırı doldu**: abonelik sınırı açılana kadar uygulamanın yapay zeka işleri durur, mesajda açılış saati yazar. Bekle ya da Sağlayıcılar'dan başka bir sağlayıcı ekle.

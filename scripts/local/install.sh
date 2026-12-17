@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# TechParkHunter yerel kurulum (Linux). Kullanım: scripts/local/install.sh [--dry-run]
-# --dry-run: hiçbir şey değiştirmez, yapılacak komutları yazar.
+# TechParkHunter yerel kurulum (Linux). Kullanım: scripts/local/install.sh [--dry-run] [--build-web]
+# --dry-run: hiçbir şey değiştirmez, yapılacak komutları yazar. --build-web: web/dist'i Node.js ile yeniden derler.
 set -euo pipefail
 umask 077
 
 DRY=0
+BUILD_WEB=0
 for a in "$@"; do
   case "$a" in
     --dry-run|-n) DRY=1 ;;
+    --build-web) BUILD_WEB=1 ;;
     -h|--help) sed -n '2,3p' "$0"; exit 0 ;;
     *) echo "Bilinmeyen seçenek: $a" >&2; exit 2 ;;
   esac
@@ -34,14 +36,19 @@ echo "TechParkHunter kurulumu: $ROOT"
 [ "$DRY" -eq 1 ] && echo "(kuru çalıştırma: hiçbir şey değişmeyecek)"
 
 need uv "Kur: curl -LsSf https://astral.sh/uv/install.sh | sh  (sonra terminali yeniden aç)"
-need npm "Node.js 20+ kur (https://nodejs.org ya da paket yöneticin)."
 
 echo "== 1/3 Arka uç bağımlılıkları"
 run bash -c "cd '$ROOT/backend' && uv sync"
 run bash -c "cd '$ROOT/backend' && uv run playwright install chromium"
 
-echo "== 2/3 Web arayüzü derlemesi (web/dist)"
-run bash -c "cd '$ROOT/web' && npm ci && npx expo export -p web"
+echo "== 2/3 Web arayüzü (web/dist)"
+# Sürüm paketinde web/dist hazır gelir: Node.js gerekmez. --build-web ile yeniden derlenir (geliştirme).
+if [ -f "$ROOT/web/dist/index.html" ] && [ "$BUILD_WEB" -eq 0 ]; then
+  echo "Hazır derleme kullanılıyor: web/dist"
+else
+  need npm "web/dist yok: Node.js 20+ kur ya da GitHub Releases'taki Linux paketini kullan."
+  run bash -c "cd '$ROOT/web' && npm ci && npx expo export -p web"
+fi
 
 echo "== 3/3 Kısayol"
 run chmod +x "$LAUNCHER"

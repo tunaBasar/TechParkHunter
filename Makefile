@@ -2,7 +2,7 @@
 
 # Yerel masaüstü kurulumu ve başlatma (bkz. scripts/local/).
 install-local:
-	bash scripts/local/install.sh
+	bash scripts/local/install.sh --build-web
 
 run-local:
 	scripts/local/techparkhunter

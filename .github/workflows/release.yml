@@ -1,0 +1,111 @@
+# Sürüm: v* etiketi itilince testler, Linux ve Windows kurulum duman testleri çalışır;
+# hepsi geçerse paketler GitHub Release olarak yayınlanır. `release-check` dalı aynı denetimleri
+# yayınlamadan çalıştırır.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+    branches: ["release-check"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx jest --ci --forceExit
+      - run: npx expo export -p web
+      - run: grep -q '"./_layout.tsx"' dist/_expo/static/js/web/entry-*.js
+      - uses: actions/upload-artifact@v4
+        with: { name: web-dist, path: web/dist, retention-days: 7 }
+
+  backend-linux:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - run: uv run pytest -q -p no:cacheprovider
+
+  backend-windows:
+    # Bilgi amaçlı: Windows'ta tam test süiti. Sürümü duman testi belirler.
+    runs-on: windows-latest
+    continue-on-error: true
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - run: uv run pytest -q -p no:cacheprovider
+
+  smoke-linux:
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: web-dist, path: web/dist }
+      - uses: astral-sh/setup-uv@v6
+      - run: bash -n scripts/local/install.sh scripts/local/techparkhunter scripts/release/package.sh
+      - run: bash scripts/local/install.sh
+      - working-directory: backend
+        run: .venv/bin/python ../scripts/release/smoke.py
+
+  smoke-windows:
+    needs: web
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: web-dist, path: web/dist }
+      - uses: astral-sh/setup-uv@v6
+      - name: Kurulum (Windows PowerShell 5.1)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\local\install.ps1 -NoShortcut
+      - name: Başlatıcı (pencere açmadan)
+        shell: powershell
+        run: |
+          $env:DATA_DIR = Join-Path $env:RUNNER_TEMP 'tph-data'
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\local\techparkhunter.ps1 -NoWindow
+          if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $env:DATA_DIR 'techparkhunter.err.log') -ErrorAction SilentlyContinue; exit 1 }
+      - name: Kısayol oluşturma
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\local\install.ps1 -DryRun
+      - name: Duman testi
+        working-directory: backend
+        run: .venv\Scripts\python.exe ..\scripts\release\smoke.py
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [web, backend-linux, smoke-linux, smoke-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: web-dist, path: web/dist }
+      - name: Paketler
+        run: bash scripts/release/package.sh "${GITHUB_REF_NAME#v}"
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          NOTES="scripts/release/notes-${GITHUB_REF_NAME}.md"
+          gh release create "$GITHUB_REF_NAME" dist-release/* \
+            --title "TechParkHunter $GITHUB_REF_NAME" --notes-file "$NOTES" --verify-tag

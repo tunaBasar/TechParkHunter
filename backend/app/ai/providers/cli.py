@@ -26,6 +26,7 @@ import asyncio
 import json
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -33,7 +34,9 @@ from app.ai.providers import thinking as th
 from app.ai.providers.base import (Provider, ProviderError, is_limit_text, limited_from,
                                    schema_instruction)
 
-_BASE_ENV_KEYS = ("PATH", "HOME", "LANG", "LC_ALL", "USER", "TMPDIR", "XDG_CONFIG_HOME")
+_BASE_ENV_KEYS = ("PATH", "HOME", "LANG", "LC_ALL", "USER", "TMPDIR", "XDG_CONFIG_HOME",
+                 "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "APPDATA", "LOCALAPPDATA",
+                 "USERPROFILE", "TEMP", "TMP", "HOMEDRIVE", "HOMEPATH", "PROGRAMDATA")
 
 
 def _clean_env(extra: dict[str, str]) -> dict[str, str]:
@@ -42,12 +45,21 @@ def _clean_env(extra: dict[str, str]) -> dict[str, str]:
     return env
 
 
+def _build_argv(found: str, args: list[str]) -> list[str]:
+    """Windows'ta .cmd/.bat doğrudan çalışmaz: cmd /c ile sarılır (prompt stdin'den gider)."""
+    if sys.platform == "win32" and found.lower().endswith((".cmd", ".bat")):
+        return ["cmd", "/c", found, *args[1:]]
+    return [found, *args[1:]] if sys.platform == "win32" else list(args)
+
+
 async def run_cli(args: list[str], stdin: str, env: dict[str, str], cwd: str,
                   timeout: float) -> str:
-    if not shutil.which(args[0], path=env.get("PATH")):
+    found = shutil.which(args[0], path=env.get("PATH"))
+    if not found:
         raise ProviderError(f"'{args[0]}' komutu sunucuda bulunamadı")
+    argv = _build_argv(found, args)
     proc = await asyncio.create_subprocess_exec(
-        *args, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE, env=env, cwd=cwd)
     try:
         out, err = await asyncio.wait_for(proc.communicate(stdin.encode()), timeout)

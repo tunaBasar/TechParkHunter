@@ -50,3 +50,4 @@ backend/data/applications/*
 firebase/
 *firebase-adminsdk*.json
 google-services.json
+dist-release/

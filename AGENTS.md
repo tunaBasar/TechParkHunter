@@ -18,6 +18,7 @@ TechPark Hunter: a local desktop job search and application assistant. A loopbac
 ```bash
 cd backend && uv sync && uv run pytest -q
 cd web && npm install && npx tsc --noEmit && npx jest
+cd backend && .venv/bin/python ../scripts/release/smoke.py
 make install-local
 make run-local
 cd backend && uv run uvicorn app.main:app --reload --port 8000
@@ -41,17 +42,17 @@ These protect real people's job applications and accounts. They hold in code, te
 
 ## Helping a user install
 
-The supported installation path is a Linux desktop with a local backend. README section 2 is the source of truth. No remote server, domain, invite, registration, SSH or OAuth connector is required.
+The supported installation path is a Linux or Windows desktop with a local backend, installed from the GitHub Releases package (`TechParkHunter-<version>-linux.tar.gz` with `./kur.sh`, or `-windows.zip` with `Kur.cmd`). README section 2 is the source of truth. No remote server, domain, invite, registration, SSH or OAuth connector is required. The release package ships a built web app, so Node.js is only needed when installing from source.
 
-1. Check `uv`, Node.js 20+, npm and Chrome/Edge/Chromium locally. Explain that `make install-local` installs dependencies, builds the web app and writes local desktop shortcuts. Preview with `bash scripts/local/install.sh --dry-run` when needed.
-2. Run `make install-local` after installation approval, then `make run-local` or open the TechParkHunter shortcut. The launcher binds only to `127.0.0.1`, starting at port 8765 and selecting another free port if necessary. Read the actual URL from `DATA_DIR/server.json`, never assume the port is fixed.
+1. Check `uv` (the installer fetches it on Windows) and Chrome/Edge/Chromium locally. From source also check Node.js 20+ and npm. Explain that the installer (`kur.sh`, `Kur.cmd` or `make install-local`) installs dependencies, builds the web app and writes local desktop shortcuts. Preview with `bash scripts/local/install.sh --dry-run` when needed.
+2. Run the installer after approval (from source: `make install-local` on Linux, `scripts\local\install.ps1 -BuildWeb` on Windows), then open the TechParkHunter shortcut. The launcher binds only to `127.0.0.1`, starting at port 8765 and selecting another free port if necessary. Read the actual URL from `DATA_DIR/server.json`, never assume the port is fixed.
 3. Explain that the app's Claude Desktop connection screen updates `claude_desktop_config.json` with a local stdio MCP entry, backing up an existing file and preserving unrelated entries. Ask before changing that configuration. Fully restart Claude Desktop afterwards. Entry point: `python -m app.mcp.stdio` in the backend environment.
 4. Walk through README section 2: providers, Life Document, applicant information, CV.pdf, Search Profile and plan, sources. Users type their own provider secrets into the app. Ask before changing account settings.
 5. Done when the desktop app opens, the user presses **Ara** and sees progress, and Claude Desktop lists jobs with local tools.
 
 ### Local data and safety
 
-- Linux data defaults to `${XDG_DATA_HOME:-~/.local/share}/techparkhunter`, overridable by `DATA_DIR`. Optional environment settings are documented in `backend/.env.example`.
+- Windows data defaults to `%APPDATA%\TechParkHunter`. Linux data defaults to `${XDG_DATA_HOME:-~/.local/share}/techparkhunter`, overridable by `DATA_DIR`. Optional environment settings are documented in `backend/.env.example`.
 - Preserve the existing vault key. Without an explicit `TPH_MASTER_KEY`, it is generated as `secret.key` in the data directory. Back it up securely with the data. Never print it or include it in prompts.
 - Import only an already available local backup, with the app stopped and user approval: `cd backend && uv run python ../scripts/local/import_server_backup.py /path/data.tar.gz`. The importer backs up existing local data first. Do not contact a remote host to retrieve a backup without a separate request and approval.
 - Show commands and their effects before installation or user-data changes. Keep work local. Git writes require an explicit user request.
