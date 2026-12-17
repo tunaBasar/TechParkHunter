@@ -13,6 +13,7 @@ export function fileForm(f: UploadFile): FormData {
 }
 
 export const RESCORE_TIMEOUT_MS = 600_000;
+export const HUMANIZE_TIMEOUT_MS = 120_000;
 const get = <T extends z.ZodType>(p: string, s: T) => request('GET', p, s);
 const send = <T extends z.ZodType>(m: string, p: string, s: T, body: unknown = {}) => request(m, p, s, { body });
 
@@ -126,6 +127,7 @@ export const api = {
     list: (type: string, campaign?: boolean) => get(`/queue${qs({ type, campaign: campaign || undefined })}`, S.Queue),
     patch: (id: number, data: Partial<Pick<S.QueueItem, 'subject' | 'body' | 'to_addr' | 'without_note'>> & { status?: 'draft' }) =>
       send('PATCH', `/queue/${id}`, S.QueueItem, data),
+    humanize: (id: number) => request('POST', `/queue/${id}/humanize`, S.HumanizeResult, { body: { apply: false }, timeoutMs: HUMANIZE_TIMEOUT_MS }),
     remove: (id: number) => request('DELETE', `/queue/${id}`, S.Ok),
     approve: (ids: number[]) => send('POST', '/queue/approve', S.ApproveResult, { ids }),
     progress: () => get('/queue/progress', S.QueueProgress),

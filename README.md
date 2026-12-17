@@ -65,6 +65,7 @@ Claude uygulamadaki her şeyi kullanabilir: arama planı, arama, kaynaklar, ayar
 - **Başvur**: ilan detayında. CV ve ön yazı hazırlanır, başvuru sayfası açılır. Formu sen doldurursun.
 - **Başvurularım**: aşamalar başvuruldu, yanıt, mülakat, teklif, ret ve geri çekildi. Aşamayı elle değiştirirsin.
 - **Teknokent kampanyası**: teknokent firma listeleri ve e-posta taslakları. Gönderim **Onay bekleyenler**'den senin onayınla olur.
+- **Doğallaştır**: Onay bekleyenler'deki e-posta taslağını kendi yapay zeka sağlayıcınla daha doğal yazar. Önce önizleme gösterir, **Kullan**'a basınca taslağa kaydeder. Olgular değişmez, yeni bilgi eklenirse uygulamanın denetimi o cümleyi çıkarır ve gösterir. Claude Desktop'a "taslakları doğallaştır" dersen kendisi de yazabilir.
 
 ### Güvenlik kuralları
 

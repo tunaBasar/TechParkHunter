@@ -150,3 +150,9 @@ test('atsOf: yeni alanlar ve eski sunucu', () => {
   expect(a).toMatchObject({ baseScore: 54, potentialScore: 71, addable: ['Kafka'], packetScore: 70, packetAdded: ['Kafka'], stillMissing: ['AWS'], aiCalls: 2 });
   expect(atsOf({ ats: { tailored: { score: 55 } }, ats_score: 55 })).toMatchObject({ baseScore: null, potentialScore: null, packetScore: null, score: 55 });
 });
+
+test('HumanizeResult', () => {
+  const r = S.HumanizeResult.parse({ ok: true, body: 'Merhaba', original: 'Selam', changes: ['Daha sade'], dropped: [{ metin: 'X', neden: ['yeni bilgi'] }], applied: false });
+  expect(r.dropped[0].neden).toEqual(['yeni bilgi']);
+  expect(S.HumanizeResult.parse({ ok: true, body: 'a', original: 'b', changes: [], applied: false }).dropped).toEqual([]);
+});

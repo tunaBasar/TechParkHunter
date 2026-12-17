@@ -101,6 +101,49 @@ class PatchBody(BaseModel):
     status: Optional[str] = None  # yalnızca "draft": onaylıyı geri çek
 
 
+class HumanizeBody(BaseModel):
+    apply: bool = False  # True: sonuç taslakta kaydedilir (gönderilmez), inceleme yenilenir
+
+
+@router.post("/queue/{item_id}/humanize")
+async def humanize_item(item_id: int, data: Optional[HumanizeBody] = None):
+    """E-posta taslağını kullanıcının sağlayıcısıyla doğallaştırır (önizleme). Hiçbir şey göndermez."""
+    from app.ai import humanize
+    from app.ai.providers.base import ProviderError, ProviderLimited, ProviderNotConfigured
+
+    item = store.get(item_id)
+    if not item:
+        raise HTTPException(404, "Taslak bulunamadı.")
+    if item["type"] != "email":
+        raise HTTPException(409, "Yalnız e-posta taslakları doğallaştırılır.")
+    if item["status"] not in ("draft", "failed"):
+        raise HTTPException(409, "Yalnızca taslaklar düzenlenebilir.")
+    try:
+        res = await humanize.humanize_item(item)
+    except humanize.HumanizeError as exc:
+        raise HTTPException(409, str(exc)) from None
+    except ProviderNotConfigured as exc:
+        raise HTTPException(409, str(exc).strip()
+                            or "Yazım için yapay zeka sağlayıcısı atanmamış (Ben > Sağlayıcılar).") from None
+    except ProviderLimited:
+        raise
+    except ProviderError as exc:
+        raise HTTPException(502, f"Yapay zeka sağlayıcısı hata verdi: {exc}") from None
+    applied = bool(data and data.apply)
+    if applied:
+        cur = store.get(item_id)  # çağrı sürerken onaylanmış ya da silinmiş olabilir
+        if not cur or cur["status"] not in ("draft", "failed") or cur["body"] != item["body"]:
+            raise HTTPException(409, "Taslak bu sırada değişti; kaydedilmedi.")
+        store.update(item_id, {"body": res["body"]})
+        try:
+            from app.campaign import prepare
+
+            prepare.recheck_draft(item_id)
+        except Exception:  # noqa: BLE001
+            log.exception("Taslak yeniden incelenemedi")
+    return {"ok": True, **res, "original": item["body"], "applied": applied}
+
+
 @router.patch("/queue/{item_id}")
 async def patch_item(item_id: int, data: PatchBody):
     item = store.get(item_id)

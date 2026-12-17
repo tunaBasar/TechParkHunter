@@ -159,6 +159,10 @@ Akış (kullanıcı "bugün ne var", "başvuru hazırla" gibi bir şey derse):
    kullanıcı yapar.
 Teknokent e-postası: list_parks, campaign_candidates, sonra her firma için save_campaign_draft.
 Taslaklar onay kuyruğuna düşer, kullanıcı uygulamada onaylamadan gitmez.
+Taslak doğallaştırma (humanize): kullanıcı isterse taslağı kendin daha doğal yaz ve kuyruk taslağının body'sini
+app_api ile güncelle (app_endpoints "queue"; sağlayıcı harcamaz, uygulama yeni metni yeniden denetler).
+Kullanıcı uygulamanın kendi sağlayıcısını isterse app_endpoints "humanize" ucunu kullan: önizleme döner,
+{"apply": true} kaydeder. Olgu ekleme.
 
 Kurallar:
 - Yalnız Hayat Belgesindeki gerçekleri kullan (search_life_document). Hiçbir şey uydurma. missing

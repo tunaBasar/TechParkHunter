@@ -406,6 +406,15 @@ export const QueueItem = z.object({
 });
 export type QueueItem = z.infer<typeof QueueItem>;
 export const Queue = z.array(QueueItem);
+export const HumanizeResult = z.object({
+  ok: bool(),
+  body: str(),
+  original: str(),
+  changes: strList(),
+  dropped: z.array(z.object({ metin: str(), neden: strList() })).nullish().transform((v) => v ?? []),
+  applied: bool(),
+});
+export type HumanizeResult = z.infer<typeof HumanizeResult>;
 const Limit = z.object({ limit: z.number(), sent: z.number(), remaining: z.number() });
 export const QueueProgress = z.object({
   sent: z.number(),
