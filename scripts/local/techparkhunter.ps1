@@ -25,6 +25,8 @@ if (-not (Test-Path $Py)) {
 }
 
 Set-Location $Backend
+# Windows'ta Python varsayılan kodlaması cp1252/cp1254: Türkçe günlükler ve dosyalar UTF-8 kalsın.
+$env:PYTHONUTF8 = '1'
 # Eski backend/.env DATA_DIR değeri yerel uygulamaya taşınmaz: ortamda yoksa işletim sistemi varsayılanı.
 if (-not $env:DATA_DIR) {
     $env:DATA_DIR = (& $Py -c "from app.config import default_data_dir; print(default_data_dir())").Trim()

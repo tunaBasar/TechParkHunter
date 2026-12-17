@@ -47,7 +47,8 @@ def config_path(**kw) -> Path:
 
 def server_entry(data_dir: str | Path, app_url: str = "") -> dict:
     """Sunucu girdisi. Sanal ortamın python'u varsa onu, yoksa uv'nin mutlak yolunu kullanır."""
-    env = {"DATA_DIR": str(Path(data_dir).expanduser().resolve()), "PYTHONUNBUFFERED": "1"}
+    # PYTHONUTF8: Windows'ta varsayılan kodlama cp1252/cp1254; Türkçe günlük ve dosyalar UTF-8 kalsın.
+    env = {"DATA_DIR": str(Path(data_dir).expanduser().resolve()), "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1"}
     if app_url:
         env["TPH_APP_URL"] = app_url.rstrip("/")
     in_venv = sys.prefix != getattr(sys, "base_prefix", sys.prefix)

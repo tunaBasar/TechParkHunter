@@ -142,7 +142,7 @@ class CodexCLIProvider(Provider):
             full = f"{system}\n\n---\n\n{prompt}" + (schema_instruction(schema) if schema else "")
             env = _clean_env({"CODEX_API_KEY": self._secret or ""})
             stdout = await run_cli(args, full, env, cwd, self.timeout)
-            return out_file.read_text() if out_file.exists() else stdout
+            return out_file.read_text(encoding="utf-8") if out_file.exists() else stdout
 
 
 class GeminiCLIProvider(Provider):

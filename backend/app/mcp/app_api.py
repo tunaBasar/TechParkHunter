@@ -109,7 +109,7 @@ def start_backend(wait_s: float = 90) -> str:
         # stdout MCP protokolüdür: alt süreç ona asla yazmamalı.
         subprocess.Popen([sys.executable, "-m", "app.serve"], cwd=str(backend_dir),
                          stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                         **_detach_kwargs(), env={**os.environ, "DATA_DIR": str(root)})
+                         **_detach_kwargs(), env={**os.environ, "DATA_DIR": str(root), "PYTHONUTF8": "1"})
     deadline = time.monotonic() + wait_s
     while time.monotonic() < deadline:
         url = running_url()
