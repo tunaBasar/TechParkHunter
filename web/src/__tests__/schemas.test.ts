@@ -63,6 +63,19 @@ test('paket dosya adı temizlenir', () => {
   expect(safeName('  ', 'txt')).toBe('dosya.txt');
 });
 
+test('Ayarlar: arka ucun bugünkü yanıtı ayrıştırılır (kaldırılan alanlar zorunlu değil)', () => {
+  // GET /api/settings gerçek yanıtının biçimi (değerler sahte).
+  const live = {
+    ai_eval_threshold: 40, outreach_threshold: 70, daily_invite_limit: 10, daily_email_limit: 10, cv_retention_days: 30,
+    collect_times: ['08:30'], search_schedule: { enabled: false, times: ['09:00'] },
+    campaign_settings: { cities_office: ['Ankara'], allow_remote: true, sector_filter: true, extra_keywords: [] },
+    search_plan: { keywords: [] }, humanize_prompt: 'Kısa yaz.', site_last_collect: {},
+  };
+  const r = S.Settings.safeParse(live);
+  expect(r.success).toBe(true);
+  expect(S.Settings.safeParse({ ...live, campaign_settings: undefined }).success).toBe(true);
+});
+
 test('Ayar formu doğrulaması', () => {
   const form = { ai_eval_threshold: '40', outreach_threshold: '70', daily_invite_limit: '10', daily_email_limit: '10', cv_retention_days: '30', phone_cv_cache: '10' };
   expect(buildSettingsPayload(form).payload?.ai_eval_threshold).toBe(40);

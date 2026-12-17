@@ -25,19 +25,12 @@ export const Settings = z
     daily_invite_limit: z.number(),
     daily_email_limit: z.number(),
     cv_retention_days: z.number(),
-    collect_times: z.array(z.string()),
-    phone_cv_cache: z.number(),
-    live_idle_minutes: z.number().optional(),
-    /** Zamanlanmış arama; eski sunucuda yok. */
+    collect_times: z.array(z.string()).optional(),
+    // phone_cv_cache, live_idle_minutes, easy_apply_*, batch_auto_submit arka uçtan kaldırıldı (2026-12-16);
+    // zorunlu tutulursa GET /settings ayrıştırılamaz ve Ayarlar'daki eşik ve sınır alanları görünmez.
+    /** Zamanlanmış arama. */
     search_schedule: z.object({ enabled: z.boolean(), times: z.array(z.string()) }).loose().optional(),
-    // Faz B: Easy Apply. Eski sunucuda yoksa kapalı sayılır.
-    easy_apply_enabled: z.boolean().optional(),
-    easy_apply_daily_limit: z.number().optional(),
-    easy_apply_min_interval_sec: z.number().optional(),
-    easy_apply_remaining_today: z.number().nullish(),
-    /** Toplu başvuru: form tamamsa motor kendisi gönderir. Eski sunucuda yok. */
-    batch_auto_submit: z.boolean().optional(),
-    /** Teknokent kampanyası süzgeçleri. Eski sunucuda yok. */
+    /** Teknokent kampanyası süzgeçleri. */
     campaign_settings: z
       .object({ cities_office: strList(), allow_remote: bool(), sector_filter: bool(), extra_keywords: strList() })
       .loose()
