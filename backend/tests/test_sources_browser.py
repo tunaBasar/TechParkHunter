@@ -301,3 +301,19 @@ def test_fetch_alert_jobs_uses_page_getter():
     jobs = asyncio.run(alert_service.fetch_alert_jobs(links, page_getter=getter))
     assert len(jobs) == 2 and jobs[0].source == "kariyernet" and "gmail-alarm" in jobs[0].tags
     assert "Spring" in jobs[0].description
+
+
+def test_email_service_uses_app_secret_over_env(monkeypatch):
+    """Uygulamaya girilen yeni Gmail şifresi .env'deki eski şifreden önce gelir (gönderim de okuma da)."""
+    from app.api import deps
+
+    monkeypatch.setattr(alert_reader.settings, "GMAIL_ADDRESS", "deniz@example.com")
+    monkeypatch.setattr(alert_reader.settings, "GMAIL_APP_PASSWORD", "eskisifre")
+    monkeypatch.setattr(deps.get_settings(), "GMAIL_ADDRESS", "deniz@example.com", raising=False)
+    monkeypatch.setattr(deps.get_settings(), "GMAIL_APP_PASSWORD", "eskisifre", raising=False)
+    monkeypatch.setattr(alert_reader, "gmail_credentials", lambda *a, **k: ("deniz@example.com", "yenisifre"))
+    svc = deps.get_email_service()
+    assert svc.settings.GMAIL_APP_PASSWORD == "yenisifre" and svc.is_configured
+
+    from app.outreach import sender
+    assert sender._email_service().settings.GMAIL_APP_PASSWORD == "yenisifre"

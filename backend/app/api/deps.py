@@ -24,13 +24,11 @@ def get_brief_service() -> BriefService:
 
 
 def get_email_service() -> EmailService:
-    from app.platform.tenancy import current_user_id
+    """Uygulamada kayıtlı Gmail bilgisi önce gelir; .env yalnız yedek (alerts.reader.gmail_credentials)."""
+    from app.alerts.reader import gmail_credentials
 
-    settings = get_settings()
-    if current_user_id() != 1:
-        # .env'deki Gmail bilgisi taşınan ilk hesabındır; diğerleri kendi sırlarını kullanır.
-        settings = settings.model_copy(update={"GMAIL_ADDRESS": "", "GMAIL_APP_PASSWORD": ""})
-    return EmailService(settings)
+    addr, pwd = gmail_credentials()
+    return EmailService(get_settings().model_copy(update={"GMAIL_ADDRESS": addr, "GMAIL_APP_PASSWORD": pwd}))
 
 
 @lru_cache(maxsize=256)

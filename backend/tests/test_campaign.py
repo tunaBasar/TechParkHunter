@@ -800,3 +800,103 @@ def test_ai_prompts_state_cv_attachment(client, monkeypatch):
     (item,) = client.get("/api/queue?campaign=true", headers=_h(ta)).json()
     assert item["review"]["revised"] is True and "ekte" in item["review"]["issues"][0]
     assert item["attachment"] == ""
+
+
+def test_smtp_connect_failure_keeps_mails_approved_and_stops(tmp_path, monkeypatch):
+    """Bağlantı/giriş aşamasında kopan gönderim maili hatalıya düşürmez, turu durdurur; iletimde kopan hatalı olur."""
+    from app.email.service import EmailNotSentError, EmailServiceError
+    from app.outreach import sender, store
+    from app.platform import applications as apps
+    from app.platform.db import set_db_path
+    from app.platform.settings import set_setting
+
+    set_db_path(str(tmp_path / "t.db"))
+    try:
+        store.init()
+        apps.init()
+        set_setting("daily_email_limit", 50)
+        ids = []
+        for i in range(3):
+            iid = store.create_item({"type": "email", "to_addr": f"ik@firma{i}.example.com", "subject": "s",
+                                     "body": "b", "company": f"Firma{i}", "company_key": f"firma{i}",
+                                     "campaign": "zz"})
+            store.transition(iid, "draft", "approved")
+            ids.append(iid)
+
+        class DownSMTP:
+            is_configured = True
+            calls = 0
+
+            async def send_email(self, *a, **k):
+                self.calls += 1
+                raise EmailNotSentError("Gmail SMTP bağlantısı kurulamadı, mail gönderilmedi: Connection lost")
+
+        async def no_sleep(s):
+            pass
+
+        down = DownSMTP()
+        res = asyncio.run(sender.run_queue(sleep=no_sleep, email_service=down, outbox_dir=tmp_path / "ob"))
+        assert res["sent"] == 0 and down.calls == 1  # ilk kopmada tur durur
+        assert [store.get(i)["status"] for i in ids] == ["approved"] * 3
+        assert "Connection lost" in store.get(ids[0])["error"]
+
+        class MidSendFail:
+            is_configured = True
+
+            async def send_email(self, *a, **k):
+                raise EmailServiceError("E-posta gönderilemedi: Connection lost")
+
+        asyncio.run(sender.send_email_item(ids[0], email_service=MidSendFail(), outbox_dir=tmp_path / "ob"))
+        assert store.get(ids[0])["status"] == "failed"  # iletilmiş olabilir: tekrar denenmez
+    finally:
+        set_db_path(None)
+
+
+def test_email_service_separates_connect_and_transmit_failures(monkeypatch):
+    from aiosmtplib.errors import SMTPServerDisconnected
+
+    from app.config import Settings
+    from app.email import service as svc_mod
+
+    class FakeClient:
+        fail_at = ""
+        instances: list = []
+
+        def __init__(self, **kw):
+            self.is_connected = False
+            self.sent = 0
+            FakeClient.instances.append(self)
+
+        async def connect(self):
+            if self.fail_at == "connect":
+                raise SMTPServerDisconnected("Connection lost")
+            self.is_connected = True
+
+        async def login(self, user, pwd):
+            if self.fail_at == "login":
+                raise SMTPServerDisconnected("Connection lost")
+
+        async def send_message(self, msg):
+            if self.fail_at == "send":
+                raise SMTPServerDisconnected("Connection lost")
+            self.sent += 1
+
+        async def quit(self):
+            self.is_connected = False
+
+        def close(self):
+            self.is_connected = False
+
+    monkeypatch.setattr(svc_mod.aiosmtplib, "SMTP", FakeClient)
+    svc = svc_mod.EmailService(Settings(GMAIL_ADDRESS="deniz@example.com", GMAIL_APP_PASSWORD="x"))
+    for stage in ("connect", "login"):
+        FakeClient.fail_at = stage
+        with pytest.raises(svc_mod.EmailNotSentError):
+            asyncio.run(svc.send_email("ik@firma.example.com", "s", "b"))
+    FakeClient.fail_at = "send"
+    with pytest.raises(svc_mod.EmailServiceError) as ei:
+        asyncio.run(svc.send_email("ik@firma.example.com", "s", "b"))
+    assert not isinstance(ei.value, svc_mod.EmailNotSentError)
+    FakeClient.fail_at = ""
+    asyncio.run(svc.send_email("ik@firma.example.com", "s", "b"))
+    assert FakeClient.instances[-1].sent == 1 and not FakeClient.instances[-1].is_connected

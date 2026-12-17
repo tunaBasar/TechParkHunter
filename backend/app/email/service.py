@@ -30,6 +30,10 @@ class EmailServiceError(Exception):
     """Raised when the email service cannot send a message."""
 
 
+class EmailNotSentError(EmailServiceError):
+    """Bağlantı, TLS ya da giriş aşamasında kesildi: mail sunucuya hiç iletilmedi, tekrar denemek güvenli."""
+
+
 class EmailService:
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -67,16 +71,24 @@ class EmailService:
                 content, maintype="application", subtype="pdf", filename=filename
             )
 
+        client = aiosmtplib.SMTP(hostname=SMTP_HOSTNAME, port=SMTP_PORT, start_tls=True,
+                                 timeout=SEND_TIMEOUT_SECONDS)
         try:
-            await aiosmtplib.send(
-                message,
-                hostname=SMTP_HOSTNAME,
-                port=SMTP_PORT,
-                start_tls=True,
-                username=self.settings.GMAIL_ADDRESS,
-                password=self.settings.GMAIL_APP_PASSWORD,
-                timeout=SEND_TIMEOUT_SECONDS,
-            )
+            # 1. aşama: bağlantı, TLS ve giriş. Burada kopan mail hiç iletilmemiştir.
+            try:
+                await client.connect()
+                await client.login(self.settings.GMAIL_ADDRESS, self.settings.GMAIL_APP_PASSWORD)
+            except SMTPAuthenticationError:
+                raise
+            except (SMTPException, OSError) as exc:
+                logger.error(f"Gmail SMTP bağlantı hatası (mail iletilmedi): {exc}")
+                raise EmailNotSentError(
+                    f"Gmail SMTP bağlantısı kurulamadı, mail gönderilmedi: {exc}"
+                ) from exc
+            # 2. aşama: iletim. Burada kopan mail iletilmiş olabilir, tekrar denenmez.
+            await client.send_message(message)
+        except EmailNotSentError:
+            raise
         except SMTPAuthenticationError as exc:
             logger.error(f"Gmail kimlik doğrulama hatası: {exc}")
             raise EmailServiceError(
@@ -95,3 +107,9 @@ class EmailService:
         except SMTPException as exc:
             logger.error(f"Gmail SMTP hatası: {exc}")
             raise EmailServiceError(f"E-posta gönderilemedi: {exc}") from exc
+        finally:
+            try:
+                if client.is_connected:
+                    await client.quit()
+            except Exception:  # noqa: BLE001  kapanış hatası gönderimi etkilemez
+                client.close()

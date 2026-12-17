@@ -54,6 +54,10 @@ class LimitReached(RuntimeError):
     pass
 
 
+class SmtpUnavailable(RuntimeError):
+    """Gmail'e bağlanılamadı; öğe onaylı kaldı, sonraki turda yeniden denenir."""
+
+
 class LinkedInHalt(RuntimeError):
     def __init__(self, reason: str):
         super().__init__(HALT_TEXT.get(reason, reason))
@@ -129,15 +133,8 @@ def _finish(item: dict) -> None:
 # ---- mail ----
 
 def _email_service():
-    from app.alerts.reader import gmail_credentials
-    from app.api.deps import get_email_service, get_settings
-    from app.email.service import EmailService
-    svc = get_email_service()
-    if not svc.is_configured:
-        addr, pwd = gmail_credentials()
-        if addr and pwd:
-            svc = EmailService(get_settings().model_copy(update={"GMAIL_ADDRESS": addr, "GMAIL_APP_PASSWORD": pwd}))
-    return svc
+    from app.api.deps import get_email_service
+    return get_email_service()
 
 
 def _outbox_dir() -> Path:
@@ -147,7 +144,7 @@ def _outbox_dir() -> Path:
 
 async def send_email_item(item_id: int, *, email_service=None, outbox_dir: Path | None = None) -> dict:
     from app.email.history import blocked_reason, record_sent
-    from app.email.service import EmailServiceError
+    from app.email.service import EmailNotSentError, EmailServiceError
 
     item = store.get(item_id)
     if item is None or item["type"] != "email" or item["status"] != "approved":
@@ -174,6 +171,10 @@ async def send_email_item(item_id: int, *, email_service=None, outbox_dir: Path 
             from app.config import settings
             attachments = [(p.read_bytes(), settings.CV_ATTACHMENT_NAME)]
         await svc.send_email(item["to_addr"], item["subject"], item["body"], attachments=attachments)
+    except EmailNotSentError as exc:
+        # Mail iletilmedi: hatalıya düşürmeden onaylı bırak, bu turu durdur.
+        _release(item_id, "approved", error=str(exc))
+        raise SmtpUnavailable(str(exc)) from exc
     except EmailServiceError as exc:
         _release(item_id, "failed", error=str(exc))
         return store.get(item_id)
@@ -392,6 +393,8 @@ async def run_queue(*, sleep=asyncio.sleep, gap=None, email_service=None, driver
                 sent += res["status"] == "sent"
             except (LimitReached, NotApproved):
                 continue
+            except SmtpUnavailable:
+                break  # bağlantı yok: kalanlar onaylı bekler, sonraki zamanlanmış turda denenir
             except LinkedInHalt:
                 continue
             except Exception as exc:
