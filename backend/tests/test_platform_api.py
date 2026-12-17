@@ -263,3 +263,33 @@ def test_daily_email_limit_user_settable_up_to_500(tmp_path):
         assert c.put("/api/settings", json={"daily_invite_limit": 101}).status_code == 400
     finally:
         set_db_path(None)
+
+
+def test_raising_daily_limit_resumes_approved_queue(tmp_path, monkeypatch):
+    """Sınır artınca onaylı kuyruk hemen sürer; düşürünce ya da aynı kalınca tetiklenmez."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.outreach import sender
+    from app.platform import api as platform_api
+    from app.platform.db import set_db_path
+
+    kicks = []
+    monkeypatch.setattr(sender, "kick", lambda: kicks.append(1))
+    set_db_path(str(tmp_path / "t.db"))
+    try:
+        app = FastAPI()
+        app.include_router(platform_api.router, prefix="/api")
+        c = TestClient(app)
+        c.put("/api/settings", json={"daily_email_limit": 10})
+        kicks.clear()
+        c.put("/api/settings", json={"daily_email_limit": 10})
+        c.put("/api/settings", json={"daily_email_limit": 5})
+        c.put("/api/settings", json={"ai_eval_threshold": 90})
+        assert kicks == []
+        c.put("/api/settings", json={"daily_email_limit": 60})
+        assert kicks == [1]
+        assert c.put("/api/settings", json={"daily_email_limit": 999}).status_code == 400
+        assert kicks == [1]
+    finally:
+        set_db_path(None)

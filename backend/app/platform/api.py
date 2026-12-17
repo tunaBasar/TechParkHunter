@@ -39,19 +39,22 @@ NUMERIC_LIMITS = {
 
 
 @router.put("/settings")
-def update_settings(body: dict[str, Any]):
-    from app.platform.settings import REMOVED
+async def update_settings(body: dict[str, Any]):
+    from app.platform.settings import REMOVED, get_setting
 
     # salt okunur ve kaldırılmış ayarlar yok sayılır
     body = {k: v for k, v in body.items() if k not in REMOVED}
     for k in body:
         if k not in DEFAULTS:
             raise HTTPException(400, f"Bilinmeyen ayar: {k}")
+    raised = False
     for k, v in body.items():
         if k in NUMERIC_LIMITS:
             lo, hi, label = NUMERIC_LIMITS[k]
             if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
                 raise HTTPException(400, f"{label}: {lo}-{hi} arası tam sayı olmalı.")
+            if k in ("daily_email_limit", "daily_invite_limit") and v > int(get_setting(k, 0) or 0):
+                raised = True
         if k == "search_schedule":
             from app.search.runs import validate_schedule
             try:
@@ -65,6 +68,11 @@ def update_settings(body: dict[str, Any]):
             except campaign_config.CampaignSettingsError as exc:
                 raise HTTPException(400, str(exc)) from None
         set_setting(k, v)
+    if raised:
+        # Sınır artınca kullanıcının daha önce onayladığı öğeler 10 dakikalık turu beklemeden sürer.
+        # Yeni onay vermez: yalnız status='approved' öğeler gönderilir.
+        from app.outreach import sender
+        sender.kick()
     return _settings_view()
 
 
