@@ -23,24 +23,33 @@ Kendi yapay zeka hesabını bağlarsın. Verilerin bilgisayarındaki uygulama ve
 
 Gereksinim: Windows 10/11 (Edge yerleşiktir) ya da Linux masaüstü ile Chrome, Edge veya Chromium. İnternet kurulumda bağımlılıkları indirmek için, kullanımda ilan kaynakları ve yapay zeka sağlayıcın için gerekir. Node.js gerekmez, web arayüzü pakette derlenmiş gelir.
 
-Paketler [GitHub Releases](https://github.com/tunaBasar/TechParkHunter/releases) sayfasındadır. Depo özeldir, erişimi olanlar indirir. Sürümle birlikte `TechParkHunter-1.0.0-SHA256SUMS.txt` dosyasını da indir.
+Paketler [GitHub Releases](https://github.com/tunaBasar/TechParkHunter/releases) sayfasındadır. Depo özeldir, erişimi olanlar indirir. Sürümle birlikte `TechParkHunter-1.0.1-SHA256SUMS.txt` dosyasını da indir.
 
-**Windows**
+**Windows, birinci yol: Setup.exe**
 
-1. `TechParkHunter-1.0.0-windows.zip` dosyasını indir ve bir klasöre çıkar.
+1. `TechParkHunter-1.0.1-Setup.exe` dosyasını indir ve çalıştır. Yönetici izni istemez, kullanıcına kurulur. Varsayılan klasör `%LOCALAPPDATA%\Programs\TechParkHunter` yoludur.
+2. Türkçe sihirbazı izle. Dosyalar kopyalandıktan sonra bir konsol penceresi açılır ve bağımlılıkları kurar. uv yoksa resmî betikle inen uv kurulur, Python 3.12'yi uv indirir, ardından Python paketleri ve Playwright Chromium iner. Bu işlem internet ister ve birkaç dakika sürer.
+3. Başlat menüsüne **TechParkHunter** ve **TechParkHunter kurulumunu onar** kısayolları eklenir. İstersen masaüstü kısayolu da seçebilirsin. Bitişte **TechParkHunter'ı aç** seçeneğini işaretleyip uygulamayı açabilirsin.
+4. Dosya imzasız olduğu için SmartScreen "Windows bilgisayarınızı korudu" uyarısı çıkarsa **Ek bilgi > Yine de çalıştır** de.
+
+Doğrulama: `Get-FileHash .\TechParkHunter-1.0.1-Setup.exe -Algorithm SHA256` çıktısını SHA256SUMS dosyasındaki değerle karşılaştır.
+
+**Windows, ikinci yol: zip**
+
+1. `TechParkHunter-1.0.1-windows.zip` dosyasını indir ve bir klasöre çıkar.
 2. `Kur.cmd` dosyasına çift tıkla. uv yoksa resmî betikle kullanıcı dizinine kurulur, Python 3.12'yi uv indirir, Playwright Chromium iner. Başlat menüsüne ve masaüstüne **TechParkHunter** kısayolu eklenir.
 3. SmartScreen ya da "Bilinmeyen yayıncı" uyarısı çıkarsa **Ek bilgi > Yine de çalıştır** de.
 4. Klasörü kurulumdan sonra taşıma. Kısayollar o yolu gösterir. Taşırsan `Kur.cmd` dosyasını yeniden çalıştır.
 
-Doğrulama: `Get-FileHash .\TechParkHunter-1.0.0-windows.zip -Algorithm SHA256` çıktısını SHA256SUMS dosyasındaki değerle karşılaştır.
+Doğrulama: `Get-FileHash .\TechParkHunter-1.0.1-windows.zip -Algorithm SHA256` çıktısını SHA256SUMS dosyasındaki değerle karşılaştır.
 
 **Linux**
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
-sha256sum -c --ignore-missing TechParkHunter-1.0.0-SHA256SUMS.txt
-tar xzf TechParkHunter-1.0.0-linux.tar.gz
-cd TechParkHunter-1.0.0 && ./kur.sh
+sha256sum -c --ignore-missing TechParkHunter-1.0.1-SHA256SUMS.txt
+tar xzf TechParkHunter-1.0.1-linux.tar.gz
+cd TechParkHunter-1.0.1 && ./kur.sh
 ```
 
 Uv zaten kuruluysa ilk satırı atla. Kurulum uygulama menüsüne ve varsa masaüstüne kısayol ekler. Önce değişiklikleri görmek için `bash scripts/local/install.sh --dry-run` kullanabilirsin. Uzak bir sunucuya dağıtım yapılmaz.
@@ -111,15 +120,18 @@ Bunlar kodla ve testle korunur:
 
 ### Güncelleme ve kaldırma
 
-- Güncelleme: yeni sürüm paketini ayrı bir klasöre çıkar ve kur. Veriler veri dizininde kaldığı için korunur.
-- Kaldırma: kısayolları ve program klasörünü sil. Verilerini istersen veri dizinini ayrıca sil.
+- Windows güncelleme: yeni `Setup.exe` dosyasını çalıştır. Aynı klasöre kurar, veriler korunur.
+- Windows kaldırma: Windows Ayarlar > Uygulamalar > TechParkHunter > Kaldır. Uygulama klasörü silinir, veriler `%APPDATA%\TechParkHunter` altında kalır. İstersen bu klasörü elle silebilirsin.
+- Linux güncelleme: yeni sürüm paketini ayrı bir klasöre çıkar ve `./kur.sh` çalıştır. Veriler veri dizininde kaldığı için korunur.
+- Linux kaldırma: kısayolları ve program klasörünü sil. Verilerini istersen veri dizinini ayrıca sil.
+- Zip ile kurduysan güncelleme için yeni zip'i ayrı klasöre çıkarıp `Kur.cmd` çalıştır, kaldırmak için kısayolları ve klasörü sil.
 
 ## 6. Yapay zeka asistanına kurdurmak
 
 Asistana yapıştırabileceğin istem:
 
 ```text
-Bu repoyu oku ve AGENTS.md'ye uy. TechPark Hunter'ı bu bilgisayara release paketinden (Windows'ta Kur.cmd, Linux'ta kur.sh) kurmama, masaüstü kısayolunu ve yerel Claude Desktop MCP bağlantısını doğrulamama yardım et. Uzak sunucuya bağlanma.
+Bu repoyu oku ve AGENTS.md'ye uy. TechPark Hunter'ı bu bilgisayara release paketinden (Windows'ta Setup.exe, Linux'ta kur.sh) kurmama, masaüstü kısayolunu ve yerel Claude Desktop MCP bağlantısını doğrulamama yardım et. Uzak sunucuya bağlanma.
 ```
 
 Asistan yerel bağımlılıkları kontrol eder ve çalıştıracağı komutun neyi değiştirdiğini açıklar. API anahtarını asistana verme, uygulamada kendin gir. Claude Desktop yapılandırmasını değiştirmeden ve yedek içeri aktarmadan önce onayını alır.
@@ -162,7 +174,7 @@ cd backend && uv run pytest -q
 cd web && npx tsc --noEmit && npx jest
 ```
 
-Sürüm yayını: `git tag v1.0.0 && git push origin v1.0.0`. `.github/workflows/release.yml` testleri ve Linux ile Windows duman testlerini çalıştırır, paketleri GitHub Release olarak yayınlar.
+Sürüm yayını: `git tag v1.0.1 && git push origin v1.0.1`. `.github/workflows/release.yml` testleri ve Linux ile Windows duman testlerini çalıştırır, paketleri GitHub Release olarak yayınlar.
 
 Ayrıntılar: [docs/api_contract.md](docs/api_contract.md), [docs/gelistirme.md](docs/gelistirme.md), [docs/design/2026-12-arayuz.md](docs/design/2026-12-arayuz.md).
 
@@ -170,6 +182,7 @@ Ayrıntılar: [docs/api_contract.md](docs/api_contract.md), [docs/gelistirme.md]
 
 - **"Sunucuya bağlanılıyor" yazısında kalıyor**: uygulamayı kısayoldan yeniden aç. Veri dizinindeki `server.json` gerçek adresi, `techparkhunter.log` başlangıç hatasını gösterir. Yerel adresin `/health` yolunu kontrol et.
 - **Masaüstü kısayolu yok**: Linux'ta `./kur.sh`, Windows'ta `Kur.cmd` dosyasını yeniden çalıştır.
+- **Kurulum sırasında bağımlılıklar kurulamadı**: internet bağlantını kontrol et, sonra Başlat menüsünden **TechParkHunter kurulumunu onar** kısayolunu çalıştır.
 - **Windows'ta kısayol açılmıyor**: `%APPDATA%\TechParkHunter\techparkhunter.err.log` dosyasına bak.
 - **"Betik çalıştırma devre dışı" hatası**: PowerShell betiğini elle değil `Kur.cmd` ile çalıştır.
 - **Claude Desktop bağlanamıyor**: uygulamadaki bağlantı ekranından yapılandırma yolunu ve durumunu kontrol et. Claude Desktop'u tamamen kapatıp yeniden aç. Geçersiz JSON dosyası otomatik ezilmez, önce dosyayı yedekleyip düzelt.

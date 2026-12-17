@@ -17,7 +17,10 @@ import time
 import urllib.request
 from pathlib import Path
 
+# Arka uç dizini: varsayılan bu deponun backend'i; kurulu paket için `--backend <yol>`.
 BACKEND = Path(__file__).resolve().parents[2] / "backend"
+if "--backend" in sys.argv:
+    BACKEND = Path(sys.argv[sys.argv.index("--backend") + 1]).resolve()
 
 
 def get(url: str) -> tuple[int, bytes]:
