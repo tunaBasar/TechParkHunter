@@ -559,11 +559,9 @@ def build_server(**kwargs) -> MCPServer:
     async def save_campaign_draft(company_id: str, subject: str, body: str) -> dict:
         """Firma için kampanya e-postası TASLAĞI: kod denetiminden (Hayat Belgesi, üslup, yineleme)
         geçer, imza eklenir, onay kuyruğuna 'draft' (onay bekliyor) düşer. GÖNDERMEZ."""
-        from app.ai.grounding import finalize_text_code
-        from app.ai.signature import sign, strip_signature
+        from app.ai.signature import sign
         from app.campaign import parks, prepare, template
         from app.config import settings
-        from app.knowledge.store import corpus
         from pathlib import Path
 
         subject, body = subject.strip(), body.strip()
@@ -580,20 +578,14 @@ def build_server(**kwargs) -> MCPServer:
             profile = template.load_profile()
         except Exception as exc:  # başvuran bilgisi eksik
             return {"ok": False, "mesaj": str(exc)[:300]}
-        context = f"Firma: {c['name']}\nTeknopark: {park['name']}\n{c.get('sector') or ''}\n" \
-                  f"{(c.get('description') or '')[:1500]}"
-        plain = strip_signature(body, profile.name)[0]
-        res = finalize_text_code(plain, "tr", context, corpus_text=corpus())
-        dropped = [{"metin": r["text"][:200], "neden": r["reasons"][:3]} for r in res["grounding"]["removed"]]
-        dropped += [{"metin": t[:200], "neden": [why]}
-                    for why, key in (("üslup", "dropped"), ("yineleme", "duplicates")) for t in res["style"][key]]
-        if not res["text"].strip():
+        text, review, dropped = prepare.review_text(body, prepare.campaign_context(c, park), profile.name)
+        if not text.strip():
             return {"ok": False, "mesaj": "Denetimden sonra metin kalmadı.", "dropped": dropped}
-        final = sign(res["text"], name=profile.name, email=getattr(profile, "email", "") or "",
+        final = sign(text, name=profile.name, email=getattr(profile, "email", "") or "",
                      phone=getattr(profile, "phone", "") or "", lang="tr")
         cv = Path(settings.CV_PATH).expanduser()
         iid = prepare.create_draft(c, park, subject, final, cv=cv, has_cv=cv.exists(), source="mcp",
-                                   review={"ok": not dropped, "issues": [d["metin"][:80] for d in dropped]})
+                                   review=review)
         if iid is None:
             return {"ok": False, "mesaj": "Bu firma için zaten taslak ya da gönderim var."}
         return {"ok": True, "id": iid, "durum": "draft", "alici": email, "dropped": dropped,

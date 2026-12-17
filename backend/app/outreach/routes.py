@@ -124,6 +124,14 @@ async def patch_item(item_id: int, data: PatchBody):
         if item["type"] == "linkedin_invite" and "body" in fields and fields["body"].strip():
             fields.setdefault("without_note", False)
         store.update(item_id, fields)
+        if "body" in fields:
+            # Uyarı eski metne ait kalmasın: kampanya taslağının incelemesi yeni metne göre yenilenir.
+            try:
+                from app.campaign import prepare
+
+                prepare.recheck_draft(item_id)
+            except Exception:  # noqa: BLE001  düzenleme kaydı uyarı hesabına bağlı değil
+                log.exception("Taslak yeniden incelenemedi")
     return _public(store.get(item_id))
 
 

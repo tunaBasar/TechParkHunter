@@ -50,6 +50,21 @@ english ingilizce turkish turkce german almanca remote uzaktan hybrid hibrit
 api rest web mobile app application uygulama system sistem service servis data veri
 """.split())
 
+# Hitap: "Yusuf Bey", "Ayşe Hanım", "Sayın ...", "Dear ...". Alıcının adıdır, kullanıcı hakkında iddia değil.
+HONORIFICS = {"bey", "hanim", "beyefendi", "hanimefendi", "beyfendi"}
+_ADDRESS_PREFIX = re.compile(r"(?:^|\W)(?:sayin|degerli|dear|mr|mrs|ms|miss|dr)\.?\s+$")
+# Takvim kelimeleri: cümle başı kelimesiyle birleşip özel ad sayılmasın ("İsterseniz Salı günü").
+_CALENDAR = set("""
+ocak subat mart nisan mayis haziran temmuz agustos eylul ekim kasim aralik
+pazartesi sali carsamba persembe cuma cumartesi pazar
+january february march april may june july august september october november december
+monday tuesday wednesday thursday friday saturday sunday
+""".split())
+# Cümle başında büyük harfle yazılmış çekimli Türkçe kelime (fold edilmiş): "İsterseniz",
+# "Ekibinizin", "Şirketinizde", "Önümüzdeki". Kişi ya da kurum adı böyle bitmez.
+_INFLECTED = re.compile(r"(?:[iu]n[iu]z|[iu]m[iu]z|s[ae]n[iu]z)"
+                        r"(?:[iu]n|[iu]|[ae]|d[ae]|[dt][ae]n|l[ae]|l[ae]r|d[iu]r|d[ae]ki|l[ae]\w*)?$")
+
 _ABBR_FOLDED = {fold(a) for a in ABBREVIATIONS}
 _NUM = re.compile(r"(?<![\w.])(\d+(?:[.,]\d+)?)(?:\s?%|\+)?(?![\w])")
 _YEAR = re.compile(r"(?<!\d)((?:19|20)\d{2})(?!\d)")
@@ -145,6 +160,40 @@ def _num_tokens(text: str) -> set[str]:
     return {m.group(1).replace(",", ".") for m in _NUM.finditer(text)}
 
 
+def inflected_word(word: str) -> bool:
+    """Çekimli sıradan kelime mi (cümle başında büyük harfle yazılmış olabilir)."""
+    w = fold(word)
+    return len(w) >= 7 and _INFLECTED.search(w) is not None
+
+
+def _is_place(word: str) -> bool:
+    """Yalnız yer adı (şehir, ülke, bölge). "Ankara Üniversitesi" gibi kurum adları yer sayılmaz."""
+    from app.jobs.location_gate import _lookup
+
+    w = fold(word).strip(".")
+    return bool(w) and _lookup(w) not in (None, "WORLD")
+
+
+def not_a_claim(noun: str, sentence: str) -> str:
+    """Özel ad adayı kullanıcı hakkında bir iddia değilse nedeni, iddiaysa "".
+    Yer adları (şehir, ülke, bölge) ve hitap edilen kişi ("Yusuf Bey", "Sayın ...") denetlenmez;
+    kurum, okul, proje adları denetlenmeye devam eder."""
+    words = noun.split()
+    if not words:
+        return ""
+    if fold(words[-1]) in HONORIFICS:
+        return "hitap"
+    at = fold(sentence).find(fold(noun))
+    if at >= 0 and _ADDRESS_PREFIX.search(fold(sentence)[:at]):
+        return "hitap"
+    if all(_is_place(w) for w in words):
+        return "yer"
+    starts = re.match(r"\W*" + re.escape(words[0]), sentence) is not None
+    if starts and len(words) > 1 and all(_is_place(w) for w in words[1:]):
+        return "yer"  # cümle başı kelimesi + yer adı ("Özellikle Ankara")
+    return ""
+
+
 def proper_nouns(sentence: str) -> list[str]:
     """Cümle başı dışındaki büyük harfli kelime dizileri (özel ad adayları)."""
     tokens = list(_CAP.finditer(sentence))
@@ -169,8 +218,10 @@ def proper_nouns(sentence: str) -> list[str]:
         stem0 = re.split(r"['’]", w0)[0]
         c0, s0 = _plain(stem0)
         nxt = tokens[1] if len(tokens) > 1 else None
+        nxt_word = re.split(r"['’]", nxt.group(1).strip("."))[0] if nxt else ""
         nxt_ok = bool(nxt) and sentence[tokens[0].end():nxt.start()].strip() in ("", "&", "-") \
-            and not _plain(nxt.group(1).strip("."))[1] and len(nxt.group(1)) >= 2
+            and not _plain(nxt.group(1).strip("."))[1] and len(nxt.group(1)) >= 2 \
+            and fold(nxt_word) not in _CALENDAR and not inflected_word(stem0)
         first_candidate = (not c0 and not s0 and len(stem0) >= 2 and (
             bool(re.search(r"[a-zçğıöşü][A-ZÇĞİÖŞÜ]", stem0)) or stem0 != w0 or nxt_ok))
     for m in tokens:
@@ -292,7 +343,7 @@ def deterministic_check(sentence: str, corpus: Corpus, context: str = "") -> tup
         else:
             hard.append(f"Sayı Hayat Belgesinde yok: {num}")
 
-    nouns = proper_nouns(sentence)
+    nouns = [n for n in proper_nouns(sentence) if not not_a_claim(n, sentence)]
     for noun in nouns:
         terms.append(noun)
         if corpus.has_phrase(noun):

@@ -137,7 +137,7 @@ def create_draft(c: dict, park: dict, subject: str, body: str, *, cv: Path, has_
 
     warnings = [] if has_cv else ["Ana CV yüklü değil; mail eksiz gider."]
     if review and not review.get("ok"):
-        warnings.append("İnceleme sorun buldu: " + "; ".join(review.get("issues") or [])[:300])
+        warnings.append(review_warning(review))
     return store.create_item({
         "type": "email", "company": c["name"], "company_key": normalize_company(c["name"]),
         "tk_company_id": c["id"], "to_addr": (c.get("contact_email") or "").strip().lower(),
@@ -145,6 +145,63 @@ def create_draft(c: dict, park: dict, subject: str, body: str, *, cv: Path, has_
         "dedupe_key": f"campaign:{c['id']}", "campaign": park["slug"], "draft_source": source,
         "review": review, "warnings": warnings,
     })
+
+
+REVIEW_PREFIX = "İnceleme sorun buldu: "
+REVIEWED_SOURCES = ("ai", "mcp")
+
+
+def review_warning(review: dict) -> str:
+    return REVIEW_PREFIX + "; ".join(review.get("issues") or [])[:300]
+
+
+def campaign_context(c: dict, park: dict) -> str:
+    """Kod denetiminin bağlamı: hedef firma ve teknopark (ad, şehir, sektör, faaliyet)."""
+    return (f"Firma: {c.get('name') or ''}\nTeknopark: {park.get('name') or ''}\n"
+            f"Şehir: {park.get('city') or ''}\n{c.get('sector') or ''}\n"
+            f"{(c.get('description') or '')[:1500]}")
+
+
+def review_text(body: str, context: str, signer: str = "") -> tuple[str, dict, list[dict]]:
+    """Yapay zekasız kod denetimi (Hayat Belgesi, üslup, yineleme). (temiz metin, review, düşenler)."""
+    from app.ai.grounding import finalize_text_code
+    from app.ai.signature import strip_signature
+    from app.knowledge.store import corpus
+
+    plain = strip_signature(body, signer)[0]
+    res = finalize_text_code(plain, "tr", context, corpus_text=corpus())
+    dropped = [{"metin": r["text"][:200], "neden": r["reasons"][:3]} for r in res["grounding"]["removed"]]
+    dropped += [{"metin": t[:200], "neden": [why]}
+                for why, key in (("üslup", "dropped"), ("yineleme", "duplicates")) for t in res["style"][key]]
+    issues = [f"{d['metin'][:80]} ({d['neden'][0]})" if d["neden"] else d["metin"][:80] for d in dropped]
+    return res["text"], {"ok": not dropped, "issues": issues[:10]}, dropped
+
+
+def recheck_draft(item_id: int) -> dict | None:
+    """Düzenlenen taslağın incelemesini şu anki metne göre yeniler: eski metne ait uyarı kalmaz.
+    Metne dokunmaz, yalnız uyarı yazar. Yapay zeka ya da kampanya taslağı değilse None."""
+    from app.campaign import parks, template
+    from app.outreach import store
+
+    item = store.get(item_id)
+    slug = (item or {}).get("campaign_park") or ""
+    if not item or item["type"] != "email" or not slug \
+            or item.get("draft_source") not in REVIEWED_SOURCES:
+        return None
+    park = parks.get_park(slug) or {"name": slug, "city": ""}
+    c = next((x for x in parks.user_companies([slug])
+              if str(x["id"]) == str(item.get("tk_company_id"))), None) or {"name": item.get("company") or ""}
+    try:
+        signer = template.load_profile().name
+    except Exception:  # noqa: BLE001  başvuran bilgisi eksik: imza ayrılmadan denetlenir
+        signer = ""
+    _text, review, _dropped = review_text(item.get("body") or "", campaign_context(c, park), signer)
+    review["rechecked"] = True
+    warnings = [w for w in item.get("warnings") or [] if not str(w).startswith(REVIEW_PREFIX)]
+    if not review["ok"]:
+        warnings.append(review_warning(review))
+    store.update(item_id, {"review": review, "warnings": warnings})
+    return review
 
 
 def template_sample(sel: Selection) -> dict:

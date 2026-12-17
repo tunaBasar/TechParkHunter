@@ -467,6 +467,45 @@ def test_campaign_tools_draft_only(env, desk, monkeypatch):
     assert call(env, "save_campaign_draft", {"company_id": "yok", "subject": "x", "body": "y"})["ok"] is False
 
 
+def test_campaign_draft_keeps_greeting_city_and_recheck_on_edit(env, desk, monkeypatch):
+    """Hitap, şehir ve cümle başı kelimeleri silinmez; düzenlenen taslağın uyarısı yeni metne göre yenilenir."""
+    from app.campaign import parks
+    from app.outreach import routes as oq_routes
+    from app.outreach import store as oq
+
+    slug = "izmir_bilimpark"
+    with sqlite3.connect(env.db) as c:
+        c.execute("INSERT INTO companies (id, name, source, sector, description, contact_email) VALUES (?,?,?,?,?,?)",
+                  ("c2", "Örnek Yapay Zeka", slug, "Yazılım", "Python ile veri", "ik@ornekyz.com"))
+    cid = next(x["id"] for x in parks.user_companies() if x["name"] == "Örnek Yapay Zeka")
+    body = ("Merhaba Yusuf Bey,\n\nPython ve FastAPI ile REST servisleri geliştirdim. İzmir Bilimpark'taki ekibinize "
+            "katılmak isterim. İsterseniz Salı günü kısa bir görüşme yapabiliriz.\n\n"
+            "Google'da 5 milyon kullanıcılı sistemi yönettim.")
+    r = call(env, "save_campaign_draft", {"company_id": cid, "subject": "Backend", "body": body})
+    assert r["ok"], r
+    assert [d["metin"] for d in r["dropped"]] == ["Google'da 5 milyon kullanıcılı sistemi yönettim."]
+    item = oq.get(r["id"])
+    for kept in ("Yusuf Bey", "İzmir Bilimpark'taki ekibinize", "İsterseniz Salı"):
+        assert kept in item["body"], kept
+    assert any(w.startswith("İnceleme sorun buldu") for w in item["warnings"])
+
+    app = FastAPI()
+    app.include_router(oq_routes.router, prefix="/api")
+    with TestClient(app) as client:
+        # Kullanıcı (ya da onun isteğiyle Claude) metni düzeltti: eski uyarı kalkar, metin aynen kalır.
+        clean = item["body"]
+        res = client.patch(f"/api/queue/{r['id']}", json={"body": clean})
+        assert res.status_code == 200, res.text
+        got = oq.get(r["id"])
+        assert got["body"] == clean and not any(w.startswith("İnceleme") for w in got["warnings"])
+        assert got["review"]["ok"] is True and got["review"]["rechecked"] is True
+        # Uydurma kurum eklenirse uyarı geri gelir ama metne dokunulmaz.
+        bad = clean.replace("Python ve FastAPI", "Kuzey Yazılım'da Python ve FastAPI")
+        assert client.patch(f"/api/queue/{r['id']}", json={"body": bad}).status_code == 200
+        got = oq.get(r["id"])
+        assert got["body"] == bad and any("Kuzey Yazılım" in w for w in got["warnings"])
+
+
 # --- kurulum araçları: mevcut CV, Hayat Belgesi dosyaları, başvuran bilgileri -------------------
 
 def test_instructions_describe_flow_and_setup():

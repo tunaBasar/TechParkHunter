@@ -158,6 +158,8 @@ def update(item_id: int, fields: dict) -> None:
     fields = dict(fields)
     if "warnings" in fields:
         fields["warnings"] = json.dumps(fields["warnings"], ensure_ascii=False)
+    if "review" in fields:
+        fields["review"] = json.dumps(fields["review"], ensure_ascii=False) if fields["review"] else ""
     if "without_note" in fields:
         fields["without_note"] = int(bool(fields["without_note"]))
     fields["updated_at"] = now_iso()
