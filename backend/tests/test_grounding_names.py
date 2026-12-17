@@ -37,6 +37,7 @@ CLAIMS = [
     "Kuzey Yazılım bünyesinde çalıştım.",
     "Ankara Üniversitesi'nden mezun oldum.",
     "İstanbul Teknik Üniversitesi'nde okudum.",
+    "Kuzey Akademi'de eğitim gördüm.",
     "Orta Doğu Teknik Üniversitesi mezunuyum.",
     "Mavi Kaplan projesini yönettim.",
     "Yusuf Kaya ile Acme projesinde çalıştık.",

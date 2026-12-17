@@ -402,17 +402,21 @@ export const QueueItem = z.object({
   campaign: bool(),
   campaign_park: str(),
   draft_source: str(),
+  can_revert: bool(),
+  humanized_at: z.string().nullish().transform((v) => v ?? null),
   review: z.object({ ok: bool(), issues: strList(), revised: bool() }).loose().nullish(),
 });
 export type QueueItem = z.infer<typeof QueueItem>;
 export const Queue = z.array(QueueItem);
 export const HumanizeResult = z.object({
   ok: bool(),
+  id: z.number().nullish(),
   body: str(),
   original: str(),
-  changes: strList(),
+  subject: str(),
+  fixes: strList(),
   dropped: z.array(z.object({ metin: str(), neden: strList() })).nullish().transform((v) => v ?? []),
-  applied: bool(),
+  warnings: strList(),
 });
 export type HumanizeResult = z.infer<typeof HumanizeResult>;
 const Limit = z.object({ limit: z.number(), sent: z.number(), remaining: z.number() });
@@ -601,3 +605,6 @@ export const AssistantThread = z.object({
 export type AssistantMessage = z.infer<typeof AssistantMessage>;
 export type AssistantThreadItem = z.infer<typeof AssistantThreadItem>;
 export type AssistantThread = z.infer<typeof AssistantThread>;
+
+export const HumanizeSettings = z.object({ prompt: str(), default_prompt: str(), custom: bool(), auto: bool() });
+export type HumanizeSettings = z.infer<typeof HumanizeSettings>;

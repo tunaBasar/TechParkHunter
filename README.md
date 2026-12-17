@@ -65,7 +65,7 @@ Claude uygulamadaki her şeyi kullanabilir: arama planı, arama, kaynaklar, ayar
 - **Başvur**: ilan detayında. CV ve ön yazı hazırlanır, başvuru sayfası açılır. Formu sen doldurursun.
 - **Başvurularım**: aşamalar başvuruldu, yanıt, mülakat, teklif, ret ve geri çekildi. Aşamayı elle değiştirirsin.
 - **Teknokent kampanyası**: teknokent firma listeleri ve e-posta taslakları. Gönderim **Onay bekleyenler**'den senin onayınla olur.
-- **Doğallaştır**: Onay bekleyenler'deki e-posta taslağını kendi yapay zeka sağlayıcınla daha doğal yazar. Önce önizleme gösterir, **Kullan**'a basınca taslağa kaydeder. Olgular değişmez, yeni bilgi eklenirse uygulamanın denetimi o cümleyi çıkarır ve gösterir. Claude Desktop'a "taslakları doğallaştır" dersen kendisi de yazabilir.
+- **Humanize**: Onay bekleyenler'deki mail taslağını, kendi eliyle yazılmış gibi duran sade bir Türkçeye çevirir. Taslakta **Humanize et**'e bas ya da birkaç taslak seçip toplu humanize et. Eski ve yeni metin yan yana gelir, **Kabul et** demeden taslak değişmez, **Geri al** önceki metne döner. İmza, konu, alıcı ve ek aynen kalır. Kendi yapay zeka sağlayıcın kullanılır; prompt'u **Ayarlar > Humanize**'dan düzenlersin, aynı yerde "Yeni taslakları otomatik humanize et" anahtarı var (varsayılan kapalı). Yeni metin taslak denetiminden geçer: Hayat Belgende olmayan bir iddia çıkarılır, firma bilgisinde doğrulanamayan bir ifade uyarı olarak gösterilir.
 
 ### Güvenlik kuralları
 

@@ -17,7 +17,7 @@ EMAIL_OK = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def _public(item: dict) -> dict:
-    out = {k: v for k, v in item.items() if k not in ("dedupe_key",)}
+    out = {k: v for k, v in item.items() if k not in ("dedupe_key", "prev_body")}
     out["to"] = item["to"]
     out["attachment_name"] = item["attachment"].rsplit("/", 1)[-1] if item["attachment"] else ""
     return out
@@ -101,13 +101,36 @@ class PatchBody(BaseModel):
     status: Optional[str] = None  # yalnızca "draft": onaylıyı geri çek
 
 
-class HumanizeBody(BaseModel):
-    apply: bool = False  # True: sonuç taslakta kaydedilir (gönderilmez), inceleme yenilenir
+class HumanizeSettingsBody(BaseModel):
+    prompt: Optional[str] = None  # "" : varsayılana dön
+    auto: Optional[bool] = None
+
+
+class AcceptBody(BaseModel):
+    body: str
+    original: str
+
+
+@router.get("/humanize/settings")
+async def humanize_settings():
+    from app.ai import humanize
+
+    return humanize.settings_view()
+
+
+@router.put("/humanize/settings")
+async def put_humanize_settings(data: HumanizeSettingsBody):
+    from app.ai import humanize
+
+    try:
+        return humanize.save_settings(prompt=data.prompt, auto=data.auto)
+    except humanize.HumanizeError as exc:
+        raise HTTPException(400, str(exc)) from None
 
 
 @router.post("/queue/{item_id}/humanize")
-async def humanize_item(item_id: int, data: Optional[HumanizeBody] = None):
-    """E-posta taslağını kullanıcının sağlayıcısıyla doğallaştırır (önizleme). Hiçbir şey göndermez."""
+async def humanize_item(item_id: int):
+    """Önizleme: taslağı kullanıcının sağlayıcısıyla humanize eder. Hiçbir şey yazmaz, göndermez."""
     from app.ai import humanize
     from app.ai.providers.base import ProviderError, ProviderLimited, ProviderNotConfigured
 
@@ -115,7 +138,7 @@ async def humanize_item(item_id: int, data: Optional[HumanizeBody] = None):
     if not item:
         raise HTTPException(404, "Taslak bulunamadı.")
     if item["type"] != "email":
-        raise HTTPException(409, "Yalnız e-posta taslakları doğallaştırılır.")
+        raise HTTPException(409, "Yalnız e-posta taslakları humanize edilir.")
     if item["status"] not in ("draft", "failed"):
         raise HTTPException(409, "Yalnızca taslaklar düzenlenebilir.")
     try:
@@ -129,19 +152,39 @@ async def humanize_item(item_id: int, data: Optional[HumanizeBody] = None):
         raise
     except ProviderError as exc:
         raise HTTPException(502, f"Yapay zeka sağlayıcısı hata verdi: {exc}") from None
-    applied = bool(data and data.apply)
-    if applied:
-        cur = store.get(item_id)  # çağrı sürerken onaylanmış ya da silinmiş olabilir
-        if not cur or cur["status"] not in ("draft", "failed") or cur["body"] != item["body"]:
-            raise HTTPException(409, "Taslak bu sırada değişti; kaydedilmedi.")
-        store.update(item_id, {"body": res["body"]})
-        try:
-            from app.campaign import prepare
+    return {"ok": True, "id": item_id, **res}
 
-            prepare.recheck_draft(item_id)
-        except Exception:  # noqa: BLE001
-            log.exception("Taslak yeniden incelenemedi")
-    return {"ok": True, **res, "original": item["body"], "applied": applied}
+
+@router.post("/queue/{item_id}/humanize/accept")
+async def accept_humanized(item_id: int, data: AcceptBody):
+    """Kullanıcının kabul ettiği metni taslağa yazar; önceki gövde Geri al için saklanır."""
+    import asyncio
+
+    from app.ai import humanize
+
+    try:
+        item = await asyncio.to_thread(humanize.accept, item_id, data.body, data.original)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from None
+    except humanize.HumanizeError as exc:
+        raise HTTPException(409, str(exc)) from None
+    return _public(item)
+
+
+@router.post("/queue/{item_id}/revert")
+async def revert_item(item_id: int):
+    """Humanize öncesi gövdeye döner."""
+    import asyncio
+
+    from app.ai import humanize
+
+    try:
+        item = await asyncio.to_thread(humanize.revert, item_id)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from None
+    except humanize.HumanizeError as exc:
+        raise HTTPException(409, str(exc)) from None
+    return _public(item)
 
 
 @router.patch("/queue/{item_id}")
@@ -170,9 +213,11 @@ async def patch_item(item_id: int, data: PatchBody):
         if "body" in fields:
             # Uyarı eski metne ait kalmasın: kampanya taslağının incelemesi yeni metne göre yenilenir.
             try:
+                import asyncio
+
                 from app.campaign import prepare
 
-                prepare.recheck_draft(item_id)
+                await asyncio.to_thread(prepare.recheck_draft, item_id)
             except Exception:  # noqa: BLE001  düzenleme kaydı uyarı hesabına bağlı değil
                 log.exception("Taslak yeniden incelenemedi")
     return _public(store.get(item_id))

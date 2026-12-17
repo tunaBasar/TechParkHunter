@@ -26,6 +26,10 @@ export const api = {
     get: () => get('/settings', S.Settings),
     put: (data: Partial<S.Settings>) => send('PUT', '/settings', S.Settings, data),
   },
+  humanize: {
+    get: () => get('/humanize/settings', S.HumanizeSettings),
+    put: (d: { prompt?: string; auto?: boolean }) => send('PUT', '/humanize/settings', S.HumanizeSettings, d),
+  },
   secrets: {
     list: () => get('/secrets', S.Secrets),
     put: (name: string, value: string) => send('PUT', `/secrets/${encodeURIComponent(name)}`, S.Secret, { value }),
@@ -127,7 +131,9 @@ export const api = {
     list: (type: string, campaign?: boolean) => get(`/queue${qs({ type, campaign: campaign || undefined })}`, S.Queue),
     patch: (id: number, data: Partial<Pick<S.QueueItem, 'subject' | 'body' | 'to_addr' | 'without_note'>> & { status?: 'draft' }) =>
       send('PATCH', `/queue/${id}`, S.QueueItem, data),
-    humanize: (id: number) => request('POST', `/queue/${id}/humanize`, S.HumanizeResult, { body: { apply: false }, timeoutMs: HUMANIZE_TIMEOUT_MS }),
+    humanize: (id: number) => request('POST', `/queue/${id}/humanize`, S.HumanizeResult, { body: {}, timeoutMs: HUMANIZE_TIMEOUT_MS }),
+    humanizeAccept: (id: number, d: { body: string; original: string }) => send('POST', `/queue/${id}/humanize/accept`, S.QueueItem, d),
+    revert: (id: number) => send('POST', `/queue/${id}/revert`, S.QueueItem),
     remove: (id: number) => request('DELETE', `/queue/${id}`, S.Ok),
     approve: (ids: number[]) => send('POST', '/queue/approve', S.ApproveResult, { ids }),
     progress: () => get('/queue/progress', S.QueueProgress),

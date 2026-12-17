@@ -4,12 +4,13 @@ import { READABLE, useWide } from '@/lib/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
-import type { HumanizeResult, QueueItem } from '@/api/schemas';
+import type { QueueItem } from '@/api/schemas';
 import { fmtDateTime } from '@/lib/format';
 import { useAction, useRefresh } from '@/lib/hooks';
 import { space, useTheme } from '@/theme';
 import { BottomBar, Button, Checkbox, Chip, ConfirmSheet, Empty, ErrorBox, Field, IconButton, Loading, Notice, Pill, Row, Sheet, Stack, Toggle, Txt, type Tone } from '@/ui';
 import { useToast } from '@/ui/Toast';
+import { HumanizeReview, runHumanizeBatch, type HumanizeEntry } from './HumanizeReview';
 
 const NOTE_LIMIT = 300;
 type QType = 'email' | 'linkedin_invite';
@@ -58,54 +59,7 @@ function ProgressBar({ value, max }: { value: number; max: number }) {
   );
 }
 
-export function HumanizePanel({ r }: { r: QueueItem }) {
-  const [res, setRes] = useState<HumanizeResult | null>(null);
-  const [text, setText] = useState('');
-  const run = useAction(() => api.queue.humanize(r.id), {
-    onSuccess: (x) => {
-      setRes(x);
-      setText(x.body);
-    },
-  });
-  const use = useAction(() => api.queue.patch(r.id, { body: text }), { ok: 'Taslak güncellendi.', invalidate: [['queue']], onSuccess: () => setRes(null) });
-  return (
-    <Stack gap={space.sm}>
-      <Row style={{ flexWrap: 'wrap' }}>
-        <Button small title="Doğallaştır" icon="sparkles-outline" busy={run.isPending} onPress={() => run.mutate(undefined)} />
-        <Txt variant="tiny" muted style={{ flex: 1 }}>
-          Metni daha doğal yazar. Olgular değişmez, yeni bilgi eklenirse denetim çıkarır.
-        </Txt>
-      </Row>
-      {res ? (
-        <Stack gap={space.sm}>
-          <Field label="Doğallaştırılmış metin" multiline style={{ minHeight: 160 }} value={text} onChangeText={setText} />
-          {res.changes.length ? (
-            <Stack gap={2}>
-              <Txt variant="small" weight="600">Değişenler</Txt>
-              {res.changes.map((x, i) => (
-                <Txt key={i} variant="tiny" muted>{`· ${x}`}</Txt>
-              ))}
-            </Stack>
-          ) : null}
-          {res.dropped.length ? (
-            <Stack gap={2}>
-              <Txt variant="small" weight="600">Denetimin çıkardığı cümleler</Txt>
-              {res.dropped.map((d, i) => (
-                <Txt key={i} variant="tiny" muted>{`· ${d.metin}${d.neden.length ? ` (${d.neden.join(', ')})` : ''}`}</Txt>
-              ))}
-            </Stack>
-          ) : null}
-          <Row>
-            <Button small kind="primary" title="Kullan" icon="checkmark" busy={use.isPending} onPress={() => use.mutate(undefined)} />
-            <Button small title="Vazgeç" onPress={() => setRes(null)} />
-          </Row>
-        </Stack>
-      ) : null}
-    </Stack>
-  );
-}
-
-export function QueueCard({ r, selected, onToggle, onEdit, onRemove, onUnapprove }: { r: QueueItem; selected: boolean; onToggle: () => void; onEdit: () => void; onRemove: () => void; onUnapprove: () => void }) {
+export function QueueCard({ r, selected, onToggle, onEdit, onRemove, onUnapprove, onHumanize, onRevert, humanizing }: { r: QueueItem; selected: boolean; onToggle: () => void; onEdit: () => void; onRemove: () => void; onUnapprove: () => void; onHumanize?: () => void; onRevert?: () => void; humanizing?: boolean }) {
   const editable = isEditable(r);
   const [label, tone] = STATUS[r.status] ?? [r.status, 'skip'];
   const { c } = useTheme();
@@ -135,7 +89,12 @@ export function QueueCard({ r, selected, onToggle, onEdit, onRemove, onUnapprove
         {r.type === 'linkedin_invite' && r.without_note ? <Pill label="Notsuz gönderilecek" tone="maybe" /> : null}
         {r.sent_at ? <Txt variant="tiny" muted>{`Gönderildi: ${fmtDateTime(r.sent_at)}`}</Txt> : null}
       </Row>
-      {editable && r.type === 'email' ? <HumanizePanel r={r} /> : null}
+      {editable && r.type === 'email' ? (
+        <Row style={{ flexWrap: 'wrap' }}>
+          <Button small title="Humanize et" icon="sparkles-outline" busy={humanizing} onPress={() => onHumanize?.()} />
+          {r.can_revert ? <Button small title="Geri al" icon="arrow-undo-outline" onPress={() => onRevert?.()} /> : null}
+        </Row>
+      ) : null}
       {r.error ? <Notice kind="err">{r.error}</Notice> : null}
       {r.warnings.map((w) => (
         <Notice key={w} kind="warn">
@@ -163,6 +122,9 @@ export default function Queue() {
   const [edit, setEdit] = useState<QueueItem | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [del, setDel] = useState<QueueItem | null>(null);
+  const [review, setReview] = useState<{ key: number; entries: HumanizeEntry[] } | null>(null);
+  const [hBusy, setHBusy] = useState<number[]>([]);
+  const [hProg, setHProg] = useState<[number, number] | null>(null);
   const wide = useWide();
   const { c } = useTheme();
 
@@ -219,6 +181,15 @@ export default function Queue() {
     },
   });
   const unapprove = useAction((r: QueueItem) => api.queue.patch(r.id, { status: 'draft' }), { ok: 'Onay geri alındı.', invalidate: inv });
+  const humanize = async (items: QueueItem[]) => {
+    setHBusy(items.map((r) => r.id));
+    setHProg([0, items.length]);
+    const entries = await runHumanizeBatch(items, undefined, (k, n) => setHProg([k, n]));
+    setHBusy([]);
+    setHProg(null);
+    setReview({ key: Date.now(), entries });
+  };
+  const revert = useAction((r: QueueItem) => api.queue.revert(r.id), { ok: 'Önceki metne dönüldü.', invalidate: inv });
   const resume = useAction(() => api.queue.resumeLinkedin(), { ok: 'LinkedIn gönderimi yeniden açıldı.', invalidate: inv });
 
   const editor = (
@@ -307,7 +278,7 @@ export default function Queue() {
         data={list.isLoading || list.isError ? [] : rows}
         keyExtractor={(r) => String(r.id)}
         renderItem={({ item }) => (
-          <QueueCard r={item} selected={sel.has(item.id)} onToggle={() => toggle(item.id)} onEdit={() => setEdit({ ...item })} onRemove={() => setDel(item)} onUnapprove={() => unapprove.mutate(item)} />
+          <QueueCard r={item} selected={sel.has(item.id)} onToggle={() => toggle(item.id)} onEdit={() => setEdit({ ...item })} onRemove={() => setDel(item)} onUnapprove={() => unapprove.mutate(item)} onHumanize={() => humanize([item])} onRevert={() => revert.mutate(item)} humanizing={hBusy.includes(item.id)} />
         )}
         ItemSeparatorComponent={() => <View style={{ height: space.md }} />}
         contentContainerStyle={styles.list}
@@ -349,6 +320,9 @@ export default function Queue() {
       )}
       {chosen.length > 0 ? (
         <BottomBar>
+          {type === 'email' ? (
+            <Button style={{ flex: 1 }} icon="sparkles-outline" busy={!!hProg} title={hProg ? `Humanize ediliyor ${hProg[0]}/${hProg[1]}` : `Seçilenleri humanize et (${chosen.filter((r) => r.type === 'email').length})`} onPress={() => humanize(chosen.filter((r) => r.type === 'email'))} />
+          ) : null}
           <Button style={{ flex: 1 }} kind="primary" icon="send" title={`Onayla ve gönder (${chosen.length})`} onPress={() => setConfirm(true)} />
         </BottomBar>
       ) : null}
@@ -363,6 +337,9 @@ export default function Queue() {
         onConfirm={() => approve.mutate(undefined)}
       />
       <ConfirmSheet visible={!!del} danger title="Taslak silinsin mi?" text={del?.company ?? ''} confirmLabel="Sil" busy={remove.isPending} onClose={() => setDel(null)} onConfirm={() => del && remove.mutate(del)} />
+      <Sheet visible={!!review || !!hProg} title="Humanize sonucu" onClose={() => setReview(null)}>
+        {hProg ? <Txt variant="small">{`İlerleme ${hProg[0]}/${hProg[1]}`}</Txt> : review ? <HumanizeReview key={review.key} entries={review.entries} onClose={() => setReview(null)} /> : null}
+      </Sheet>
       {!wide ? (
         <Sheet visible={!!edit} title="Taslağı düzenle" onClose={() => setEdit(null)}>
           {editor}

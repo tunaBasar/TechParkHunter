@@ -335,8 +335,9 @@ def test_scheduled_jobs_do_not_call_ai(rs, monkeypatch):
     run(setup.startup())
     names = set(scheduler.jobs())
     assert not names & {"collect_jobs", "evaluate_new", "outreach_drafts", "auto_packet"}
+    # humanize_auto yalnız kullanıcı "Yeni taslakları otomatik humanize et"i açtıysa sağlayıcı çağırır.
     assert names == {"cv_retention", "auto_backup", "shared_backup", "outreach_send",
-                     "outreach_inbox", "gmail_alerts_capture", "search_schedule"}
+                     "outreach_inbox", "gmail_alerts_capture", "search_schedule", "humanize_auto"}
     calls = []
 
     async def no_ai(*a, **k):

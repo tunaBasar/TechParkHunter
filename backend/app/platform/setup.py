@@ -40,6 +40,9 @@ async def startup() -> None:
     from app.search import runs
     scheduler.register_job("gmail_alerts_capture", runs.gmail_capture_job, interval=3600)
     scheduler.register_job("search_schedule", runs.scheduled_tick, interval=20, persist=False)
+    # Ayarda "Yeni taslakları otomatik humanize et" açıksa (varsayılan kapalı).
+    from app.ai import humanize
+    scheduler.register_job("humanize_auto", humanize.auto_job, interval=120, persist=False)
     scheduler.start()
 
 

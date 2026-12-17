@@ -155,26 +155,35 @@ def review_warning(review: dict) -> str:
     return REVIEW_PREFIX + "; ".join(review.get("issues") or [])[:300]
 
 
-def campaign_context(c: dict, park: dict) -> str:
-    """Kod denetiminin bağlamı: hedef firma ve teknopark (ad, şehir, sektör, faaliyet)."""
-    return (f"Firma: {c.get('name') or ''}\nTeknopark: {park.get('name') or ''}\n"
-            f"Şehir: {park.get('city') or ''}\n{c.get('sector') or ''}\n"
-            f"{(c.get('description') or '')[:1500]}")
+def campaign_context(c: dict, park: dict) -> tuple[str, str]:
+    """Kod denetiminin bağlamı: (genel bağlam: teknopark ve şehir, firma bilgisi: kayıt + web sitesi).
+    Adayın iddiaları Hayat Belgesine, firma hakkındaki ifadeler firma bilgisine karşı denetlenir."""
+    from app.campaign import sites
+
+    context = f"Teknopark: {park.get('name') or ''}\nŞehir: {park.get('city') or ''}"
+    try:
+        company = sites.company_info(c, park)
+    except Exception:  # noqa: BLE001  site okunamazsa kayıt bilgisiyle sürer
+        company = (f"Firma: {c.get('name') or ''}\nSektör: {c.get('sector') or ''}\n"
+                   f"Faaliyet: {(c.get('description') or '')[:1500]}")
+    return context, company
 
 
-def review_text(body: str, context: str, signer: str = "") -> tuple[str, dict, list[dict]]:
-    """Yapay zekasız kod denetimi (Hayat Belgesi, üslup, yineleme). (temiz metin, review, düşenler)."""
+def review_text(body: str, context: str, signer: str = "", company: str = "") -> tuple[str, dict, list[dict]]:
+    """Yapay zekasız kod denetimi (Hayat Belgesi, firma bilgisi, üslup, yineleme).
+    (temiz metin, review, düşenler). Doğrulanamayan firma ifadeleri silinmez, uyarı olur."""
     from app.ai.grounding import finalize_text_code
     from app.ai.signature import strip_signature
     from app.knowledge.store import corpus
 
     plain = strip_signature(body, signer)[0]
-    res = finalize_text_code(plain, "tr", context, corpus_text=corpus())
+    res = finalize_text_code(plain, "tr", context, corpus_text=corpus(), company=company)
     dropped = [{"metin": r["text"][:200], "neden": r["reasons"][:3]} for r in res["grounding"]["removed"]]
     dropped += [{"metin": t[:200], "neden": [why]}
                 for why, key in (("üslup", "dropped"), ("yineleme", "duplicates")) for t in res["style"][key]]
     issues = [f"{d['metin'][:80]} ({d['neden'][0]})" if d["neden"] else d["metin"][:80] for d in dropped]
-    return res["text"], {"ok": not dropped, "issues": issues[:10]}, dropped
+    issues += [f"{u['text'][:80]} ({u['reasons'][0]})" for u in res.get("unverified") or [] if u.get("reasons")]
+    return res["text"], {"ok": not issues, "issues": issues[:10]}, dropped
 
 
 def recheck_draft(item_id: int) -> dict | None:
@@ -186,7 +195,7 @@ def recheck_draft(item_id: int) -> dict | None:
     item = store.get(item_id)
     slug = (item or {}).get("campaign_park") or ""
     if not item or item["type"] != "email" or not slug \
-            or item.get("draft_source") not in REVIEWED_SOURCES:
+            or (item.get("draft_source") not in REVIEWED_SOURCES and not item.get("humanized_at")):
         return None
     park = parks.get_park(slug) or {"name": slug, "city": ""}
     c = next((x for x in parks.user_companies([slug])
@@ -195,7 +204,8 @@ def recheck_draft(item_id: int) -> dict | None:
         signer = template.load_profile().name
     except Exception:  # noqa: BLE001  başvuran bilgisi eksik: imza ayrılmadan denetlenir
         signer = ""
-    _text, review, _dropped = review_text(item.get("body") or "", campaign_context(c, park), signer)
+    context, company = campaign_context(c, park)
+    _text, review, _dropped = review_text(item.get("body") or "", context, signer, company)
     review["rechecked"] = True
     warnings = [w for w in item.get("warnings") or [] if not str(w).startswith(REVIEW_PREFIX)]
     if not review["ok"]:

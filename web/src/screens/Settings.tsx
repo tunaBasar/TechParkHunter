@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
 import { requestBlob } from '@/api/client';
+import * as S from '@/api/schemas';
 import type { Settings as SettingsT } from '@/api/schemas';
 import { saveBlob } from '@/lib/cvCache';
 import { errMsg, fmtDateTime, isTime } from '@/lib/format';
@@ -91,6 +92,36 @@ function ScheduleCard({ data }: { data: SettingsT }) {
           }}
         />
       </Sheet>
+    </Card>
+  );
+}
+
+export function HumanizeCard() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['humanize-settings'], queryFn: api.humanize.get });
+  const [text, setText] = useState('');
+  useEffect(() => {
+    if (q.data) setText(q.data.prompt);
+  }, [q.data]);
+  const done = (r: S.HumanizeSettings) => qc.setQueryData(['humanize-settings'], r);
+  const save = useAction(() => api.humanize.put({ prompt: text }), { ok: 'Kaydedildi.', onSuccess: done });
+  const reset = useAction(() => api.humanize.put({ prompt: '' }), { ok: 'Varsayılana dönüldü.', onSuccess: (r) => { done(r); setText(r.default_prompt); } });
+  const auto = useAction((v: boolean) => api.humanize.put({ auto: v }), { onSuccess: done });
+  if (q.isError) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
+  if (!q.data) return <Loading rows={2} />;
+  return (
+    <Card>
+      <Field label="Humanize prompt'u" multiline style={{ minHeight: 160 }} value={text} onChangeText={setText} />
+      {!q.data.custom ? <Txt variant="tiny" muted>Varsayılan prompt kullanılıyor</Txt> : null}
+      <Row>
+        <Button small kind="primary" title="Kaydet" icon="save-outline" busy={save.isPending} onPress={() => save.mutate(undefined)} />
+        <Button small title="Varsayılana dön" busy={reset.isPending} onPress={() => reset.mutate(undefined)} />
+      </Row>
+      <Row>
+        <Toggle label="Yeni taslakları otomatik humanize et" value={q.data.auto} disabled={auto.isPending} onChange={(v) => auto.mutate(v)} />
+        <Txt variant="small" style={{ flex: 1 }}>Yeni taslakları otomatik humanize et</Txt>
+      </Row>
+      <Txt variant="tiny" muted>Açıkken yeni mail taslakları sağlayıcınla otomatik humanize edilir ve kaydedilir; Geri al ile dönebilirsin.</Txt>
     </Card>
   );
 }
@@ -215,6 +246,9 @@ export default function Settings() {
         </>
       ) : null}
 
+
+      <SectionTitle>Humanize</SectionTitle>
+      <HumanizeCard />
 
       <SectionTitle>Gmail</SectionTitle>
       <GmailCard />

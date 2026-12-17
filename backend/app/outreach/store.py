@@ -83,7 +83,8 @@ def init(db_path: str | None = None) -> None:
             c.execute(sql)
         cols = {r[1] for r in c.execute("PRAGMA table_info(outreach_queue)")}
         # Teknokent kampanyası: park slug'ı, bağımsız inceleme sonucu (JSON), "ai" | "template"
-        for col in ("campaign", "review", "draft_source"):
+        # Humanize: önceki gövde (Geri al), humanize zamanı, otomatik humanize durumu
+        for col in ("campaign", "review", "draft_source", "prev_body", "humanized_at", "humanize_state"):
             if col not in cols:
                 c.execute(f"ALTER TABLE outreach_queue ADD COLUMN {col} TEXT DEFAULT ''")
         icols = {r[1] for r in c.execute("PRAGMA table_info(outreach_inbox)")}
@@ -101,6 +102,10 @@ def _row(r: sqlite3.Row | None) -> dict | None:
     d["campaign"] = bool(d["campaign_park"])
     d["review"] = json.loads(d["review"]) if d.get("review") else None
     d["draft_source"] = d.get("draft_source") or ""
+    d["prev_body"] = d.get("prev_body") or ""
+    d["humanized_at"] = d.get("humanized_at") or ""
+    d["humanize_state"] = d.get("humanize_state") or ""
+    d["can_revert"] = bool(d["prev_body"])
     d["to"] = d["to_addr"] or " · ".join(x for x in (d["contact_name"], d["contact_title"]) if x) or d["profile_url"]
     return d
 

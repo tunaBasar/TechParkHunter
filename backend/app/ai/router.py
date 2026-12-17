@@ -87,7 +87,8 @@ def _all_secret_values() -> list[str]:
 
 
 def build_system(task: str, system: str, prompt: str, lang: str | None = None,
-                 knowledge_query: str | None = None, knowledge_limit: int | None = None) -> str:
+                 knowledge_query: str | None = None, knowledge_limit: int | None = None,
+                 examples: bool = True) -> str:
     parts = [SAFETY]
     if task in PROFILE_TASKS:
         profile = _profile_text()
@@ -107,7 +108,7 @@ def build_system(task: str, system: str, prompt: str, lang: str | None = None,
         parts.append(rules + (f"\nÜslup notları: {notes}" if notes else ""))
         from app.ai.style.fewshot import examples_block
 
-        block = examples_block(task, lg)
+        block = examples_block(task, lg) if examples else ""
         if block:
             parts.append(block)
     elif task in STYLE_RULE_TASKS:
@@ -121,7 +122,8 @@ def build_system(task: str, system: str, prompt: str, lang: str | None = None,
 async def run_task(task: str, system: str, prompt: str, schema: dict | None = None, *,
                    lang: str | None = None, knowledge_query: str | None = None,
                    max_tokens: int = 2048, knowledge_limit: int | None = None,
-                   full_knowledge: bool = False, n_items: int | None = None):
+                   full_knowledge: bool = False, n_items: int | None = None,
+                   examples: bool = True):
     """Görevi atanmış sağlayıcıyla çalıştırır. Atama yoksa ProviderNotConfigured."""
     if task not in TASKS:
         raise ValueError(f"Bilinmeyen görev: {task}")
@@ -135,7 +137,8 @@ async def run_task(task: str, system: str, prompt: str, schema: dict | None = No
     if full_knowledge:
         full_system = build_eval_system(system)
     else:
-        full_system = build_system(task, system, prompt, lang, knowledge_query, knowledge_limit)
+        full_system = build_system(task, system, prompt, lang, knowledge_query, knowledge_limit,
+                                   examples=examples)
     secrets = _all_secret_values()
     full_system, prompt = redact(full_system, secrets), redact(prompt, secrets)
     if n_items is not None:  # yalnız sayılar; içerik log'a yazılmaz

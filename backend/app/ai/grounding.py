@@ -62,7 +62,8 @@ monday tuesday wednesday thursday friday saturday sunday
 """.split())
 # Cümle başında büyük harfle yazılmış çekimli Türkçe kelime (fold edilmiş): "İsterseniz",
 # "Ekibinizin", "Şirketinizde", "Önümüzdeki". Kişi ya da kurum adı böyle bitmez.
-_INFLECTED = re.compile(r"(?:[iu]n[iu]z|[iu]m[iu]z|s[ae]n[iu]z)"
+# "Sitenizde", "Firmanızın" gibi ünlüyle biten köklerde ek doğrudan -nIz/-mIz'dir (kaynaştırma ünlüsü yok).
+_INFLECTED = re.compile(r"(?:[aeiou]?n[iu]z|[aeiou]?m[iu]z|s[ae]n[iu]z)"
                         r"(?:[iu]n|[iu]|[ae]|d[ae]|[dt][ae]n|l[ae]|l[ae]r|d[iu]r|d[ae]ki|l[ae]\w*)?$")
 
 _ABBR_FOLDED = {fold(a) for a in ABBREVIATIONS}
@@ -321,18 +322,87 @@ def _mask_known_names(sentence: str, corpus: "Corpus", ctx_norm: str) -> str:
     return out
 
 
-def deterministic_check(sentence: str, corpus: Corpus, context: str = "") -> tuple[list[str], list[str], list[str]]:
-    """(hard_reasons, soft_reasons, claim_terms)."""
+# Firma bilgisinde de aranmayan genel iş dünyası kısaltmaları (fold edilmiş).
+GENERIC_TERMS = {"erp", "crm", "mes", "iot", "iiot", "ar-ge", "arge", "ur-ge", "urge", "r&d", "saas",
+                 "paas", "b2b", "b2c", "kobi", "osb", "plm", "scm", "wms", "ik", "hr", "bt", "it",
+                 "fintech", "e-ticaret", "e-ihracat", "teknopark", "teknokent"}
+_YOU_WORDS = {"siz", "sizin", "size", "sizi", "sizinle", "sizde", "sizden"}
+_YOU_SUFFIX = re.compile(r"(?:[iu]n[iu]z|n[iu]z)(?:[iu]|[ae]|ye|ya|yi|yu|[iu]n|nin|nun|d[ae]|[dt][ae]n|"
+                         r"l[ae]|d[ae]ki|ni|nu|dir)?$")
+_CAND_SUFFIX = re.compile(r"(?:[dt][iu]m|[iu]yorum|m[iu]sim|[dt][iu]g[iu]m)$")
+_CAND_NOUN = re.compile(r"^(?:projem|deneyim|tecrube|stajim|gorevim|rolum)")
+# İngilizce niyet/başvuru/müsaitlik cümleleri deneyim iddiası değildir.
+_EN_INTENT = re.compile(r"\b(?:appl(?:y|ying)|would|want|wish|hope|looking|interested|excited|"
+                        r"can|could|will|available|happy|glad|write|writing|contact|reach)\b|i'd\b|i'll\b")
+_NOT_EXPERIENCE = ("gor", "incele", "oku", "bak", "fark", "rastla", "takip", "izle", "dikkat",
+                   "merak", "begen", "duy", "iste", "dusun", "um", "sevin")
+# Adayın gözlem fiilleri: cümlenin nesnesi dışarıdaki bir şeydir ("Wis Budget'ı gördüm"), firma hakkındadır.
+# "okudum" (okulda okudum) ve "eğitim/staj gördüm" iddiadır, gözlem sayılmaz.
+_SEEN = re.compile(r"\b(?:(?<!egitim )(?<!staj )(?<!ders )gor(?:dum|unce|dukten|mustum)|"
+                   r"incele(?:dim|yince|dikten|mistim)|rastla(?:dim|yinca)|fark ettim|dikkatimi cek\w*|"
+                   r"ilgimi cek\w*|takip ediyorum)\b")
+
+
+def _perspective(sentence: str) -> tuple[bool, bool]:
+    """(cand, you): adayın deneyim iddiası var mı, firmaya (2. çoğul) hitap var mı."""
+    words = re.findall(r"[a-z0-9]+(?:'[a-z]+)?", fold(sentence))
+    you = cand = False
+    for w in words:
+        w = w.split("'")[0]
+        if w in _YOU_WORDS or w in ("you", "your", "yours") or (len(w) >= 6 and _YOU_SUFFIX.search(w)):
+            you = True
+        if w in ("i", "my", "me"):
+            cand = not _EN_INTENT.search(fold(sentence))
+        elif _CAND_NOUN.match(w):
+            cand = True
+        elif len(w) >= 5 and _CAND_SUFFIX.search(w) and not w.startswith(_NOT_EXPERIENCE):
+            cand = True
+    if _SEEN.search(fold(sentence)):
+        you = True  # gözlenen şey firmaya ait: firma bilgisine karşı denetlenir
+    return cand, you
+
+
+def _in_norm(phrase: str, norm: str) -> bool:
+    pn = _norm(phrase)
+    return bool(pn) and re.search(r"(?<!\w)" + re.escape(pn) + r"(?!\w)", norm) is not None
+
+
+def _term_verdict(terms: list[str], whitelist_keys: list[str], ctx_norm: str, cand: bool,
+                  you: bool, kind: str, label: str, hard: list[str], soft: list[str]) -> None:
+    """Hayat Belgesinde olmayan ad/teknoloji için sert/yumuşak karar ekler."""
+    only_cand = cand and not you
+    generic = any(fold(k) in GENERIC_TERMS for k in whitelist_keys)
+    # Genel kurum sözcükleri (Teknokent, OSB, Ar-Ge) ad olarak her cümlede geçer; teknoloji olarak
+    # (ERP, IoT, MES) adayın kendi deneyim iddiasında yine Hayat Belgesine karşı denetlenir.
+    if generic and (kind == "Ad" or not only_cand):
+        return
+    if any(_in_norm(t, ctx_norm) for t in terms if t):
+        if only_cand:
+            hard.append(f"{kind} Hayat Belgesinde yok: {label}")
+        return
+    if you and not cand:
+        soft.append(f"Firma bilgisinde doğrulanamadı: {label}")
+    else:
+        hard.append(f"{kind} Hayat Belgesinde yok: {label}")
+
+
+def deterministic_check(sentence: str, corpus: Corpus, context: str = "",
+                        company: str = "") -> tuple[list[str], list[str], list[str]]:
+    """(hard_reasons, soft_reasons, claim_terms). Adayın kendi iddiaları Hayat Belgesine,
+    firmaya dair ifadeler (context + company) firma bilgisine karşı denetlenir."""
     hard, soft, terms = [], [], []
-    ctx_norm = _norm(context)
-    ctx_numbers = _num_tokens(context)
+    ctx_all = (context or "") + "\n" + (company or "")
+    ctx_norm = _norm(ctx_all)
+    ctx_numbers = _num_tokens(ctx_all)
+    cand, you = _perspective(sentence)
 
     for key in sorted(extract_skills(_mask_known_names(sentence, corpus, ctx_norm),
                                      implied=False)):
         terms.append(key)
         if key not in corpus.skills:
             label = load_skills()[key].label
-            hard.append(f"Teknoloji Hayat Belgesinde yok: {label}")
+            _term_verdict([label, key], [key, label], ctx_norm, cand, you, "Teknoloji", label,
+                          hard, soft)
 
     for num in sorted(_num_tokens(sentence)):
         terms.append(num)
@@ -348,10 +418,7 @@ def deterministic_check(sentence: str, corpus: Corpus, context: str = "") -> tup
         terms.append(noun)
         if corpus.has_phrase(noun):
             continue
-        pn = _norm(noun)
-        if pn and re.search(r"(?<!\w)" + re.escape(pn) + r"(?!\w)", ctx_norm):
-            continue  # hedef şirket/ilan adı
-        hard.append(f"Ad Hayat Belgesinde yok: {noun}")
+        _term_verdict([noun], [noun], ctx_norm, cand, you, "Ad", noun, hard, soft)
 
     sent_years = set(_YEAR.findall(sentence))
     if sent_years:
@@ -437,7 +504,7 @@ async def _llm_validate(checks: list[SentenceCheck], corpus: Corpus) -> None:
 
 
 async def check_grounding(text: str, corpus_text: str | None = None,
-                          context: str = "") -> list[SentenceCheck]:
+                          context: str = "", company: str = "") -> list[SentenceCheck]:
     if corpus_text is None:
         from app.knowledge.store import corpus as load_corpus
 
@@ -445,7 +512,7 @@ async def check_grounding(text: str, corpus_text: str | None = None,
     corpus = Corpus(corpus_text)
     checks = []
     for i, s in enumerate(split_sentences(text)):
-        hard, soft, terms = deterministic_check(s.text, corpus, context)
+        hard, soft, terms = deterministic_check(s.text, corpus, context, company)
         c = SentenceCheck(index=i, text=s.text, reasons=hard + soft, hard=bool(hard),
                           claim_terms=terms)
         if hard:
@@ -499,7 +566,7 @@ def _rebuild(text: str, sentences: list[Sentence], replace: dict[int, str]) -> s
 
 async def enforce_grounding(text: str, kind: str, context: str = "",
                             corpus_text: str | None = None, max_rounds: int = 1,
-                            lang: str | None = None) -> GroundingReport:
+                            lang: str | None = None, company: str = "") -> GroundingReport:
     """Desteksiz/çelişen cümleleri bir kez düzelttirir, düzelmeyenleri çıkarır.
 
     Dönen `text` yalnızca doğrulanmış cümlelerden oluşur. `passed` hiçbir
@@ -515,7 +582,7 @@ async def enforce_grounding(text: str, kind: str, context: str = "",
     rewritten, rounds = 0, 0
     rewrites: list[dict] = []
     round_removed: list[dict] = []  # turda silinen (boş bırakılan) cümleler
-    checks = await check_grounding(text, corpus_text, context)
+    checks = await check_grounding(text, corpus_text, context, *((company,) if company else ()))
     while any(not c.ok for c in checks) and rounds < max_rounds:
         rounds += 1
         bad = [c for c in checks if not c.ok]
@@ -542,7 +609,7 @@ async def enforce_grounding(text: str, kind: str, context: str = "",
                 round_removed.append(asdict(c))
         rewritten += sum(1 for v in replace.values() if v.strip())
         text = _rebuild(text, sentences, replace)
-        checks = await check_grounding(text, corpus_text, context)
+        checks = await check_grounding(text, corpus_text, context, *((company,) if company else ()))
 
     sentences = split_sentences(text)
     removed = round_removed + [asdict(c) for c in checks if not c.ok]
@@ -591,13 +658,14 @@ def dedupe_sentences(text: str, threshold: float = DUP_THRESHOLD) -> tuple[str, 
 
 
 async def _check_pass(text: str, kind: str, lang: str, context: str, corpus_text: str | None,
-                      max_rounds: int = 1, style_rounds: int = 2) -> tuple[str, GroundingReport, dict, list[str], list[str]]:
+                      max_rounds: int = 1, style_rounds: int = 2,
+                      company: str = "") -> tuple[str, GroundingReport, dict, list[str], list[str]]:
     """Üslup -> doğrulama -> son üslup süzgeci -> yakın-yinelenen ayıklama."""
     from app.ai.style import check, enforce_style
 
     style = await enforce_style(text, lang, KIND_TASK.get(kind, kind), max_rounds=style_rounds)
     grounding = await enforce_grounding(style.text, kind, context, corpus_text, lang=lang,
-                                        max_rounds=max_rounds)
+                                        max_rounds=max_rounds, company=company)
     out = grounding.text
     sentences = split_sentences(out)
     drop = {i: "" for i, s in enumerate(sentences) if check(s.text, lang)}
@@ -609,7 +677,7 @@ async def _check_pass(text: str, kind: str, lang: str, context: str, corpus_text
 
 
 async def finalize_text(text: str, kind: str, lang: str, context: str = "",
-                        corpus_text: str | None = None) -> dict:
+                        corpus_text: str | None = None, company: str = "") -> dict:
     """Üretim hattının son adımı: üslup düzeltme -> doğrulama -> son üslup süzgeci ->
     yakın-yinelenen cümle ayıklama. Doğrulama en az 3 cümle çıkardıysa ya da metin hedef
     uzunluğun yarısının altına düştüyse kalan metin enforce_style döngüsüyle BİR KEZ yeniden
@@ -618,7 +686,8 @@ async def finalize_text(text: str, kind: str, lang: str, context: str = "",
     from app.ai.style import check, enforce_style
 
     task = KIND_TASK.get(kind, kind)
-    out, grounding, style, dropped, dups = await _check_pass(text, kind, lang, context, corpus_text)
+    out, grounding, style, dropped, dups = await _check_pass(text, kind, lang, context, corpus_text,
+                                                                  company=company)
     n_removed = len(grounding.removed) + len(dropped)
     target = KIND_TARGET_WORDS.get(kind, 0)
     too_short = bool(target) and _words_count(text) >= target / 2 > _words_count(out)
@@ -632,7 +701,8 @@ async def finalize_text(text: str, kind: str, lang: str, context: str = "",
         if new:
             reflowed = True
             out2, g2, st2, dr2, du2 = await _check_pass(new, kind, lang, context, corpus_text,
-                                                        max_rounds=0, style_rounds=0)
+                                                        max_rounds=0, style_rounds=0,
+                                                        company=company)
             if out2.strip():
                 out = out2
                 grounding.removed += g2.removed
@@ -648,7 +718,7 @@ async def finalize_text(text: str, kind: str, lang: str, context: str = "",
 
 
 def finalize_text_code(text: str, lang: str, context: str = "",
-                       corpus_text: str | None = None) -> dict:
+                       corpus_text: str | None = None, company: str = "") -> dict:
     """finalize_text'in yapay zekasız eşi (paket CV yolu): desteksiz (deterministik sert bulgu)
     ve üslup kuralına takılan cümleler çıkarılır, yakın-yinelenenler ayıklanır. Çağrı yok."""
     from app.ai.style import check
@@ -656,9 +726,12 @@ def finalize_text_code(text: str, lang: str, context: str = "",
     corpus = Corpus(corpus_text if corpus_text is not None else "")
     sentences = split_sentences(text or "")
     drop: dict[int, str] = {}
-    removed, dropped = [], []
+    removed, dropped, unverified = [], [], []
     for i, s in enumerate(sentences):
-        hard, _soft, _terms = deterministic_check(s.text, corpus, context)
+        hard, soft, _terms = deterministic_check(s.text, corpus, context, company)
+        firm = [x for x in soft if x.startswith("Firma bilgisinde")]
+        if firm and not hard:
+            unverified.append({"text": s.text, "reasons": firm})
         if hard:
             drop[i] = ""
             removed.append({"text": s.text, "reasons": hard})
@@ -670,4 +743,5 @@ def finalize_text_code(text: str, lang: str, context: str = "",
     return {"text": out.strip(),
             "grounding": {"removed": removed, "rewrites": [], "passed": not removed},
             "style": {"dropped": dropped, "duplicates": dups},
+            "unverified": unverified,
             "passed": not removed and not dropped}

@@ -159,10 +159,10 @@ Akış (kullanıcı "bugün ne var", "başvuru hazırla" gibi bir şey derse):
    kullanıcı yapar.
 Teknokent e-postası: list_parks, campaign_candidates, sonra her firma için save_campaign_draft.
 Taslaklar onay kuyruğuna düşer, kullanıcı uygulamada onaylamadan gitmez.
-Taslak doğallaştırma (humanize): kullanıcı isterse taslağı kendin daha doğal yaz ve kuyruk taslağının body'sini
-app_api ile güncelle (app_endpoints "queue"; sağlayıcı harcamaz, uygulama yeni metni yeniden denetler).
-Kullanıcı uygulamanın kendi sağlayıcısını isterse app_endpoints "humanize" ucunu kullan: önizleme döner,
-{"apply": true} kaydeder. Olgu ekleme.
+Humanize: kullanıcı isterse app_endpoints "humanize" uçlarını kullan. Önizleme hiçbir şey yazmaz; önizlemeyi
+kullanıcıya eski ve yeni metin olarak göster, kullanıcı kabul ederse accept ucu ({body, original}) ile kaydet,
+"geri al" derse revert ucunu çağır. Prompt ve otomatik humanize ayarı humanize/settings ucunda; kullanıcı
+istemeden değiştirme. Olgu ekleme.
 
 Kurallar:
 - Yalnız Hayat Belgesindeki gerçekleri kullan (search_life_document). Hiçbir şey uydurma. missing
@@ -582,7 +582,8 @@ def build_server(**kwargs) -> MCPServer:
             profile = template.load_profile()
         except Exception as exc:  # başvuran bilgisi eksik
             return {"ok": False, "mesaj": str(exc)[:300]}
-        text, review, dropped = prepare.review_text(body, prepare.campaign_context(c, park), profile.name)
+        context, company = prepare.campaign_context(c, park)
+        text, review, dropped = prepare.review_text(body, context, profile.name, company)
         if not text.strip():
             return {"ok": False, "mesaj": "Denetimden sonra metin kalmadı.", "dropped": dropped}
         final = sign(text, name=profile.name, email=getattr(profile, "email", "") or "",

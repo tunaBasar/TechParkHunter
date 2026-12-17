@@ -151,8 +151,10 @@ test('atsOf: yeni alanlar ve eski sunucu', () => {
   expect(atsOf({ ats: { tailored: { score: 55 } }, ats_score: 55 })).toMatchObject({ baseScore: null, potentialScore: null, packetScore: null, score: 55 });
 });
 
-test('HumanizeResult', () => {
-  const r = S.HumanizeResult.parse({ ok: true, body: 'Merhaba', original: 'Selam', changes: ['Daha sade'], dropped: [{ metin: 'X', neden: ['yeni bilgi'] }], applied: false });
+test('HumanizeResult ve ayarlar', () => {
+  const r = S.HumanizeResult.parse({ ok: true, id: 1, body: 'Merhaba', original: 'Selam', subject: 'K', fixes: ['madde işareti'], dropped: [{ metin: 'X', neden: ['yeni bilgi'] }], warnings: ['firma'] });
   expect(r.dropped[0].neden).toEqual(['yeni bilgi']);
-  expect(S.HumanizeResult.parse({ ok: true, body: 'a', original: 'b', changes: [], applied: false }).dropped).toEqual([]);
+  expect(S.HumanizeResult.parse({ ok: true, body: 'a', original: 'b' })).toMatchObject({ fixes: [], dropped: [], warnings: [] });
+  expect(S.HumanizeSettings.parse({ prompt: 'p', default_prompt: 'd', custom: false })).toMatchObject({ auto: false, custom: false });
+  expect(S.QueueItem.parse({ id: 1, type: 'email', status: 'draft' })).toMatchObject({ can_revert: false, humanized_at: null });
 });
