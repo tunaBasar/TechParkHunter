@@ -86,7 +86,7 @@ def load_sources(data_dir: str) -> dict:
     cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
     # Sonradan eklenen varsayılan kaynakları (kapalı) mevcut dosyaya ekle.
     have = {x["id"] for x in cfg.get("sources", [])}
-    missing = [x for x in DEFAULT_SOURCES["sources"] if x["id"] not in have]
+    missing = [{**x, "enabled": False} for x in DEFAULT_SOURCES["sources"] if x["id"] not in have]
     if missing:
         cfg.setdefault("sources", []).extend(missing)
         path.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")

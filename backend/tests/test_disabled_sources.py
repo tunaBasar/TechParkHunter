@@ -101,3 +101,17 @@ def test_eval_queue_and_assistant_skip_disabled(app_client, multiuser):  # noqa:
         finally:
             ev.evaluate_jobs = orig
         assert seen == [ids["1"]]
+
+
+def test_new_default_sources_are_added_disabled(tmp_path):
+    """Sonradan eklenen varsayılan kaynaklar kullanıcının dosyasına KAPALI eklenir (kendiliğinden ağ yok)."""
+    from app.jobs import sources
+
+    sources.sources_path(str(tmp_path)).parent.mkdir(parents=True, exist_ok=True)
+    sources.save_sources(str(tmp_path), {"sources": [{"id": "benim", "type": "rss", "name": "Benim", "enabled": True}],
+                                         "title_keywords": [], "title_exclude": []})
+    cfg = sources.load_sources(str(tmp_path))
+    by_id = {s["id"]: s for s in cfg["sources"]}
+    assert by_id["benim"]["enabled"] is True
+    added = [s for s in cfg["sources"] if s["id"] != "benim"]
+    assert added and all(s["enabled"] is False for s in added)
