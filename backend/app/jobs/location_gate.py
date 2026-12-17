@@ -4,8 +4,8 @@
 1. kod kalıpları: başlık, konum ve açıklamada "must be based in X", "X only", "right to work in X",
    "not able to sponsor", "within UTC-5..-8", Türkçe "X'te ikamet eden" vb.,
 2. değerlendirme çağrısının mevcut JSON çıktısındaki `location_requirement`,
-3. başvuru formunda motorun gördüğü "Are you currently living in X" gibi sorular
-   (`ai_eval.form_location`, /fill/answers yolunda kaydedilir).
+3. önceden kayıtlı form sinyalleri (`ai_eval.form_location`, eski doldurma motorundan kalan veri;
+   yenisi yazılmaz, eskisi kararda kullanılmaya devam eder).
 
 Kullanıcının ülkesi, çalışma izinleri ve taşınma isteği kendi verisinden gelir: Başvuran bilgileri
 (`country`, `city`, `work_permit_countries`, `relocation_countries`) ve arama planı yerleri. Kodda
@@ -337,7 +337,7 @@ def extract(job) -> list[dict]:
     return reqs
 
 
-# --- Yapay zeka çıktısı ve form sinyalleri -----------------------------------------------------
+# --- Yapay zeka çıktısı --------------------------------------------------------------------------
 
 def clean_ai_requirement(v) -> dict | None:
     """Değerlendirme JSON'undaki `location_requirement`ı temizler."""
@@ -369,29 +369,6 @@ def ai_requirements(req: dict | None) -> list[dict]:
         tz = parse_timezone(req["timezone"])
         out.append({"kind": "timezone", "regions": [], "lo": tz["lo"], "hi": tz["hi"], "text": req["timezone"], "source": "ai"}
                    if tz else {"kind": "vague", "regions": [], "text": req["timezone"], "source": "ai"})
-    return out
-
-
-_FORM_RES = re.compile(
-    rf"\b(?:are\s+you|do\s+you|will\s+you\s+be|is\s+your)\s+(?:currently\s+)?(?:living|located|based|residing|reside|live|resident|primary\s+residence)\s+(?:in|within)\s+(?P<r>{_LIST})"
-    rf"|(?P<r2>{_LIST})\s+(?:ikamet\s+ediyor\s+musun|yasiyor\s+musun(?:uz)?|ikamet\s+ediyor\s+musunuz)", re.I)
-_FORM_PERMIT = re.compile(
-    rf"\b(?:authori[sz]ed|eligible|legally\s+(?:able|authori[sz]ed)|right)\s+to\s+work\s+(?:in|within|for)\s+(?P<r>{_LIST})"
-    rf"|(?P<r2>{_LIST})\s+calisma\s+izn", re.I)
-
-
-def form_signals(questions: list[dict]) -> list[dict]:
-    """Başvuru formu sorularından konum/izin sinyalleri (yalnız soru etiketi; cevap tutulmaz)."""
-    out: list[dict] = []
-    for q in questions or []:
-        label = fold(str(q.get("label") or ""))[:400]
-        for kind, rx in (("residence", _FORM_RES), ("work_permit", _FORM_PERMIT)):
-            m = rx.search(label)
-            if not m:
-                continue
-            regs = [c for c in _codes(m.group("r") or m.group("r2") or "") if c != "WORLD"]
-            if regs and not any(s["kind"] == kind and s["regions"] == regs for s in out):
-                out.append({"kind": kind, "regions": regs, "text": re.sub(r"\s+", " ", label)[:160], "source": "form"})
     return out
 
 
@@ -540,22 +517,6 @@ def regate(ev: dict, job, ctx: dict | None = None) -> dict:
         if not reqs:
             out.pop("location_gate", None)
     return out
-
-
-async def record_form_signals(job, questions: list[dict], store) -> bool:
-    """Form sorularındaki sinyalleri ilan kaydına (`ai_eval.form_location`) yazar ve kararı yeniler."""
-    if job is None:
-        return False
-    sig = form_signals(questions)
-    ev = dict(job.ai_eval or {})
-    known = list(ev.get("form_location") or [])
-    new = [s for s in sig if not any(k["kind"] == s["kind"] and k["regions"] == s["regions"] for k in known)]
-    if not new:
-        return False
-    ev["form_location"] = (known + new)[:8]
-    ev = regate(ev, job)
-    await store.update(job.id, {"ai_eval": ev})
-    return True
 
 
 async def regate_store(store, ctx: dict | None = None) -> dict:

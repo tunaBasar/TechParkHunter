@@ -6,7 +6,7 @@ Uygulama kapalıysa pencere açmadan arka ucu başlatır.
 
 Kapalı kalan uçlar (POLICY): gönderme, onaylayıp gönderime sokma, gönderimi sürdürme (kural 1),
 sırları yazma/silme ve sağlayıcı anahtarı ekleme (kural 4: anahtar yapay zekadan geçmez),
-tüm veriyi dışa/içe aktarma ve motorun gözlenen başvuru kanalı. Gelecekte eklenen uçlar da
+tüm veriyi dışa/içe aktarma. Gelecekte eklenen uçlar da
 yoldaki send/submit/approve kalıplarıyla kapanır.
 """
 
@@ -35,7 +35,6 @@ POLICY: list[tuple[str, str, str]] = [
     (r"PUT|POST|PATCH|DELETE", r"/api/secrets(/.*)?", "Sırlar ve anahtarlar yapay zekadan geçmez: uygulamaya kendin gir."),
     (r"POST", r"/api/ai/providers", "Sağlayıcı anahtarı yapay zekadan geçmez: uygulamada Sağlayıcılar'dan ekle."),
     (r".*", r"/api/(export|import)", "Tüm veriyi dışa/içe aktarma uygulamadan yapılır."),
-    (r".*", r"/api/applications/observed", "Yalnız doldurma motorunun kanalı."),
     # Gelecekteki uçlar için genel kalıplar (alarm onayı gönderim değildir, açık kalır).
     (r".*", r"/api/(?!alerts/).*(send|submit|approve).*", "Gönderme ve onay kullanıcının."),
 ]

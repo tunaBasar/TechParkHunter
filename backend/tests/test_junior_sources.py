@@ -206,18 +206,6 @@ def test_manual_add_uses_site_parser_single_fetch():
             assert job.apply_type == ApplyType.EASY_APPLY and job.apply_url == norm
 
 
-def test_shared_link_uses_site_parser():
-    from app.jobs import save_url
-
-    for site, url, norm, title in MANUAL_CASES:
-        async def fetch(u, _site=site):
-            return fx(f"{_site}_detail.html")
-
-        job = asyncio.run(save_url.build_shared_job(url, fetch=fetch))
-        assert job.source == "shared" and job.url == norm and job.title == title, site
-        assert len(job.description) > 100 and f"kaynak:{site}" in job.tags
-
-
 def test_lookup_matches_junior_site_links(app_client):
     from tests.test_tenancy import _h, _two_users
 

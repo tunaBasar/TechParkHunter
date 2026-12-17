@@ -18,9 +18,6 @@ router = APIRouter()
 
 def include(app) -> None:
     app.include_router(router, prefix="/api", tags=["apply"])
-    from app.apply.fill_routes import router as fill_router
-
-    app.include_router(fill_router, prefix="/api", tags=["fill"])
 
 
 def init() -> None:

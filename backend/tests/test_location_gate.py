@@ -1,5 +1,5 @@
 """Konum / ikamet / çalışma izni şartı: kalıplar (TR/EN), kullanıcının kendi verisiyle karar, puan
-tavanı 15 ve Türkçe gerekçe, değerlendirme JSON'u (yeni çağrı yok), form sinyali, geri dönük
+tavanı 15 ve Türkçe gerekçe, değerlendirme JSON'u (yeni çağrı yok), kayıtlı form sinyali, geri dönük
 uygulama. Gerçek yapay zeka yok: sağlayıcı sahte fonksiyonla değiştirilir. Kişi sahte: Deniz Yılmaz."""
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ import pytest
 
 from app.jobs import location_gate as lg
 from app.jobs.models import JobPosting, JobStore
-from tests.test_fill_b import _restore_state  # noqa: F401
 from tests.test_tenancy import _h, _two_users, app_client, multiuser  # noqa: F401
 
 
@@ -148,16 +147,6 @@ def test_prefilter_and_unevaluated_untouched():
     assert lg.regate({"form_location": []}, J("US only."), TR_USER) == {"form_location": []}
 
 
-# --- Form sinyali -------------------------------------------------------------------------------
-
-def test_form_signals():
-    sig = lg.form_signals([{"label": "Are you currently living in the UK?"},
-                           {"label": "Are you legally authorized to work in the United States?"},
-                           {"label": "İngiltere'de ikamet ediyor musunuz?"},
-                           {"label": "Kendinizi tanıtın"}])
-    assert [(s["kind"], s["regions"]) for s in sig] == [("residence", ["GB"]), ("work_permit", ["US"])]
-
-
 # --- Değerlendirme JSON'u, depo ve geri dönük uygulama ------------------------------------------
 
 def _job(jid, desc, ai_eval=None, location="Remote"):
@@ -203,19 +192,11 @@ def test_reevaluation_keeps_form_signals(store, monkeypatch):
         return {"profile_conflict": "none", "breakdown": [{"points": 20, "kind": "skill", "text": "Python"}]}
 
     monkeypatch.setattr(ev, "run_task", fake_run_task)
-    job = _job("a2", "Backend role.", {"form_location": lg.form_signals([{"label": "Are you currently living in the UK?"}])})
+    form = [{"kind": "residence", "regions": ["GB"], "text": "are you currently living in the uk?", "source": "form"}]
+    job = _job("a2", "Backend role.", {"form_location": form})
     run(store.upsert([job]))
     res = run(ev.evaluate_job(job, store))
     assert res["score"] == 15 and res["form_location"][0]["regions"] == ["GB"]
-
-
-def test_record_form_signals_updates_evaluated_job(store):
-    job = _job("f1", "Backend role. Python.", dict(EV))
-    run(store.upsert([job]))
-    assert run(lg.record_form_signals(job, [{"label": "Are you currently living in the UK?"}], store))
-    got = run(store.get("f1")).ai_eval
-    assert got["score"] == 15 and got["gate_reason"] == "İngiltere'de yaşama şartı"
-    assert not run(lg.record_form_signals(run(store.get("f1")), [{"label": "Are you currently living in the UK?"}], store))
 
 
 def test_regate_store_retroactive_and_sort(store):
@@ -241,9 +222,9 @@ def test_regate_script_dry_run(store):
     assert run(store.get("s1")).ai_eval["score"] == 72  # kuru çalışma yazmaz
 
 
-# --- Uçtan uca: form sorusu kaydı ve Başvuran bilgileri alanları -------------------------------
+# --- Başvuran bilgileri: konum kararının kullanıcı alanları -------------------------------------
 
-def test_fill_answers_records_form_signal_and_applicant_fields(app_client):  # noqa: F811
+def test_applicant_has_location_fields(app_client):  # noqa: F811
     c = app_client
     a, _b = _two_users(c)
     h = _h(a["token"])
@@ -251,13 +232,6 @@ def test_fill_answers_records_form_signal_and_applicant_fields(app_client):  # n
     assert "work_permit_countries" in fields and "relocation_countries" in fields
     r = c.put("/api/applicant", headers=h, json={"values": {"first_name": "Deniz", "country": "Türkiye"}})
     assert r.status_code == 200, r.text
-    jid = c.post("/api/jobs/manual", headers=h, json={"text": "Backend Developer ilanı. Python. " * 5,
-                                                       "title": "Backend Developer", "company": "Örnek"}).json()["id"]
-    qs = [{"key": "f", "label": "Are you currently living in the UK?", "type": "file"}]
-    r = c.post("/api/fill/answers", headers=h, json={"job_id": jid, "url": "https://x.example/j", "questions": qs})
-    assert r.status_code == 200, r.text
-    ev = c.get(f"/api/jobs/{jid}", headers=h).json()["ai_eval"]
-    assert ev["form_location"][0]["regions"] == ["GB"] and "decision" not in ev
 
 
 # --- "remote within X" ailesi (location-gate-2) ----------------------------------------------

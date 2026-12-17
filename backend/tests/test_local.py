@@ -136,21 +136,22 @@ def test_root_without_dist_explains(local_root):
         assert "expo export" in c.get("/").json()["web"]
 
 
-def test_extension_download_page(local_root, monkeypatch, tmp_path):
+def test_no_extension_download_or_fill_endpoints(local_root, tmp_path):
+    """Eklenti ve doldurma motoru kaldırıldı: indirme sayfası SPA'ya düşer, doldurma uçları yok."""
     from app.main import app
-    from app.platform import webui
 
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<html>SPA</html>")
     with TestClient(app) as c:
-        r = c.get("/indir/eklenti.html")
-        assert r.status_code == 200 and "Paketlenmemiş yükle" in r.text
-        monkeypatch.setattr(webui, "latest_extension_zip", lambda: None)
-        assert c.get("/indir/eklenti.zip").status_code == 404
-        z = tmp_path / "techparkhunter-extension-9.9.9-chrome.zip"
-        z.write_bytes(b"PK")
-        monkeypatch.setattr(webui, "latest_extension_zip", lambda: z)
-        r = c.get("/indir/eklenti.zip")
-        assert r.status_code == 200 and r.content == b"PK"
-        assert c.get("/indir/baska.html").status_code == 404
+        assert c.get("/indir/eklenti.html").text == "<html>SPA</html>"
+        assert c.get("/indir/eklenti.zip").text == "<html>SPA</html>"
+        for method, path in [("GET", "/api/fill/profile"), ("GET", "/api/fill/saved-answers"),
+                             ("POST", "/api/fill/answers"), ("GET", "/api/jobs/j1/fill-context"),
+                             ("POST", "/api/applications/observed"), ("POST", "/api/jobs/save-url")]:
+            assert c.request(method, path, json={}).status_code in (404, 405), path
+        paths = app.openapi()["paths"]
+        assert not [p for p in paths if "/fill" in p or p.endswith("/observed") or p.endswith("/save-url")]
 
 
 # --- kalıcı zamanlayıcı ---------------------------------------------------------------

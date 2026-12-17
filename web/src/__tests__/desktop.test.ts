@@ -13,19 +13,20 @@ test('yalnız masaüstü rotaları kalır', () => {
   expect(fs.existsSync(path.join(root, 'modules'))).toBe(false);
 });
 
-test('Başvur başvuru adresini yeni sekmede açar, eklenti notu ve paket indirme yanında', () => {
+test('Başvur başvuru adresini yeni sekmede açar, not eklenti demez, paket indirme yanında', () => {
   const src = read('src/screens/JobDetail.tsx');
   expect(src).toMatch(/if \(link\) openTab\(link\)/);
   expect(src).toContain("'_blank'");
-  expect(src).toContain('Eklenti formu doldurur, gönder düğmesine sen basarsın.');
-  expect(src).toContain('EXTENSION_PAGE');
+  expect(src).toContain('Başvuru sayfası açılır. Formu paketteki CV ve bilgilerle sen doldurursun, gönder düğmesine sen basarsın.');
+  expect(src).not.toMatch(/eklenti|extension/i);
   expect(src).toMatch(/downloadCv|downloadText/);
-  expect(read('src/features/desktop/install.ts')).toContain("'/indir/eklenti.html'");
+  expect(fs.existsSync(path.join(root, 'src/features/desktop/ExtensionRow.tsx'))).toBe(false);
+  expect(fs.existsSync(path.join(root, 'app/kayitli-cevaplar.tsx'))).toBe(false);
 });
 
-test('sürüm 2.1.0, Android yapılandırması yok', () => {
+test('sürüm 2.2.0, Android yapılandırması yok', () => {
   const cfg = read('app.config.ts');
-  expect(cfg).toContain("version: '2.1.0'");
+  expect(cfg).toContain("version: '2.2.0'");
   expect(cfg).not.toMatch(/android:|googleServicesFile|versionCode/);
   const pkg = JSON.parse(read('package.json'));
   for (const dep of ['react-native-webview', 'expo-notifications', '@preeternal/react-native-cookie-manager', 'expo-share-intent']) {
@@ -50,6 +51,4 @@ test('sihirbaz altı adım, yükleme adımı ve web push yok, Claude bağlama ye
   expect(api).toContain("'/claude-desktop/connect'");
   expect(api).toContain("'/claude-desktop/status'");
   expect(read('src/features/desktop/ClaudeConnect.tsx')).toContain("Claude Desktop'u yeniden başlat.");
-  expect(read('src/features/desktop/install.ts')).not.toMatch(/beforeinstallprompt/);
-  expect(read('src/features/desktop/ExtensionRow.tsx')).toContain('appOrigin');
 });

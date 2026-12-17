@@ -61,7 +61,7 @@ Durum uygulamada tutulur: Claude ilanı, puanı ve paketi her seferinde araçla 
 | Teknokent e-postası | `list_parks`, `campaign_candidates`, `save_campaign_draft`, `list_approval_queue` |
 | Uygulamanın geri kalanı | `app_endpoints` (tüm uçlar, kapalı olanlar nedeniyle), `app_endpoint_info` (parametreler, gövde şeması, bu sözleşmeden ilgili bölüm), `app_api` (çağrı) |
 
-`app_api` isteği çalışan uygulamaya (`DATA_DIR/server.json` adresi) HTTP ile gönderir, böylece arama ve tarama gibi arka plan işleri uygulamada çalışır ve pencerede görünür. Uygulama kapalıysa arka ucu pencere açmadan başlatır (`python -m app.serve`, günlük `techparkhunter.log`). Kapalı uçlar `app/mcp/app_api.py` içindeki `POLICY` listesinde: gönderme, gönderime onay, gönderimi sürdürme, sır yazma/silme, sağlayıcı anahtarı ekleme, dışa/içe aktarma, motorun gözlenen başvuru kanalı. Yeni bir uç yolunda `send`, `submit` ya da `approve` geçiyorsa kendiliğinden kapalıdır (alarm onayı hariç). Yüzde kodlu yollar reddedilir.
+`app_api` isteği çalışan uygulamaya (`DATA_DIR/server.json` adresi) HTTP ile gönderir, böylece arama ve tarama gibi arka plan işleri uygulamada çalışır ve pencerede görünür. Uygulama kapalıysa arka ucu pencere açmadan başlatır (`python -m app.serve`, günlük `techparkhunter.log`). Kapalı uçlar `app/mcp/app_api.py` içindeki `POLICY` listesinde: gönderme, gönderime onay, gönderimi sürdürme, sır yazma/silme, sağlayıcı anahtarı ekleme, dışa/içe aktarma. Yeni bir uç yolunda `send`, `submit` ya da `approve` geçiyorsa kendiliğinden kapalıdır (alarm onayı hariç). Yüzde kodlu yollar reddedilir.
 
 Kurulum araçları kullanıcının verdiği tam dosya yolunu okur (`~` olur), türü ve 5 MB sınırını uygulamadaki yüklemeyle aynı denetler. `upload_cv` sonrası ilanlar yapay zekasız yeniden puanlanır. Sağlayıcı anahtarları ve Gmail parolası gibi sırlar Claude'dan geçmez, uygulamada girilir. Claude'un gördüğü kullanım talimatı `app/mcp/tools.py` içindeki `INSTRUCTIONS` metnidir.
 
@@ -71,10 +71,9 @@ Kurulum araçları kullanıcının verdiği tam dosya yolunu okur (`~` olur), t�
 
 - **"Bugünkü en uygun 5 ilan"**: Claude `search_jobs(limit=5)` çağırır, her ilan için başlık, şirket ve "ATS 54 -> 71 mümkün" satırını gösterir.
 - **"Bu ilanın ATS'sini arttır"**: `get_ats` ile eksik ve eklenebilir becerileri söyler, `get_cv_inputs` ile yalnız gereken bağlamı alır, CV'yi `cv_bicimi`ne göre yazar, `save_packet_text` ile kaydeder ve "ATS 54 -> 71, eklenen: Docker, düşen 1 cümle" der.
-- **"Başvuruya hazırla"**: `prepare_apply` adresi ve PDF bağlantısını verir. Kullanıcı sayfayı açar, eklentiyle doldurur, gönderir ve uygulamada Başvurdum'a basar.
+- **"Başvuruya hazırla"**: `prepare_apply` adresi ve PDF bağlantısını verir. Kullanıcı sayfayı açar, formu doldurur, gönderir ve uygulamada Başvurdum'a basar.
 - **"İzmir teknokentlerine e-posta taslağı"**: `list_parks` ile İzmir parklarının slug'larını bulur, `campaign_candidates(slugs, limit=5)` ile uygun firmaları alır, her firmaya kısa bir mail yazıp `save_campaign_draft` ile kuyruğa koyar. Gönderim uygulamada onayla olur.
 
-## Motor ve eklenti
+## Form doldurma
 
-- Doldurma motoru: [engine/README.md](../engine/README.md). Motoru değiştirince `cd engine && npm run build` çıktısı `engine/dist/engine.js`. Eklenti derlemesi motoru `npm run engine` ile kendisi paketler.
-- Eklenti: [extension/README.md](../extension/README.md). `cd extension && npm run build` çıktısı `.output/chrome-mv3`, `npm run zip` dağıtım zip'i.
+Chrome/Edge eklentisi ve form doldurma motoru (`engine/`, `extension/`) 2026-12-17'de kaldırıldı. Başvuru formunu kullanıcı doldurur. Uygulama ve Claude yalnız başvuru adresini, CV PDF'ini ve ön yazıyı hazırlar.

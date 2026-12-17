@@ -56,7 +56,6 @@ function RootStack() {
           <Stack.Screen name="kurulum" options={{ title: 'Kurulum', headerBackVisible: false, gestureEnabled: false }} />
           <Stack.Screen name="ilan/[id]" options={{ title: 'İlan' }} />
           <Stack.Screen name="basvuran" options={{ title: 'Başvuran bilgileri' }} />
-          <Stack.Screen name="kayitli-cevaplar" options={{ title: 'Kayıtlı cevaplar' }} />
           <Stack.Screen name="hayat-belgesi" options={{ title: 'Hayat Belgesi' }} />
           <Stack.Screen name="profil" options={{ title: 'Arama Profili' }} />
           <Stack.Screen name="saglayicilar" options={{ title: 'Sağlayıcılar' }} />

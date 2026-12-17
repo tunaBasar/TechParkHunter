@@ -12,7 +12,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 
-API_PREFIXES = ("api/", "api", "indir/", "health", "docs", "redoc", "openapi.json")
+API_PREFIXES = ("api/", "api", "health", "docs", "redoc", "openapi.json")
 
 
 def dist_dir() -> Path:
@@ -36,29 +36,7 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
-def latest_extension_zip() -> Path | None:
-    """extension/.output altındaki en yeni *-chrome.zip (install.sh `npm run zip` ile üretir)."""
-    out = repo_root() / "extension" / ".output"
-    zips = sorted(out.glob("*-chrome.zip"), key=lambda p: p.stat().st_mtime) if out.is_dir() else []
-    return zips[-1] if zips else None
-
-
 def install(app: FastAPI) -> None:
-    @app.get("/indir/eklenti.html", include_in_schema=False)
-    async def _ext_page():
-        page = repo_root() / "scripts" / "local" / "eklenti.html"
-        if not page.is_file():
-            raise HTTPException(404, "Kurulum sayfası bulunamadı.")
-        return FileResponse(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
-
-    @app.get("/indir/eklenti.zip", include_in_schema=False)
-    async def _ext_zip():
-        z = latest_extension_zip()
-        if z is None:
-            raise HTTPException(404, "Eklenti derlenmemiş: cd extension && npm ci && npm run zip")
-        return FileResponse(z, media_type="application/zip", filename=z.name,
-                            headers={"Cache-Control": "no-cache"})
-
     @app.get("/", include_in_schema=False)
     async def _root():
         index = dist_dir() / "index.html"

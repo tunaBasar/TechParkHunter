@@ -50,7 +50,9 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(mcp_tools, "get_db", lambda: db)
     job_store = JobStore(dbp)
     from app.ai import search_profile
+    from app.ai.providers import registry
     from app.knowledge import store as kstore
+    registry.init()
     search_profile.init()
     kstore.init()
     asyncio.run(db.init_db())
@@ -550,7 +552,7 @@ from app.mcp import app_api as bridge  # noqa: E402
 BLOCKED = [("POST", "/api/ai/send-email"), ("POST", "/api/queue/approve"), ("POST", "/api/queue/approve/"),
            ("POST", "/api/queue/linkedin/resume"), ("PUT", "/api/secrets/gmail_app_password"),
            ("DELETE", "/api/secrets/x"), ("POST", "/api/ai/providers"), ("GET", "/api/export"),
-           ("POST", "/api/import"), ("POST", "/api/applications/observed"),
+           ("POST", "/api/import"),
            ("POST", "/api/outreach/send-all"), ("POST", "/api/jobs/1/submit"), ("GET", "/api/queue/approve?x=1")]
 OPEN = [("GET", "/api/search-plan"), ("PUT", "/api/search-plan"), ("POST", "/api/search-plan/suggest"),
         ("POST", "/api/search/runs"), ("PUT", "/api/settings"), ("GET", "/api/secrets"),

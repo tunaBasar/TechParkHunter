@@ -1,6 +1,6 @@
 # TechPark Hunter
 
-İş başvurusu hattı. Bilgisayarda masaüstü uygulaması olarak açılır, Claude Desktop'a bağlanır, formları Chrome/Edge eklentisi doldurur. Arka uç ve veriler kendi bilgisayarında çalışır. Uzak sunucu, alan adı ve davet kodu gerekmez.
+İş başvurusu hattı. Bilgisayarda masaüstü uygulaması olarak açılır ve Claude Desktop'a bağlanır. Arka uç ve veriler kendi bilgisayarında çalışır. Uzak sunucu, alan adı ve davet kodu gerekmez.
 
 Bir yapay zeka asistanıyla kuruyorsan asistana önce [AGENTS.md](AGENTS.md) dosyasını okut.
 
@@ -11,7 +11,7 @@ Dört adımlık hat:
 1. **İlan al**: yerel arka uç kaynaklardan ve e-posta iş alarmlarından ilan toplar, Arama Profiline göre süzer.
 2. **ATS puanı**: her ilan için CV'nin ATS uyumunu kodla hesaplar. Yapay zeka harcamaz.
 3. **Puanı arttır**: Hayat Belgende olup CV'nde olmayan, ilanın istediği becerileri bulur ve ilana özel CV yazar. Sonucu sayıyla gösterir: `ATS 54 -> 71 · eklenen: Docker · eksik: AWS`. Eksik beceri uydurulmaz, Hayat Belgende yoksa eklenmez.
-4. **Başvur**: başvuru sayfasını açar, eklenti formu doldurur. Gönder düğmesine sen basarsın, sonra uygulamada **Başvurdum**'a basarsın.
+4. **Başvur**: başvuru sayfasını açar, CV PDF'ini ve ön yazıyı hazır verir. Formu sen doldurur, Gönder düğmesine sen basarsın, sonra uygulamada **Başvurdum**'a basarsın.
 
 Yanında **teknokent e-postası**: profiline uyan teknokent firmalarına kısa e-posta taslakları hazırlar. Taslaklar **Onay bekleyenler**'e düşer, sen onaylamadan gitmez.
 
@@ -28,21 +28,20 @@ make install-local
 make run-local
 ```
 
-`make install-local` Python bağımlılıklarını ve Chromium'u indirir, web uygulamasını ve eklentiyi derler, uygulama menüsüne ve varsa masaüstüne kısayol ekler. Önce değişiklikleri görmek için `bash scripts/local/install.sh --dry-run` kullanabilirsin. Kurulum bağımlılıkları indirmek için internet kullanır, uzak bir sunucuya dağıtım yapmaz.
+`make install-local` Python bağımlılıklarını ve Chromium'u indirir, web uygulamasını derler, uygulama menüsüne ve varsa masaüstüne kısayol ekler. Önce değişiklikleri görmek için `bash scripts/local/install.sh --dry-run` kullanabilirsin. Kurulum bağımlılıkları indirmek için internet kullanır, uzak bir sunucuya dağıtım yapmaz.
 
 1. **Uygulamayı aç**: menüdeki veya masaüstündeki **TechParkHunter** kısayoluna bas. Arka uç yalnız `127.0.0.1` üzerinde açılır. Varsayılan port `8765`, doluysa sonraki boş porttur. Kayıt, şifre ve davet kodu gerekmez.
 2. **Pencereyi kullan**: Chrome/Edge/Chromium ayrı uygulama penceresinde açılır. Pencere kapanınca başlatıcının açtığı arka uç durur. Normal tarayıcıya düşerse başlatıcı terminalini `Ctrl+C` ile kapat.
-3. **Eklentiyi kur**: uygulama adresinin sonuna `/indir/eklenti.html` ekle. Zip'i indirip aç, `chrome://extensions` veya `edge://extensions` ekranında **Geliştirici modu > Paketlenmemiş yükle** ile klasörü seç. Yan panelde aynı yerel uygulama adresini kullan. Port değiştiyse adresi güncelle.
-4. **Claude Desktop'a bağla**: uygulamadaki **Claude Desktop'a bağla** ekranından yerel bağlantıyı kur. Bu işlem `claude_desktop_config.json` dosyasına `techparkhunter` stdio MCP girdisini ekler, mevcut dosyayı önce yedekler ve diğer girdileri korur. Ardından Claude Desktop'u tamamen kapatıp yeniden aç. Uzak bağlayıcı URL'si ve OAuth gerekmez.
-5. **Sağlayıcılar**: uygulamanın kendi yazı işleri için bir yapay zeka hesabı bağla.
+3. **Claude Desktop'a bağla**: uygulamadaki **Claude Desktop'a bağla** ekranından yerel bağlantıyı kur. Bu işlem `claude_desktop_config.json` dosyasına `techparkhunter` stdio MCP girdisini ekler, mevcut dosyayı önce yedekler ve diğer girdileri korur. Ardından Claude Desktop'u tamamen kapatıp yeniden aç. Uzak bağlayıcı URL'si ve OAuth gerekmez.
+4. **Sağlayıcılar**: uygulamanın kendi yazı işleri için bir yapay zeka hesabı bağla.
    - Claude: **CLI / abonelik** seçip kendi bilgisayarında `claude setup-token` çıktısını yapıştır ya da console.anthropic.com API anahtarı gir.
    - OpenAI: platform.openai.com API anahtarı. Gemini: aistudio.google.com API anahtarı.
    - Anahtar bilgisayarındaki sır kasasında şifreli saklanır, bir daha gösterilmez. **Bağlantıyı dene** ile kontrol et.
-6. **Hayat Belgesi**: kendini anlatan metni ve belgelerini `.md`, `.txt` ya da `.pdf` olarak yükle. CV ve ön yazı yalnız buradaki gerçekleri kullanır.
-7. **Başvuran bilgileri**: ad, e-posta, şehir gibi form alanları ve CV başlığı buradan gelir.
-8. **CV.pdf**: bugünkü CV'ni PDF olarak yükle. ATS temel puanı bu dosyadan hesaplanır, "puanı arttır" adımı bu temelin üstüne ekler. Yüklemezsen temel puan Hayat Belgesinin tamamından hesaplanır ve gerçek CV'ni temsil etmez.
-9. **Arama Profili ve Arama planı**: ne aradığını düz metinle yaz: rol, şehir, uzaktan çalışma, deneyim, istemediğin şirketler. Aynı ekranda **Hazırla** arama planını üretir, istersen **Elle yaz**.
-10. **Kaynaklar**: ilan kaynaklarını aç ya da kapat, e-posta iş alarmlarını kur. Kapalı kaynağın ilanları listelerde görünmez, kaynak açılınca geri gelir.
+5. **Hayat Belgesi**: kendini anlatan metni ve belgelerini `.md`, `.txt` ya da `.pdf` olarak yükle. CV ve ön yazı yalnız buradaki gerçekleri kullanır.
+6. **Başvuran bilgileri**: ad, e-posta, şehir gibi form alanları ve CV başlığı buradan gelir.
+7. **CV.pdf**: bugünkü CV'ni PDF olarak yükle. ATS temel puanı bu dosyadan hesaplanır, "puanı arttır" adımı bu temelin üstüne ekler. Yüklemezsen temel puan Hayat Belgesinin tamamından hesaplanır ve gerçek CV'ni temsil etmez.
+8. **Arama Profili ve Arama planı**: ne aradığını düz metinle yaz: rol, şehir, uzaktan çalışma, deneyim, istemediğin şirketler. Aynı ekranda **Hazırla** arama planını üretir, istersen **Elle yaz**.
+9. **Kaynaklar**: ilan kaynaklarını aç ya da kapat, e-posta iş alarmlarını kur. Kapalı kaynağın ilanları listelerde görünmez, kaynak açılınca geri gelir.
 
 Kurulum ekranı bu adımları sırayla gösterir, kenar çubuğundaki **Kurulum** ile yeniden açılır. Kurulum, **Bugün** ekranında **Ara**'ya basıp ilerlemeyi görünce biter.
 
@@ -52,7 +51,7 @@ Kurulum ekranı bu adımları sırayla gösterir, kenar çubuğundaki **Kurulum*
 |---|---|
 | "Bugünkü en uygun 5 ilan" | Başlık, şirket ve `ATS 54 -> 71 mümkün` satırıyla listeler. |
 | "Bu ilanın ATS'sini arttır" | Eklenebilir ve eksik becerileri söyler, CV'yi yazar ve kaydeder: `ATS 54 -> 71, eklenen: Docker`. Uygulama metni Hayat Belgesine göre kodla denetler, desteksiz cümleyi düşürür, PDF üretir. |
-| "Başvuruya hazırla" | Başvuru adresini ve CV PDF bağlantısını verir. Sen sayfayı açarsın, eklenti doldurur, Gönder'e basarsın, uygulamada **Başvurdum**'a basarsın. |
+| "Başvuruya hazırla" | Başvuru adresini ve CV PDF bağlantısını verir. Sen sayfayı açıp formu doldurursun, Gönder'e basarsın, uygulamada **Başvurdum**'a basarsın. |
 | "İzmir teknokentlerine e-posta taslağı" | Uygun firmaları bulur, her birine kısa taslak yazar ve **Onay bekleyenler**'e koyar. |
 | "~/Belgeler/cv.pdf'i yükle" | Mevcut CV olarak yükler, ilanları yeniden puanlar. Hayat Belgesi dosyası ve başvuran bilgileri de böyle. |
 | "Arama planına Ankara ve uzaktan ekle, sonra arama başlat" | Planı okur, değişikliği söyler, kaydeder, aramayı başlatır ve ilerlemeyi bildirir. Uygulama kapalıysa pencere açmadan başlatır. |
@@ -63,7 +62,7 @@ Claude uygulamadaki her şeyi kullanabilir: arama planı, arama, kaynaklar, ayar
 
 - **Ara**: Bugün ekranındaki düğme. Toplama ve puanlama sen basınca başlar, ilerleme tek satırda görünür. **Durdur** ile kesersin.
 - **İlan kartları**: puana göre sıralı. Kartta ATS puanı ve uygunsa ulaşılabilecek puan yazar. İlan detayında önce ve sonra puanı, eklenen ve eksik beceriler görünür.
-- **Başvur**: ilan detayında. CV ve ön yazı hazırlanır, başvuru sayfası açılır, eklenti formu doldurur.
+- **Başvur**: ilan detayında. CV ve ön yazı hazırlanır, başvuru sayfası açılır. Formu sen doldurursun.
 - **Başvurularım**: aşamalar başvuruldu, yanıt, mülakat, teklif, ret ve geri çekildi. Aşamayı elle değiştirirsin.
 - **Teknokent kampanyası**: teknokent firma listeleri ve e-posta taslakları. Gönderim **Onay bekleyenler**'den senin onayınla olur.
 
@@ -71,7 +70,7 @@ Claude uygulamadaki her şeyi kullanabilir: arama planı, arama, kaynaklar, ayar
 
 Bunlar kodla ve testle korunur:
 
-- Gönder ve başvur düğmesine her zaman sen basarsın. Eklenti, uygulama ve Claude hiçbir formu, e-postayı ya da mesajı kendiliğinden göndermez.
+- Gönder ve başvur düğmesine her zaman sen basarsın. Uygulama ve Claude hiçbir formu, e-postayı ya da mesajı kendiliğinden göndermez.
 - Şifre ve TC numarası alanları doldurulmaz, kaydedilmez.
 - Pazarlama ve bülten kutuları işaretlenmez. KVKK ve onay kutuları sana bırakılır.
 - Aynı ilana ya da aynı firmaya daha önce başvurduysan uyarı çıkar.
@@ -97,7 +96,7 @@ Bunlar kodla ve testle korunur:
 Asistana yapıştırabileceğin istem:
 
 ```text
-Bu repoyu oku ve AGENTS.md'ye uy. TechPark Hunter'ı bu Linux bilgisayarda make install-local ile kurmama, masaüstü kısayolunu, eklentiyi ve yerel Claude Desktop MCP bağlantısını doğrulamama yardım et. Uzak sunucuya bağlanma.
+Bu repoyu oku ve AGENTS.md'ye uy. TechPark Hunter'ı bu Linux bilgisayarda make install-local ile kurmama, masaüstü kısayolunu ve yerel Claude Desktop MCP bağlantısını doğrulamama yardım et. Uzak sunucuya bağlanma.
 ```
 
 Asistan yerel bağımlılıkları kontrol eder ve çalıştıracağı komutun neyi değiştirdiğini açıklar. API anahtarını asistana verme, uygulamada kendin gir. Claude Desktop yapılandırmasını değiştirmeden ve yedek içeri aktarmadan önce onayını alır.
@@ -110,8 +109,6 @@ Asistan senin yerine başvuru göndermez, şifre veya API anahtarını sohbete y
 |---|---|
 | `backend/` | FastAPI sunucusu, Python 3.12, uv |
 | `web/` | Expo web uygulaması, masaüstü |
-| `engine/` | Form doldurma motoru, TypeScript |
-| `extension/` | Chrome/Edge eklentisi, WXT |
 | `scripts/local/` | Yerel kurulum, başlatıcı ve yedek içeri aktarma |
 | `docs/` | API sözleşmesi, tasarım ve geliştirme notları |
 
@@ -127,18 +124,15 @@ Testler:
 ```bash
 cd backend && uv run pytest -q
 cd web && npx tsc --noEmit && npx jest
-cd engine && npm test
-cd extension && npm test && npm run typecheck
 ```
 
-Ayrıntılar: [docs/api_contract.md](docs/api_contract.md), [docs/gelistirme.md](docs/gelistirme.md), [docs/design/2026-12-arayuz.md](docs/design/2026-12-arayuz.md), [engine/README.md](engine/README.md).
+Ayrıntılar: [docs/api_contract.md](docs/api_contract.md), [docs/gelistirme.md](docs/gelistirme.md), [docs/design/2026-12-arayuz.md](docs/design/2026-12-arayuz.md).
 
 ## 8. Sorun giderme
 
 - **"Sunucuya bağlanılıyor" yazısında kalıyor**: uygulamayı kısayoldan yeniden aç. Veri dizinindeki `server.json` gerçek adresi, `techparkhunter.log` başlangıç hatasını gösterir. Yerel adresin `/health` yolunu kontrol et.
 - **Masaüstü kısayolu yok**: depo dizininde `make install-local` çalıştır. Bu kurulum Linux içindir, Android/iOS paketi oluşturmaz.
 - **Claude Desktop bağlanamıyor**: uygulamadaki bağlantı ekranından yapılandırma yolunu ve durumunu kontrol et. Claude Desktop'u tamamen kapatıp yeniden aç. Geçersiz JSON dosyası otomatik ezilmez, önce dosyayı yedekleyip düzelt.
-- **Eklenti formu doldurmuyor**: yan paneldeki adresin çalışan yerel uygulamayla aynı olduğunu kontrol et. Port değiştiyse güncelle ve başvuru sayfasını yenile.
 - **ATS puanı artmıyor**: CV.pdf yüklü mü bak. Eksik beceri Hayat Belgende yoksa eklenmez, biliyorsan Hayat Belgene sen ekle.
 - **Claude kullanım sınırı doldu**: abonelik sınırı açılana kadar uygulamanın yapay zeka işleri durur, mesajda açılış saati yazar. Bekle ya da Sağlayıcılar'dan başka bir sağlayıcı ekle.
 - **Indeed sonuç vermiyor**: kaynak erişimi engellenmiş olabilir. Indeed iş alarmını e-postayla kur, Kaynaklar ekranı adımları gösterir.

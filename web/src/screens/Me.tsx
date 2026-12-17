@@ -1,14 +1,12 @@
 import { useRouter, type Href } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api';
-import ExtensionRow from '@/features/desktop/ExtensionRow';
 import { View } from 'react-native';
 import { space } from '@/theme';
 import { ListRow, Pill, Screen, Section, Txt, type IconName } from '@/ui';
 
 const ITEMS: [Href, string, IconName, string][] = [
   ['/basvuran', 'Başvuran bilgileri', 'id-card-outline', ''],
-  ['/kayitli-cevaplar' as Href, 'Kayıtlı cevaplar', 'chatbox-ellipses-outline', ''],
   ['/hayat-belgesi', 'Hayat Belgesi', 'document-text-outline', ''],
   ['/profil', 'Arama Profili', 'compass-outline', ''],
   ['/kampanya' as Href, 'Teknokent kampanyası', 'business-outline', ''],
@@ -17,7 +15,7 @@ const ITEMS: [Href, string, IconName, string][] = [
 const SYSTEM: [Href, string, IconName, string][] = [
   ['/saglayicilar', 'Sağlayıcılar', 'hardware-chip-outline', ''],
   ['/kaynaklar' as Href, 'Kaynaklar', 'layers-outline', ''],
-  ['/claude', "Claude Desktop'a bağla", 'extension-puzzle-outline', ''],
+  ['/claude', "Claude Desktop'a bağla", 'desktop-outline', ''],
   ['/ayarlar', 'Ayarlar', 'settings-outline', ''],
   ['/kurulum', 'Kurulum', 'rocket-outline', ''],
 ];
@@ -54,9 +52,6 @@ export default function Me() {
       </View>
       <Section title="Başvuru için">{rows(ITEMS)}</Section>
       <Section title="Arama ve bağlantılar">{rows(SYSTEM)}</Section>
-      <Section title="Eklenti">
-        <ExtensionRow />
-      </Section>
     </Screen>
   );
 }

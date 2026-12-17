@@ -500,7 +500,7 @@ def build_server(**kwargs) -> MCPServer:
     @mcp.tool()
     async def prepare_apply(job_id: str) -> dict:
         """Başvuruya hazırlık: başvuru adresi, paket indirme adresleri ve adımlar. Başvurmaz; formu
-        eklenti doldurur, gönder düğmesine kullanıcı basar."""
+        kullanıcı paketteki bilgilerle doldurur ve gönder düğmesine kendisi basar."""
         from app.apply import packets
 
         job = await get_job_store().get(job_id)

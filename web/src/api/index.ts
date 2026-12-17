@@ -96,11 +96,6 @@ export const api = {
     patch: (id: string, data: { cover_letter?: string; answers?: S.Answer[] }) => send('PATCH', `/packets/${id}`, S.Packet, data),
     applied: (id: string) => send('POST', `/packets/${id}/applied`, S.Packet),
   },
-  fill: {
-    savedAnswers: () => get('/fill/saved-answers', S.SavedAnswers),
-    updateAnswer: (id: string, value: string) => send('PATCH', `/fill/saved-answers/${encodeURIComponent(id)}`, S.SavedAnswer, { value }),
-    removeAnswer: (id: string) => request('DELETE', `/fill/saved-answers/${encodeURIComponent(id)}`, S.Ok),
-  },
   searchPlan: {
     get: () => get('/search-plan', S.SearchPlan.nullable()),
     put: (plan: S.SearchPlanInput) => send('PUT', '/search-plan', S.SearchPlan, plan),

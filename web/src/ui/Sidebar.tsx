@@ -18,12 +18,11 @@ const MAIN: Item[] = [
 ];
 const ME: Item[] = [
   { href: '/basvuran', label: 'Başvuran bilgileri', icon: 'id-card-outline', match: eq('/basvuran') },
-  { href: '/kayitli-cevaplar' as Href, label: 'Kayıtlı cevaplar', icon: 'chatbox-ellipses-outline', match: eq('/kayitli-cevaplar') },
   { href: '/hayat-belgesi', label: 'Hayat Belgesi', icon: 'document-text-outline', match: eq('/hayat-belgesi') },
   { href: '/profil', label: 'Arama Profili', icon: 'compass-outline', match: eq('/profil') },
   { href: '/saglayicilar', label: 'Sağlayıcılar', icon: 'hardware-chip-outline', match: eq('/saglayicilar') },
   { href: '/kaynaklar' as Href, label: 'Kaynaklar', icon: 'layers-outline', match: eq('/kaynaklar') },
-  { href: '/claude', label: "Claude Desktop'a bağla", icon: 'extension-puzzle-outline', match: eq('/claude') },
+  { href: '/claude', label: "Claude Desktop'a bağla", icon: 'desktop-outline', match: eq('/claude') },
   { href: '/ayarlar', label: 'Ayarlar', icon: 'settings-outline', match: eq('/ayarlar') },
   { href: '/kurulum', label: 'Kurulum', icon: 'rocket-outline', match: eq('/kurulum') },
 ];

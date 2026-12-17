@@ -11,17 +11,16 @@ import { Button, ConfirmSheet, ErrorBox, Loading, Notice, Row, Score, Screen, Se
 import { CompanyLogo } from '@/ui/CompanyLogo';
 import PacketPanel, { PacketLine, useCreatePacket, usePacket } from './PacketPanel';
 import { downloadCv, downloadText } from '@/lib/cvCache';
-import { EXTENSION_PAGE, appOrigin, extensionInstalled } from '@/features/desktop/install';
 import { useToast } from '@/ui/Toast';
 
-export const APPLY_NOTE = 'Eklenti formu doldurur, gönder düğmesine sen basarsın.';
+export const APPLY_NOTE = 'Başvuru sayfası açılır. Formu paketteki CV ve bilgilerle sen doldurursun, gönder düğmesine sen basarsın.';
 
 /** Adresi yeni sekmede açar (masaüstü tarayıcı). */
 export function openTab(url: string) {
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
-/** Başvur düğmesinin yanındaki satırlar: paket indirme ve eklenti notu. */
+/** Başvur düğmesinin yanındaki satırlar: paket indirme ve başvuru notu. */
 export function ApplyHelp({ jobId, company, title }: { jobId: string; company: string; title: string }) {
   const toast = useToast();
   const pk = usePacket(jobId).data;
@@ -48,9 +47,6 @@ export function ApplyHelp({ jobId, company, title }: { jobId: string; company: s
         </Row>
       ) : null}
       <Txt variant="small" muted style={{ textAlign: 'center' }}>{APPLY_NOTE}</Txt>
-      {extensionInstalled() ? null : (
-        <Button small kind="ghost" icon="extension-puzzle-outline" title="Eklentiyi kur" onPress={() => openTab(`${appOrigin()}${EXTENSION_PAGE}`)} style={{ alignSelf: 'center' }} />
-      )}
     </Stack>
   );
 }
@@ -242,7 +238,7 @@ export default function JobDetail({ id, embedded, onSkipped }: { id: string; emb
   const link = j.apply_url || j.url;
   const emailChannel = j.apply_type === 'email' || /^mailto:/i.test(j.apply_url);
   const apply = () => {
-    // Paket yoksa üretim başlar; eklenti hazır olunca CV'yi forma ekler.
+    // Paket yoksa üretim başlar; başvuru sayfası açılırken paket arka planda hazırlanır.
     const pk = packet.data;
     if (packet.isSuccess && (!pk || pk.status === 'failed')) createPacket.mutate(!!pk);
     if (link) openTab(link);

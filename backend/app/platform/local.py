@@ -21,7 +21,6 @@ log = logging.getLogger(__name__)
 
 LOCAL_USER_ID = 1
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]", "testserver"})
-EXTENSION_SCHEMES = ("chrome-extension", "moz-extension", "safari-web-extension")
 
 # Testler: True iken istekler LEGACY bağlamında (eski tek dosya yolları) çalışır.
 _legacy_requests = False
@@ -79,8 +78,6 @@ def origin_ok(origin: str | None, allowed: set[str]) -> bool:
     if origin in allowed:
         return True
     parts = urlsplit(origin)
-    if parts.scheme in EXTENSION_SCHEMES:
-        return True
     return parts.scheme in ("http", "https") and _host_ok(parts.netloc)
 
 

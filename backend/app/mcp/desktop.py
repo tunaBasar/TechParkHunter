@@ -21,8 +21,8 @@ RULES = [
 CV_FORMAT = ("# <başlık satırı>\n<özet paragrafı>\n## Deneyim\n### Unvan | Kurum | Tarih\n- madde\n"
              "## Projeler\n### Ad | Tarih\nTeknoloji: a, b\n- madde\n## Beceriler\n- Grup: a, b\n"
              "## Eğitim\n### Okul | Bölüm | Tarih\nnot")
-APPLY_NOTE = ("Başvuru sayfasını aç, Chrome/Edge eklentisiyle doldur, alanları kontrol et; gönder düğmesine "
-              "sen bas. Başvurunu yapınca uygulamada Başvurdum'a bas.")
+APPLY_NOTE = ("Başvuru sayfasını aç, formu paketteki CV ve bilgilerle doldur, alanları kontrol et; gönder "
+              "düğmesine sen bas. Başvurunu yapınca uygulamada Başvurdum'a bas.")
 MAX_REQ = 12
 MAX_LIFE = 6
 

@@ -150,7 +150,7 @@ def test_local_api_rejects_foreign_origin_and_host(app_client):
     c = app_client
     assert c.get("/api/settings", headers={"Origin": "https://evil.example"}).status_code == 403
     assert c.get("/api/settings", headers={"Origin": "http://127.0.0.1:8765"}).status_code == 200
-    assert c.get("/api/settings", headers={"Origin": "chrome-extension://abcdef"}).status_code == 200
+    assert c.get("/api/settings", headers={"Origin": "chrome-extension://abcdef"}).status_code == 403
     assert c.get("/api/settings", headers={"Host": "evil.example"}).status_code == 403
     assert c.get("/health", headers={"Host": "localhost:8765"}).json()["status"] == "healthy"
 

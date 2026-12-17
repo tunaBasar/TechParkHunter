@@ -123,15 +123,6 @@ test('Faz B: SiteStatus needs_reconnect ve rate_limited', () => {
   expect(S.SiteCheck.parse({ site: 'x', logged_in: null, reason: 'rate_limited', cached: true }).cached).toBe(true);
 });
 
-test('Faz B: kayıtlı cevaplar dizi ya da {items}, kimlik metne çevrilir', () => {
-  expect(S.SavedAnswers.parse([{ id: 3, question: 'q', value: 'v' }])[0].id).toBe('3');
-  expect(S.SavedAnswers.parse({ items: [{ id: 'a', question: 'q', value: 'v' }] })).toHaveLength(1);
-});
-
-test('Faz B: save-url yanıtı', () => {
-  expect(S.SaveUrlResult.parse({ job_id: 12, created: true }).job_id).toBe('12');
-});
-
 test('Activity bilinmeyen kind satırını atlar, eksik alanlarda çökmez', () => {
   const a = S.Activity.parse({ date: '2026-12-09', provider: null, evaluated: 9, items: [
     { kind: 'evaluated', text: 'Claude 9 ilanı değerlendirdi', at: 'x' },

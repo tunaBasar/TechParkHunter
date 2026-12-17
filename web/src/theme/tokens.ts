@@ -1,6 +1,6 @@
 /**
  * Tasarım token'ları: tek kaynak. Gerekçe ve kullanım: docs/design/2026-12-arayuz.md
- * Eklenti aynı değerleri buradan alır; değer değişirse ikisi birlikte değişir.
+ * Uygulamanın tüm renk ve ölçü değerleri buradan gelir.
  */
 
 /** Açık mor: lavanta zemin, beyaz yüzey, koyu lacivert metin, çivit vurgu. Puan ve aşama renkleri anlamını korur. */

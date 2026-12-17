@@ -34,7 +34,7 @@ export default function ClaudeConnect() {
       <Button
         small
         kind={s?.connected ? 'secondary' : 'primary'}
-        icon="extension-puzzle-outline"
+        icon="desktop-outline"
         title="Bağla"
         busy={connect.isPending}
         style={{ alignSelf: 'flex-start' }}

@@ -440,16 +440,6 @@ export const Inbox = z
   .loose();
 export type Inbox = z.infer<typeof Inbox>;
 
-// --- Faz B: kayıtlı cevaplar, paylaşılan adres ---------------------------------
-export const SavedAnswer = z.object({ id: z.union([z.string(), z.number()]).transform(String), question: z.string(), value: z.string() }).loose();
-export type SavedAnswer = z.infer<typeof SavedAnswer>;
-/** Liste düz dizi ya da {items} olarak gelebilir. */
-export const SavedAnswers = z
-  .union([z.array(SavedAnswer), z.object({ items: z.array(SavedAnswer) }).loose()])
-  .transform((v) => (Array.isArray(v) ? v : v.items));
-/** POST /api/jobs/save-url */
-export const SaveUrlResult = z.object({ job_id: z.union([z.string(), z.number()]).transform(String), created: z.boolean().nullish() }).loose();
-export type SaveUrlResult = z.infer<typeof SaveUrlResult>;
 
 const count = () => z.number().nullish().transform((v) => v ?? 0);
 /** POST /api/search/runs, GET /api/search/runs/latest */

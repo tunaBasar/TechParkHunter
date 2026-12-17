@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
 import { requestBlob } from '@/api/client';
 import type { Settings as SettingsT } from '@/api/schemas';
-import ExtensionRow from '@/features/desktop/ExtensionRow';
 import { saveBlob } from '@/lib/cvCache';
 import { errMsg, fmtDateTime, isTime } from '@/lib/format';
 import { useAction, useRefresh } from '@/lib/hooks';
@@ -242,8 +241,6 @@ export default function Settings() {
         <Button title="İçe aktar (.zip)" icon="cloud-upload-outline" busy={busy === 'imp'} onPress={importZip} />
       </Card>
 
-      <SectionTitle>Eklenti</SectionTitle>
-      <ExtensionRow />
       <Txt variant="tiny" muted style={{ textAlign: 'center', marginTop: space.md }}>TechPark Hunter</Txt>
 
     </Screen>

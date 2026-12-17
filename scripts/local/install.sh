@@ -36,18 +36,14 @@ echo "TechParkHunter kurulumu: $ROOT"
 need uv "Kur: curl -LsSf https://astral.sh/uv/install.sh | sh  (sonra terminali yeniden aç)"
 need npm "Node.js 20+ kur (https://nodejs.org ya da paket yöneticin)."
 
-echo "== 1/4 Arka uç bağımlılıkları"
+echo "== 1/3 Arka uç bağımlılıkları"
 run bash -c "cd '$ROOT/backend' && uv sync"
 run bash -c "cd '$ROOT/backend' && uv run playwright install chromium"
 
-echo "== 2/4 Web arayüzü derlemesi (web/dist)"
+echo "== 2/3 Web arayüzü derlemesi (web/dist)"
 run bash -c "cd '$ROOT/web' && npm ci && npx expo export -p web"
 
-echo "== 3/4 Motor bağımlılıkları ve eklenti (extension/.output/*-chrome.zip)"
-run bash -c "cd '$ROOT/engine' && npm ci"
-run bash -c "cd '$ROOT/extension' && npm ci && npm run zip"
-
-echo "== 4/4 Kısayol"
+echo "== 3/3 Kısayol"
 run chmod +x "$LAUNCHER"
 ENTRY="[Desktop Entry]
 Type=Application

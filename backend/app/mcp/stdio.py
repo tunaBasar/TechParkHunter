@@ -36,6 +36,10 @@ async def _prepare() -> None:
     await get_db().init_db()
     await get_job_store().init()
     backups.init_user()
+    # Uygulama hiç açılmadan da çalışsın: sağlayıcı/yönlendirme, Arama Profili ve Hayat Belgesi tabloları.
+    from app.api.routes import core_ai
+
+    core_ai.init()
 
 
 async def serve() -> None:

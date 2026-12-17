@@ -5,11 +5,10 @@ uygular. Bir uç nokta değişecekse koordinatöre haber verilir ve bu dosya
 güncellenir. Tüm uç noktalar `/api` altında, JSON. Yerel masaüstü (2026-12-16): arka uç
 yalnız `127.0.0.1`'de (varsayılan port 8765, doluysa sonraki) çalışır; giriş, belirteç ve
 `Authorization` başlığı YOK, her istek tek yerel kullanıcının (id 1) verisini görür. `Host`
-yerel değilse ya da `Origin` yerel/eklenti kökeni değilse **403**. Hata gövdesi:
+yerel değilse ya da `Origin` yerel köken değilse **403**. Hata gövdesi:
 `{"detail": "Türkçe açıklama"}`. Aynı süreç derlenmiş arayüzü (`web/dist`) sunar: `/api/*`
 dışındaki GET yolları dosya ya da `index.html` (SPA). `/health` →
-`{"status": "healthy", "app": "techparkhunter"}`. `/indir/eklenti.html` kurulum sayfası,
-`/indir/eklenti.zip` en yeni `extension/.output/*-chrome.zip`.
+`{"status": "healthy", "app": "techparkhunter"}`.
 
 ## Giriş ve platform (`platform`)
 
@@ -328,84 +327,13 @@ Zamanlanmış işler: `outreach_drafts` (3 saatte bir, eşik üstü ilanlar), `o
 aralıklı; LinkedIn haftalık limit/uyarı/captcha/giriş duvarında hemen durur, push gider; aynı
 adres/şirkete ikinci mail yazılmaz (outbox geçmişi + kuyruk).
 
-## Faz B: doldurma motoru, URL kaydetme (`backend-b`)
+## Doldurma motoru ve eklenti (kaldırıldı 2026-12-17)
 
-Hepsi kullanıcı kapsamlıdır (belirteçin sahibinin DB'si). Kod: `backend/app/apply/{fill,fill_routes}.py`,
-`backend/app/jobs/save_url.py`. Yeni tablolar (`saved_answers`,
-`easy_apply_approvals`) kullanıcı DB'sinde ilk kullanımda oluşur, göç gerekmez.
-
-### Doldurma
-
-`GET /api/fill/profile` (sır yok; `full_name` türetilmiştir):
-```json
-{"first_name": "Deniz", "middle_name": "", "last_name": "Örnek", "cv_display_name": "", "email": "deniz@ornek.example",
- "phone": "+90 555 000 00 00", "city": "Ankara", "district": "", "postal_code": "06000", "country": "Türkiye", "address": "",
- "linkedin": "linkedin.com/in/deniz-ornek", "github": "", "portfolio": "", "headline": "", "current_company": "",
- "university": "", "degree": "", "graduation_year": "", "pronouns": "", "full_name": "Deniz Örnek"}
-```
-
-`GET /api/jobs/{job_id}/fill-context` (ilan yoksa 404; paket yoksa `packet: null`; `cv_url` CV yoksa `""`):
-```json
-{"job": {"id": "manual_1a2b3c4d5e6f", "title": "Backend Developer", "company": "Örnek Yazılım",
-         "url": "https://jobs.example/1", "apply_url": "https://boards.greenhouse.io/x/jobs/1", "source": "manual"},
- "packet": {"id": "ab12cd34ef56", "status": "ready", "lang": "tr", "cover_letter": "Merhaba, ...",
-            "answers": [{"question": "Maaş beklentiniz", "answer": "Görüşmede konuşalım."}],
-            "cv_url": "/api/packets/ab12cd34ef56/cv.pdf"},
- "saved_answers": [{"id": 1, "question": "Çalışma şekli", "value": "Hibrit"}],
- "easy_apply": {"enabled": false, "remaining_today": 10, "min_interval_sec": 180}}
-```
-
-`POST /api/fill/answers` (en fazla 30 soru, fazlası 422). İstek:
-```json
-{"job_id": "manual_1a2b3c4d5e6f", "url": "https://boards.greenhouse.io/x/jobs/1", "lang": "tr",
- "questions": [{"key": "q1", "label": "Maaş beklentiniz nedir?", "type": "textarea", "required": true},
-               {"key": "q2", "label": "Çalışma şekli", "type": "select", "required": false, "options": ["Ofis", "Hibrit", "Uzaktan"]}]}
-```
-Yanıt (girdi sırası korunur; `source`: `saved` | `packet` | `ai` | `none`):
-```json
-{"answers": [{"key": "q1", "value": "Görüşmede konuşalım.", "source": "packet"},
-             {"key": "q2", "value": "Hibrit", "source": "saved"}]}
-```
-Sıra: kayıtlı cevap (normalize soru anahtarı) -> paket (ön yazı, birebir ya da anahtar sözcükle eşleşen soru) -> yapay zeka
-`answers` görevi (tek çağrı; metin `finalize_text`'ten geçer, dayanaksız/boşalan cevap `null`) -> `none`. Seçenekli soruda değer
-yalnız seçeneklerden biridir (büyük/küçük harf farkı seçeneğin kendi yazımına çevrilir), yoksa `null`. Şifre/TC benzeri sorular ve
-`password`/`file` tipleri her zaman `null` ve yapay zekaya gitmez. Sağlayıcı yok ya da hata: saved/packet dışındakiler `null`, 200.
-
-Kayıtlı cevaplar:
-- `GET /api/fill/saved-answers` -> `[{"id": 1, "question": "Çalışma şekli", "value": "Hibrit"}]`
-- `POST /api/fill/saved-answers {"items": [{"question", "value"}]}` (1-50 öğe; aynı normalize soru anahtarı günceller) -> `ok: true` ile birlikte
-  `{"items": [{"id": 1, "question": "...", "value": "..."}], "rejected": [{"question": "Şifreniz", "reason": "sensitive"}]}`.
-  `reason`: `sensitive` | `empty_question` | `bad_value` | `limit` (en fazla 500 kayıt). Hiçbiri kaydedilemediyse 422.
-- `PATCH /api/fill/saved-answers/{id} {"value"}` -> öğe; `DELETE` -> `{"ok": true}`. Bilinmeyen id (başka kullanıcınınki dahil) 404.
-
-### Gözlenen başvuru
-
-`POST /api/applications/observed`:
-```json
-{"job_id": "manual_1a2b3c4d5e6f", "url": "https://boards.greenhouse.io/x/jobs/1", "company": "Örnek Yazılım",
- "title": "Backend Developer", "ats": "greenhouse", "evidence": "submit_click", "via": "in_app"}
-```
-`evidence`: `submit_click | form_submit | success_text | url_change`; `via`: `in_app` (`easy_apply` kaldırıldı 2026-12-16, 422); `job_id` ya da `url` zorunlu (422).
-İlan bulunamazsa `url`'den kaynağı `observed` olan bir ilan açılır. Yanıt: `{"ok": true, "application_id": 7, "duplicate": false}`;
-aynı iş tekrar gelirse `{"ok": true, "application_id": 7, "duplicate": true}` ve yeni kayıt yok. İş ve paket `applied` olur (paket yoksa
-boş bir paket açılır), başvuru geçmişine yazılır: `channel` = `via` değeri, `notes` = `"in_app; kanıt: submit_click; ats: greenhouse"`.
-
-### Easy Apply
-
-kaldırıldı 2026-12-16 (`/api/easy-apply/*`, ayarlar, `fill-context.easy_apply`). Gönder düğmesine her zaman kullanıcı basar.
-
-### URL kaydetme
-
-`POST /api/jobs/save-url {"url", "title"?, "text"?}` -> `{"job_id": "shared_0123456789ab", "created": true}`. URL normalize edilir (izleme
-parametreleri atılır); aynı URL tekrar gelirse sayfa çekilmez, `created: false`. LinkedIn, Indeed, Kariyer.net, Secretcv sayfaları çekilmez,
-paylaşılan `title`/`text` kullanılır. Diğer herkese açık sayfalar tek GET ile çekilir (10 sn, en çok 2 MB, en çok 3 yönlendirme, özel/yerel
-adresler reddedilir) ve JSON-LD `JobPosting` ayrıştırılır (yoksa okunabilir metin). Paylaşılan başlık/metin sayfadakinin önüne geçer. Sayfa
-okunamadı/çok büyükse paylaşılan başlık ya da metinle kayıt açılır; hiçbiri yoksa 422. Geçersiz şema (`javascript:`, `ftp:`) 422.
-Kaynak `shared`, ATS puanlama hattına normal yoldan girer.
-
-### Oturum tazeleme
-
-kaldırıldı 2026-12-16 (`session_refresh` işi ve `/api/live/*`).
+Chrome/Edge eklentisi ve form doldurma motoru kaldırıldı. Şu uçlar yok (404/405): `GET /api/fill/profile`,
+`GET /api/jobs/{job_id}/fill-context`, `POST /api/fill/answers`, `/api/fill/saved-answers*`,
+`POST /api/applications/observed`, `POST /api/jobs/save-url`, `/indir/eklenti.html|zip`. Kullanıcı DB'sindeki
+eski `saved_answers` tablosu ve ilanlardaki `ai_eval.form_location` verisi silinmez; form sinyali kararda
+kullanılmaya devam eder, yenisi yazılmaz. `chrome-extension://` kökeninden gelen istekler 403 alır.
 
 ## Faz C: ilan arama ve başvuru aşamaları (`backend-c`)
 
