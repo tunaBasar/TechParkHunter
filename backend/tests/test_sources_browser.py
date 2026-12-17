@@ -170,8 +170,8 @@ def test_file_lock_allows_single_user(tmp_path):
         fd = await browser._acquire_file_lock(lock, 1)
         with pytest.raises(browser.BrowserBusy):
             await browser._acquire_file_lock(lock, 0.6)
-        import fcntl, os
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        import os
+        browser._unlock(fd)
         os.close(fd)
         fd2 = await browser._acquire_file_lock(lock, 1)
         os.close(fd2)

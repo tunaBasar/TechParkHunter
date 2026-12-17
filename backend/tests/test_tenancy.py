@@ -117,7 +117,7 @@ def test_no_context_access_raises(multiuser):
     with tenancy.use_user(7):
         assert settings.DATABASE_URL == str(multiuser / "users" / "7" / "tph.db")
         assert settings.BROWSER_PROFILE_DIR == str(multiuser / "users" / "7" / "browser_profile")
-        assert settings.CV_INVENTORY_PATH.endswith("users/7/profile/cv_inventory.yaml")
+        assert Path(settings.CV_INVENTORY_PATH).parts[-4:] == ("users", "7", "profile", "cv_inventory.yaml")
         assert platform_db.default_data_dir() == multiuser / "users" / "7"
 
 

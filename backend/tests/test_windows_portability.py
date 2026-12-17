@@ -38,6 +38,7 @@ def test_build_argv_posix_unchanged(monkeypatch):
 
 
 def test_detach_kwargs(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
     assert app_api._detach_kwargs() == {"start_new_session": True}
     monkeypatch.setattr(sys, "platform", "win32")
     for n, v in (("CREATE_NEW_PROCESS_GROUP", 1), ("DETACHED_PROCESS", 8),

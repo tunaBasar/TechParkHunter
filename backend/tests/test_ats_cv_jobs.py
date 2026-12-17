@@ -165,7 +165,7 @@ def test_tailored_score_is_not_lower_than_base():
     assert tailored.score >= base.score
 
 
-@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext yok")
+@pytest.mark.skipif(shutil.which("pdftotext") is None or shutil.which("pdfinfo") is None, reason="poppler (pdftotext/pdfinfo) yok")
 def test_rendered_pdf_is_one_page_and_ats_readable(tmp_path):
     from app.cv.render import render_pdf
 

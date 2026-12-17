@@ -533,6 +533,7 @@ def test_upload_cv_from_local_path(env, tmp_path, monkeypatch):
 
     # ~ genişler
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     assert call(env, "upload_cv", {"file_path": "~/Deniz_CV.pdf"})["ok"]
 
 
@@ -706,7 +707,7 @@ def test_bridge_starts_backend_without_window_when_closed(monkeypatch, tmp_path)
     monkeypatch.setattr(bridge.subprocess, "Popen", fake_popen)
     assert bridge.app_url() == "http://127.0.0.1:8766"
     assert started["args"][1:] == ["-m", "app.serve"]
-    assert started["start_new_session"] is True and started["stdin"] == bridge.subprocess.DEVNULL
+    assert started.get("start_new_session") is (sys.platform != "win32") and started["stdin"] == bridge.subprocess.DEVNULL
     # stdout MCP protokolü: alt sürecin çıktısı günlüğe gider.
     assert started["stdout"] is not None and started["stdout"] is started["stderr"]
     with pytest.raises(RuntimeError):

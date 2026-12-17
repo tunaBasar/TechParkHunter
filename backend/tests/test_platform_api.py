@@ -220,7 +220,7 @@ def test_backup_excludes_and_prunes(tmp_path):
     (data / "browser_profile" / "cookies").write_text("x")
     (data / "backups" / "auto").mkdir(parents=True)
     (data / "keep.txt").write_text("k")
-    (data / "secret.key").write_text("sır")
+    (data / "secret.key").write_text("sır", encoding="utf-8")
     db = tmp_path / "x.db"
     sqlite3.connect(db).executescript("create table t(a); insert into t values (1);")
     out = backup.make_backup(tmp_path / "out", str(db), data)

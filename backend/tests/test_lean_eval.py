@@ -221,9 +221,10 @@ def test_measure_chars_per_job_old_vs_new(le, capsys):
     fresh = sum(len(c["prompt"]) for c in le.calls) + len(le.calls[0]["system"])
     old_avg, new_avg, fresh_avg = old / 10, new / 10, fresh / 10
     with capsys.disabled():
-        print(f"\n[ölçüm] 10 ilan: eski {old_avg:.0f} kr/ilan, 10 çağrı; yeni {new_avg:.0f} kr/ilan, "
+        line = (f"\n[ölçüm] 10 ilan: eski {old_avg:.0f} kr/ilan, 10 çağrı; yeni {new_avg:.0f} kr/ilan, "
               f"{stats['calls']} çağrı (-%{100 * (1 - new_avg / old_avg):.0f}); önbellekli sistemle "
               f"yeni gönderilen {fresh_avg:.0f} kr/ilan (-%{100 * (1 - fresh_avg / old_avg):.0f})")
+        print(line.encode("ascii", "replace").decode("ascii"))
     assert stats["calls"] == 2 and new_avg < old_avg
 
 

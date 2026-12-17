@@ -17,8 +17,9 @@ import shutil
 import sqlite3
 import tarfile
 import tempfile
+from contextlib import closing
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 LOCAL_USER_ID = 1
 SKIP_NAMES = {"browser_profile", "browser_profile.lock", "migration_backup", "MIGRATED.json", "backups",
@@ -118,6 +119,32 @@ def backup_existing(root: Path) -> Path | None:
     return dst
 
 
+_SERVER_PREFIX = PurePosixPath("/app/data")
+
+
+def _server_relative(old: str, root: Path):
+    """Kayıtlı CV yolunu köke göreli yola çevirir. Sunucu yolları POSIX'tir (her platformda
+    PurePosixPath ile okunur); yerel mutlak yollar platformun kendi yoluyla. Güvensizse None."""
+    if "\\" in old or PureWindowsPath(old).drive:
+        local = Path(old)  # yerel Windows yolu
+        if ".." in local.parts:
+            return None
+        if local.is_absolute() and local.is_relative_to(root):
+            return local.relative_to(root)
+        return None
+    posix = PurePosixPath(old)
+    if ".." in posix.parts:
+        return None
+    if posix.is_absolute():
+        if posix.is_relative_to(_SERVER_PREFIX):
+            return Path(*posix.relative_to(_SERVER_PREFIX).parts)
+        local = Path(old)
+        if local.is_absolute() and local.is_relative_to(root):
+            return local.relative_to(root)
+        return None
+    return Path(*posix.parts)
+
+
 def remap_cv_paths(root: Path) -> dict[str, int]:
     """Taşınan yerel DB'deki CV yollarını düzeltir, PDF içeriğini okumaz.
 
@@ -132,7 +159,7 @@ def remap_cv_paths(root: Path) -> dict[str, int]:
             return counts
     except (OSError, RuntimeError):
         return counts
-    with sqlite3.connect(db) as conn:
+    with closing(sqlite3.connect(db)) as conn:
         for table in counts:
             columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
             if "cv_path" not in columns:
@@ -141,18 +168,9 @@ def remap_cv_paths(root: Path) -> dict[str, int]:
             for (old,) in rows:
                 if not isinstance(old, str) or not old or "\x00" in old:
                     continue
-                path = Path(old)
-                if ".." in path.parts:
+                relative = _server_relative(old, root)
+                if relative is None:
                     continue
-                if path.is_absolute():
-                    if path.is_relative_to(root):
-                        relative = path.relative_to(root)
-                    elif path.is_relative_to(Path("/app/data")):
-                        relative = path.relative_to(Path("/app/data"))
-                    else:
-                        continue
-                else:
-                    relative = path
                 try:
                     target = (root / relative).resolve()
                     if not target.is_relative_to(root) or not target.is_file():
@@ -163,6 +181,7 @@ def remap_cv_paths(root: Path) -> dict[str, int]:
                 if new != old:
                     cursor = conn.execute(f"UPDATE {table} SET cv_path=? WHERE cv_path=?", (new, old))
                     counts[table] += cursor.rowcount
+        conn.commit()
     return counts
 
 
@@ -199,7 +218,7 @@ def import_server_backup(archive: Path, root: Path) -> dict:
         if not (src_user / "tph.db").is_file():
             raise ImportErrorTPH("Kullanıcı veritabanı (tph.db) yok.")
         try:
-            with sqlite3.connect(f"file:{src_user / 'tph.db'}?mode=ro", uri=True) as c:
+            with closing(sqlite3.connect(f"file:{src_user / 'tph.db'}?mode=ro", uri=True)) as c:
                 if c.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                     raise ImportErrorTPH("Kullanıcı veritabanı bozuk.")
         except sqlite3.Error:

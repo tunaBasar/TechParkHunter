@@ -1,3 +1,4 @@
+import sys
 import os
 import sqlite3
 import stat
@@ -15,7 +16,8 @@ def test_secret_roundtrip_and_encrypted(tmp_path, monkeypatch):
     assert s.names() == ["api"]
     raw = sqlite3.connect(db).execute("select value_enc from secrets").fetchone()[0]
     assert b"sk-super-secret" not in bytes(raw)
-    assert stat.S_IMODE(os.stat(tmp_path / "secret.key").st_mode) == 0o600
+    if sys.platform != "win32":
+        assert stat.S_IMODE(os.stat(tmp_path / "secret.key").st_mode) == 0o600
     # aynı anahtar dosyasıyla yeniden açılır
     assert SecretStore(db_path=db, key_path=tmp_path / "secret.key").get("api") == "sk-super-secret"
     s.delete("api")

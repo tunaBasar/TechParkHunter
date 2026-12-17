@@ -7,6 +7,7 @@ import asyncio
 import io
 import socket
 import sqlite3
+from contextlib import closing
 import sys
 import tarfile
 import zipfile
@@ -346,10 +347,10 @@ def test_server_backup_import_roundtrip(local_root, tmp_path, monkeypatch):
     for junk in (u / "browser_profile", u / "browser_profile.lock", local_root / "migration_backup",
                  local_root / "MIGRATED.json", local_root / "setup_code.txt"):
         assert not junk.exists(), junk
-    with sqlite3.connect(local_root / "shared.db") as sh:
+    with closing(sqlite3.connect(local_root / "shared.db")) as sh:
         assert [r[0] for r in sh.execute("SELECT id FROM users")] == [1]
         assert sh.execute("SELECT COUNT(*) FROM auth_tokens").fetchone()[0] == 0
-    with sqlite3.connect(u / "tph.db") as db:
+    with closing(sqlite3.connect(u / "tph.db")) as db:
         assert db.execute("SELECT COUNT(*) FROM secrets").fetchone()[0] == 0
     # taşınan veriyle uygulama açılır
     with TestClient(app) as c:
