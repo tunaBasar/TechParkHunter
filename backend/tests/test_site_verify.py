@@ -304,3 +304,16 @@ def test_scan_verifies_guess_and_skips_email_from_unverified_site(client, monkey
     assert sp["website_source"] == "domain_guess" and companies.is_unverified(sp) and not sp["contact_email"]
     assert nx["website_verified"] == 1 and nx["contact_email"] == "info@nexage.ai"
     assert ls["website_source"] == "list" and ls["website_verified"] == 1 and ls["contact_email"]
+
+
+def test_brand_first_scoring_and_phone_area_codes():
+    """Marka başlıkta, faaliyet kelimesi eksik: düşmez. Telefon alan kodu şehir kanıtıdır."""
+    izmir = _page("Örnekvizyon | Görüntü işleme", "Sağlıkta yapay zekâ. Tel: 0 (232) 555 12 34")
+    r = verify.score_pages([izmir], {"name": "ÖRNEKVİZYON SAĞLIK BİYOMEDİKAL TEKNOLOJİLERİ A.Ş."}, DEPARK)
+    assert r["verified"] and any("İzmir" in x for x in r["reasons"]), r
+    other = _page("Örnekvizyon", "Bize ulaşın: +90 212 555 12 34")
+    r = verify.score_pages([other], {"name": "Örnekvizyon Yazılım"}, DEPARK)
+    assert not r["verified"] and any("İstanbul" in x for x in r["reasons"]), r
+    # Şehir adı marka sayılmaz: "İzmir" geçen her İzmir sitesi eşleşmesin
+    assert verify.name_tokens("İZMİR KARTAL YAZILIM A.Ş.") == ["kartal"]
+    assert verify.phone_cities("Tel 0532 111 22 33, 0850 111 22 33, 0262 111 22 33") == ["Kocaeli"]

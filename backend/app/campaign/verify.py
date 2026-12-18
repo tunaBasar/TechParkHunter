@@ -37,6 +37,16 @@ GENERIC = {
     "ur", "urge", "yapay", "zeka", "ai", "elektronik", "otomasyon", "cozumleri", "cozumler", "cozum",
     "bilgi", "teknik", "endustri", "endustriyel", "grup", "holding", "ithalat", "ihracat", "pazarlama",
     "uretim", "imalat", "egitim", "yatirim", "proje", "projeleri", "merkezi", "ic", "dis",
+    # faaliyet alanı kelimeleri: firmayı değil işi anlatır
+    "bilgisayar", "donanim", "musavirlik", "saglik", "sube", "subesi", "analiz", "medikal", "enerji",
+    "savunma", "havacilik", "uzay", "otomotiv", "makine", "makina", "kimya", "gida", "tarim", "ilac",
+    "biyoteknoloji", "telekom", "telekomunikasyon", "iletisim", "haberlesme", "elektrik", "mekanik",
+    "mekatronik", "robotik", "siber", "guvenlik", "bulut", "veri", "yonetim", "insaat", "mimarlik", "tasarim",
+    "medya", "reklam", "oyun", "laboratuvar", "laboratuvari", "akilli", "smart", "solutions", "solution",
+    "bilimsel", "akademi", "turizm", "lojistik", "finans", "sigorta", "organizasyon", "yayincilik",
+    "uluslararasi", "international", "global", "group", "company", "servis", "hizmetler", "urunleri",
+    "malzeme", "malzemeleri", "cihaz", "cihazlari", "ekipman", "ekipmanlari", "kontrol", "olcum",
+    "network", "networks", "web", "mobil", "mobile", "internet", "online", "data", "cloud",
 }
 
 # Park adı içinde konum sayılmayan kelimeler.
@@ -83,6 +93,21 @@ _DISTRICTS = {"Beylikdüzü": "İstanbul", "Esenyurt": "İstanbul", "Maslak": "�
               "Gölcük": "Kocaeli", "İzmit": "Kocaeli", "Nilüfer": "Bursa"}
 CITY_NAMES: dict[str, str] = {fold_lower(p): p for p in _PROVINCES}
 CITY_NAMES.update({fold_lower(d): c for d, c in _DISTRICTS.items()})
+
+# Sabit hat alan kodları: adres yazılmamış sitelerde telefon şehri gösterir (cep, 850 ve 444 sayılmaz).
+AREA_CODES = {
+    "212": "İstanbul", "216": "İstanbul", "312": "Ankara", "232": "İzmir", "262": "Kocaeli", "224": "Bursa",
+    "242": "Antalya", "266": "Balıkesir", "286": "Çanakkale", "246": "Isparta", "370": "Karabük", "332": "Konya",
+    "252": "Muğla", "284": "Edirne", "272": "Afyonkarahisar", "222": "Eskişehir", "322": "Adana",
+    "342": "Gaziantep", "352": "Kayseri", "362": "Samsun", "462": "Trabzon", "258": "Denizli", "236": "Manisa",
+    "264": "Sakarya", "282": "Tekirdağ", "324": "Mersin", "412": "Diyarbakır", "442": "Erzurum", "226": "Yalova",
+    "228": "Bilecik", "274": "Kütahya", "276": "Uşak", "248": "Burdur", "256": "Aydın", "380": "Düzce",
+}
+_PHONE = re.compile(r"(?:\+\s?90|\b0)[\s\-.(]*(\d{3})[\s\-.)]*\d{3}[\s\-.]*\d{2}[\s\-.]*\d{2}\b")
+
+
+def phone_cities(text: str) -> list[str]:
+    return list(dict.fromkeys(AREA_CODES[c] for c in _PHONE.findall(text or "") if c in AREA_CODES))
 
 SPAM_TERMS = ("casino", "kumar", "bahis", "canli bahis", "poker", "rulet", "jackpot", "deneme bonusu",
               "slot oyun", "betting", "sportsbook", "sweet bonanza", "free spins", "escort", "viagra", "cialis")
@@ -180,10 +205,13 @@ def info_links(html: str, base: str, limit: int = 2) -> list[str]:
 # ---- puanlama ----
 
 def name_tokens(name: str) -> list[str]:
-    """Unvanın ayırt edici kelimeleri (genel ve hukuki kelimeler hariç)."""
+    """Unvanın ayırt edici kelimeleri (genel ve hukuki kelimeler hariç). İlki marka sayılır; şehir adları
+    başka kelime varsa çıkarılır (İzmir'deki her site "izmir" içerir)."""
     words = re.split(r"[^a-z0-9]+", fold_lower(name))
     out = [w for w in words if len(w) >= 2 and w not in GENERIC and not w.isdigit()]
-    return list(dict.fromkeys(out))
+    out = list(dict.fromkeys(out))
+    no_city = [w for w in out if w not in CITY_NAMES]
+    return no_city or out
 
 
 def _norm(text: str) -> str:
@@ -231,6 +259,8 @@ def score_pages(pages: list[str], company: dict, park: dict | None = None) -> di
     toks = name_tokens(company.get("name") or "")
     score = 0.0
     if toks:
+        # Marka (ilk ayırt edici kelime) asıl kanıttır; geri kalanı eksikse az düşer. Tümü sırayla
+        # bitişik ya da yan yana geçiyorsa (UniqueID, Time Reactor) küçük bir artı.
         joined = "".join(toks)
         compact_strong, compact_any = strong.replace(" ", ""), anyw.replace(" ", "")
         if len(toks) > 1 and joined in compact_strong:
@@ -240,8 +270,14 @@ def score_pages(pages: list[str], company: dict, park: dict | None = None) -> di
         else:
             found_a = {t for t in toks if _has(anyw, t)}
             found_s = {t for t in toks if _has(strong, t)}
+        brand, rest = toks[0], toks[1:]
         cov_a, cov_s = len(found_a) / len(toks), len(found_s) / len(toks)
-        score += 0.35 * cov_a + 0.25 * cov_s
+        if brand in found_a:
+            score += 0.35 + (0.25 if brand in found_s else 0.0)
+            if rest:
+                score -= 0.1 * sum(t not in found_a for t in rest) / len(rest)
+        else:
+            score += 0.2 * cov_a  # marka yok, yalnız ikincil kelimeler: zayıf
         if len(toks) > 1 and cov_a == 1 and (_has(anyw, " ".join(toks)) or joined in compact_any):
             score += 0.1
         if cov_a == 0:
@@ -253,10 +289,14 @@ def score_pages(pages: list[str], company: dict, park: dict | None = None) -> di
     else:
         reasons.append("Unvanda ayırt edici kelime yok")
 
-    loc = _norm(" ".join(p["address"] + " " + p["body"] + " " + p["strong"] for p in parts))
+    loc_raw = " ".join(p["address"] + " " + p["body"] + " " + p["strong"] for p in parts)
+    loc = _norm(loc_raw)
+    phones = phone_cities(loc_raw)
     p_strong, p_weak = park_places(park)
     hit_park = next((w for w in p_strong if _has(loc, w)), None)
     hit_city = next((w for w in p_weak if _has(loc, w)), None)
+    if not hit_city and park.get("city") and park["city"] in phones:
+        hit_city = fold_lower(park["city"])
     if hit_park:
         score += 0.3
         reasons.append(f"Adres teknoparkla uyuşuyor: {hit_park}")
@@ -266,9 +306,9 @@ def score_pages(pages: list[str], company: dict, park: dict | None = None) -> di
     else:
         city = fold_lower(park.get("city") or "")
         others = [c for c in CITY_NAMES if c != city and CITY_NAMES[c] != (park.get("city") or "") and _has(loc, c)]
-        if others:
+        shown = list(dict.fromkeys([CITY_NAMES[c] for c in others] + [p for p in phones if p != park.get("city")]))
+        if shown:
             score -= 0.3
-            shown = list(dict.fromkeys(CITY_NAMES[c] for c in others))
             reasons.append("Adres başka şehirde: " + ", ".join(shown[:3]))
         elif park:
             reasons.append("Adres bulunamadı")
