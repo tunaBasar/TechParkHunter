@@ -32,6 +32,7 @@ POLICY: list[tuple[str, str, str]] = [
     (r".*", r"/api/ai/send-email", "Gönderim kullanıcının: uygulamada onaylanır."),
     (r".*", r"/api/queue/approve", "Onay (ve ardından gönderim) kullanıcının: uygulamada onaylanır."),
     (r".*", r"/api/queue/linkedin/resume", "Gönderimi sürdürmek kullanıcının işi."),
+    (r".*", r"/api/queue/retry-now", "Gönderimi yeniden başlatmak kullanıcının işi."),
     (r"PUT|POST|PATCH|DELETE", r"/api/secrets(/.*)?", "Sırlar ve anahtarlar yapay zekadan geçmez: uygulamaya kendin gir."),
     (r"POST", r"/api/ai/providers", "Sağlayıcı anahtarı yapay zekadan geçmez: uygulamada Sağlayıcılar'dan ekle."),
     (r".*", r"/api/(export|import)", "Tüm veriyi dışa/içe aktarma uygulamadan yapılır."),

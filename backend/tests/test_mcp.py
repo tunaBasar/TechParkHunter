@@ -590,7 +590,8 @@ def test_applicant_info_update_merges_and_refuses_sensitive(env):
 from app.mcp import app_api as bridge  # noqa: E402
 
 BLOCKED = [("POST", "/api/ai/send-email"), ("POST", "/api/queue/approve"), ("POST", "/api/queue/approve/"),
-           ("POST", "/api/queue/linkedin/resume"), ("PUT", "/api/secrets/gmail_app_password"),
+           ("POST", "/api/queue/linkedin/resume"), ("POST", "/api/queue/retry-now"),
+           ("PUT", "/api/secrets/gmail_app_password"),
            ("DELETE", "/api/secrets/x"), ("POST", "/api/ai/providers"), ("GET", "/api/export"),
            ("POST", "/api/import"),
            ("POST", "/api/outreach/send-all"), ("POST", "/api/jobs/1/submit"), ("GET", "/api/queue/approve?x=1")]

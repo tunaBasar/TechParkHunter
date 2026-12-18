@@ -37,6 +37,13 @@ async def queue_progress():
     return sender.progress()
 
 
+@router.post("/queue/retry-now")
+async def queue_retry_now():
+    """Kullanıcının düğmesi: Gmail'e ulaşılamadığı için bekleyen onaylı mailleri hemen yeniden dener."""
+    sender.retry_now()
+    return sender.progress()
+
+
 class ApproveBody(BaseModel):
     ids: list[int]
 
@@ -287,7 +294,9 @@ async def inbox_check():
 # ---- kurulum ----
 
 async def _scheduled_send():
-    await sender.run_queue()
+    # Arka planda başlar; uzun gönderim turu zamanlayıcının diğer işlerini (gelen kutusu, arama) bekletmez.
+    if sender.retry_due():
+        sender.kick()
 
 
 async def _scheduled_inbox():
@@ -303,5 +312,6 @@ def init() -> None:
     for it in store.list_items(statuses=("sending",)):
         store.transition(it["id"], "sending", "failed", extra={"error": "Gönderim yarıda kesildi; gönderilip gönderilmediğini kontrol edin."})
     # Taslak üretimi (yapay zeka) zamanlanmış çalışmaz; kullanıcı istediğinde uçtan başlatılır.
-    scheduler.register_job("outreach_send", _scheduled_send, interval=600)
+    # Dakikada bir bakılır; onaylı öğe yoksa, sınır dolduysa ya da yeniden deneme zamanı gelmediyse iş yapmaz.
+    scheduler.register_job("outreach_send", _scheduled_send, interval=60)
     scheduler.register_job("outreach_inbox", _scheduled_inbox, interval=900)

@@ -31,7 +31,19 @@ class EmailServiceError(Exception):
 
 
 class EmailNotSentError(EmailServiceError):
-    """Bağlantı, TLS ya da giriş aşamasında kesildi: mail sunucuya hiç iletilmedi, tekrar denemek güvenli."""
+    """Bağlantı, TLS ya da giriş aşamasında kesildi: mail sunucuya hiç iletilmedi, tekrar denemek güvenli.
+    Mesaj kullanıcıya gösterilecek kısa nedendir; ayrıntı günlüğe yazılır."""
+
+
+def connect_error_text(exc: BaseException) -> str:
+    """Bağlantı aşaması hatasının kullanıcıya gösterilecek kısa Türkçe nedeni."""
+    t = str(exc).lower()
+    if any(k in t for k in ("name resolution", "name or service", "nodename", "getaddrinfo",
+                            "network is unreachable", "no route", "connection refused")):
+        return "İnternet bağlantısı yok ya da Gmail'e ulaşılamıyor."
+    if isinstance(exc, SMTPTimeoutError) or "timed out" in t or "timeout" in t:
+        return "Gmail'e bağlanırken zaman aşımı oldu. Bağlantı yavaş ya da yok."
+    return "Gmail bağlantıyı kesti. Sorun sürerse Gmail uygulama şifresini kontrol et."
 
 
 class EmailService:
@@ -82,9 +94,7 @@ class EmailService:
                 raise
             except (SMTPException, OSError) as exc:
                 logger.error(f"Gmail SMTP bağlantı hatası (mail iletilmedi): {exc}")
-                raise EmailNotSentError(
-                    f"Gmail SMTP bağlantısı kurulamadı, mail gönderilmedi: {exc}"
-                ) from exc
+                raise EmailNotSentError(connect_error_text(exc)) from exc
             # 2. aşama: iletim. Burada kopan mail iletilmiş olabilir, tekrar denenmez.
             await client.send_message(message)
         except EmailNotSentError:

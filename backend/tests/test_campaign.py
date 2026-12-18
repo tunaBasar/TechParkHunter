@@ -900,3 +900,74 @@ def test_email_service_separates_connect_and_transmit_failures(monkeypatch):
     FakeClient.fail_at = ""
     asyncio.run(svc.send_email("ik@firma.example.com", "s", "b"))
     assert FakeClient.instances[-1].sent == 1 and not FakeClient.instances[-1].is_connected
+
+
+def test_smtp_retry_state_backoff_progress_and_retry_now(tmp_path, monkeypatch):
+    """Gmail'e ulaşılamazsa durum saklanır, artan aralıkla yeniden denenir, progress'te görünür; başarıda temizlenir."""
+    from datetime import datetime
+
+    from app.email.service import EmailNotSentError, connect_error_text
+    from app.outreach import routes, sender, store
+    from app.platform import applications as apps
+    from app.platform.db import set_db_path
+    from app.platform.settings import set_setting
+
+    assert connect_error_text(OSError("[Errno -3] Temporary failure in name resolution")).startswith("İnternet bağlantısı yok")
+    set_db_path(str(tmp_path / "t.db"))
+    try:
+        store.init()
+        apps.init()
+        set_setting("daily_email_limit", 50)
+        ids = []
+        for i in range(2):
+            iid = store.create_item({"type": "email", "to_addr": f"ik@firma{i}.example.com", "subject": "s",
+                                     "body": "b", "company": f"Firma{i}", "company_key": f"firma{i}",
+                                     "campaign": "zz"})
+            store.transition(iid, "draft", "approved")
+            ids.append(iid)
+
+        class Svc:
+            is_configured = True
+            down = True
+            sent: list = []
+
+            async def send_email(self, to, *a, **k):
+                if self.down:
+                    raise EmailNotSentError("İnternet bağlantısı yok ya da Gmail'e ulaşılamıyor. (name resolution)")
+                self.sent.append(to)
+
+        async def no_sleep(s):
+            pass
+
+        svc = Svc()
+        assert sender.progress()["email_retry"] is None and sender.retry_due()
+        asyncio.run(sender.run_queue(sleep=no_sleep, email_service=svc, outbox_dir=tmp_path / "ob"))
+        r1 = sender.email_retry()
+        assert r1["attempts"] == 1 and "İnternet" in r1["error"] and not sender.retry_due()
+        gap1 = datetime.fromisoformat(r1["next_attempt_at"]) - datetime.fromisoformat(r1["last_attempt_at"])
+        asyncio.run(sender.run_queue(sleep=no_sleep, email_service=svc, outbox_dir=tmp_path / "ob"))
+        r2 = sender.email_retry()
+        gap2 = datetime.fromisoformat(r2["next_attempt_at"]) - datetime.fromisoformat(r2["last_attempt_at"])
+        assert r2["attempts"] == 2 and r2["since"] == r1["since"] and gap2 > gap1  # artan bekleme
+        p = sender.progress()
+        assert p["email_retry"]["attempts"] == 2 and p["next_send_at"] == r2["next_attempt_at"]
+        assert [store.get(i)["status"] for i in ids] == ["approved", "approved"]
+
+        # Zamanlanmış tur bekleme dolmadan başlatmaz; kullanıcının "Şimdi tekrar dene"si başlatır.
+        kicks = []
+        monkeypatch.setattr(sender, "kick", lambda: kicks.append(1))
+        asyncio.run(routes._scheduled_send())
+        assert kicks == []
+        sender.retry_now()
+        assert kicks == [1] and sender.retry_due()
+        asyncio.run(routes._scheduled_send())
+        assert kicks == [1, 1]
+
+        svc.down = False
+        asyncio.run(sender.run_queue(sleep=no_sleep, email_service=svc, outbox_dir=tmp_path / "ob"))
+        assert sender.email_retry() is None and len(svc.sent) == 2
+        p = sender.progress()
+        assert p["email_retry"] is None and p["last_sent_at"] and p["queued"] == 0
+        assert store.get(ids[0])["error"] == ""
+    finally:
+        set_db_path(None)

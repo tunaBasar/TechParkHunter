@@ -4,7 +4,7 @@ import { READABLE, useWide } from '@/lib/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
-import type { QueueItem } from '@/api/schemas';
+import type { QueueItem, QueueProgress } from '@/api/schemas';
 import { fmtDateTime } from '@/lib/format';
 import { useAction, useRefresh } from '@/lib/hooks';
 import { space, useTheme } from '@/theme';
@@ -59,6 +59,17 @@ function ProgressBar({ value, max }: { value: number; max: number }) {
   );
 }
 
+export function EmailRetryNotice({ retry, busy, onRetry }: { retry: NonNullable<QueueProgress['email_retry']>; busy?: boolean; onRetry: () => void }) {
+  const next = fmtDateTime(retry.next_attempt_at);
+  const last = fmtDateTime(retry.last_attempt_at);
+  const text = `Mail gönderilemedi: ${retry.error}${next ? ` ${next} tekrar denenecek.` : ''}${retry.attempts ? ` (${retry.attempts}. deneme${last ? `, son deneme ${last}` : ''})` : ''}`;
+  return (
+    <Notice kind="warn" action={<Button small title="Şimdi tekrar dene" busy={busy} onPress={onRetry} />}>
+      {text}
+    </Notice>
+  );
+}
+
 export function QueueCard({ r, selected, onToggle, onEdit, onRemove, onUnapprove, onHumanize, onRevert, humanizing }: { r: QueueItem; selected: boolean; onToggle: () => void; onEdit: () => void; onRemove: () => void; onUnapprove: () => void; onHumanize?: () => void; onRevert?: () => void; humanizing?: boolean }) {
   const editable = isEditable(r);
   const [label, tone] = STATUS[r.status] ?? [r.status, 'skip'];
@@ -95,7 +106,7 @@ export function QueueCard({ r, selected, onToggle, onEdit, onRemove, onUnapprove
           {r.can_revert ? <Button small title="Geri al" icon="arrow-undo-outline" onPress={() => onRevert?.()} /> : null}
         </Row>
       ) : null}
-      {r.error ? <Notice kind="err">{r.error}</Notice> : null}
+      {r.error ? <Notice kind={r.status === 'approved' || r.status === 'sending' ? 'warn' : 'err'}>{r.status === 'approved' || r.status === 'sending' ? `Bekliyor: ${r.error}` : r.error}</Notice> : null}
       {r.warnings.map((w) => (
         <Notice key={w} kind="warn">
           {w}
@@ -131,7 +142,7 @@ export default function Queue() {
   const prog = useQuery({
     queryKey: ['queue', 'progress'],
     queryFn: api.queue.progress,
-    refetchInterval: (q) => (q.state.data && (q.state.data.queued > 0 || q.state.data.running) ? 5000 : false),
+    refetchInterval: (q) => (q.state.data && (q.state.data.queued > 0 || q.state.data.running || q.state.data.email_retry) ? 5000 : false),
   });
   const p = prog.data;
   const active = !!p && (p.queued > 0 || p.running);
@@ -190,6 +201,10 @@ export default function Queue() {
     setReview({ key: Date.now(), entries });
   };
   const revert = useAction((r: QueueItem) => api.queue.revert(r.id), { ok: 'Önceki metne dönüldü.', invalidate: inv });
+  const retryNow = useAction(() => api.queue.retryNow(), {
+    invalidate: inv,
+    onSuccess: (res) => qc.setQueryData(['queue', 'progress'], res),
+  });
   const resume = useAction(() => api.queue.resumeLinkedin(), { ok: 'LinkedIn gönderimi yeniden açıldı.', invalidate: inv });
 
   const editor = (
@@ -240,10 +255,13 @@ export default function Queue() {
       {p?.note_quota_exhausted && type === 'linkedin_invite' ? (
         <Notice kind="warn">LinkedIn not hakkı bitti. Taslakta "Notsuz gönder"i aç.</Notice>
       ) : null}
+      {type === 'email' && p?.email_retry ? <EmailRetryNotice retry={p.email_retry} busy={retryNow.isPending} onRetry={() => retryNow.mutate(undefined)} /> : null}
       {active && p && p.total > 0 ? (
         <Stack gap={space.sm}>
           <Txt variant="small" weight="600">{`Gönderim sürüyor: ${p.sent} / ${p.total}`}</Txt>
           <ProgressBar value={p.sent} max={p.total} />
+          {!p.email_retry && p.next_send_at ? <Txt variant="tiny" muted>{`Sıradaki mail yaklaşık ${fmtDateTime(p.next_send_at)}`}</Txt> : null}
+          {!p.email_retry && p.last_sent_at ? <Txt variant="tiny" muted>{`Son gönderim ${fmtDateTime(p.last_sent_at)}`}</Txt> : null}
         </Stack>
       ) : null}
       <Row>

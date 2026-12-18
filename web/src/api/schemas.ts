@@ -422,6 +422,13 @@ export const QueueProgress = z.object({
   linkedin_pause: z.object({ reason: str(), message: str(), until: str() }).loose().nullish(),
   note_quota_exhausted: bool(),
   login_wall: bool(),
+  email_retry: z
+    .object({ error: str(), since: str(), last_attempt_at: str(), next_attempt_at: str(), attempts: z.number().nullish().transform((v) => v ?? 0) })
+    .loose()
+    .nullish()
+    .transform((v) => v ?? null),
+  next_send_at: str(),
+  last_sent_at: str(),
 });
 export type QueueProgress = z.infer<typeof QueueProgress>;
 export const ApproveResult = z.object({

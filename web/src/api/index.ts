@@ -137,6 +137,7 @@ export const api = {
     remove: (id: number) => request('DELETE', `/queue/${id}`, S.Ok),
     approve: (ids: number[]) => send('POST', '/queue/approve', S.ApproveResult, { ids }),
     progress: () => get('/queue/progress', S.QueueProgress),
+    retryNow: () => send('POST', '/queue/retry-now', S.QueueProgress),
     resumeLinkedin: () => send('POST', '/queue/linkedin/resume', S.Ok),
   },
   outreach: {

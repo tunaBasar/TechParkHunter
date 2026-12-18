@@ -174,3 +174,20 @@ test('HumanizeResult ve ayarlar', () => {
   expect(S.HumanizeSettings.parse({ prompt: 'p', default_prompt: 'd', custom: false })).toMatchObject({ auto: false, custom: false });
   expect(S.QueueItem.parse({ id: 1, type: 'email', status: 'draft' })).toMatchObject({ can_revert: false, humanized_at: null });
 });
+
+test('QueueProgress: email_retry ve yeni alanlar, eski biçim de parse edilir', () => {
+  const base = { sent: 0, total: 2, queued: 2, running: true, limits: {}, note_quota_exhausted: false, login_wall: false };
+  const old = S.QueueProgress.parse(base);
+  expect(old.email_retry).toBeNull();
+  expect(old.next_send_at).toBe('');
+  expect(old.last_sent_at).toBe('');
+  const p = S.QueueProgress.parse({
+    ...base,
+    email_retry: { error: 'İnternet bağlantısı yok.', since: '2026-12-18T07:00:00Z', last_attempt_at: '2026-12-18T07:05:00Z', next_attempt_at: '2026-12-18T07:10:00Z', attempts: 3 },
+    next_send_at: '2026-12-18T07:10:00Z',
+    last_sent_at: '2026-12-18T06:50:00Z',
+  });
+  expect(p.email_retry?.attempts).toBe(3);
+  expect(p.next_send_at).toBe('2026-12-18T07:10:00Z');
+  expect(S.QueueProgress.parse({ ...base, email_retry: null }).email_retry).toBeNull();
+});

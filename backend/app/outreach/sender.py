@@ -25,6 +25,8 @@ log = logging.getLogger(__name__)
 DAILY_KEY = {"email": "daily_email_limit", "linkedin_invite": "daily_invite_limit"}
 GAP_SECONDS = (120.0, 300.0)  # LinkedIn davetleri arası
 EMAIL_GAP_SECONDS = (60.0, 120.0)  # mailler arası (scripts/send_batch ile aynı)
+# Gmail'e ulaşılamazsa art arda denemeler arası bekleme (sn); son değer tekrarlanır.
+RETRY_DELAYS = (60, 120, 300, 600)
 
 
 def default_gap(type: str, rand=random.uniform) -> float:
@@ -104,6 +106,47 @@ def pause_linkedin(reason: str) -> dict:
 
 def clear_linkedin_pause() -> None:
     store.set_state("linkedin_pause", None)
+
+
+# ---- Gmail'e ulaşılamadığında yeniden deneme ----
+
+def _iso_in(seconds: float) -> str:
+    return (datetime.now().astimezone() + timedelta(seconds=seconds)).isoformat(timespec="seconds")
+
+
+def email_retry() -> dict | None:
+    """Son bağlantı hatası ve otomatik yeniden deneme zamanı; sorun yoksa None."""
+    return store.get_state("email_retry") or None
+
+
+def note_smtp_failure(error: str) -> dict:
+    prev = email_retry() or {}
+    attempts = int(prev.get("attempts") or 0) + 1
+    delay = RETRY_DELAYS[min(attempts, len(RETRY_DELAYS)) - 1]
+    now = store.now_iso()
+    r = {"error": error, "since": prev.get("since") or now, "last_attempt_at": now,
+         "next_attempt_at": _iso_in(delay), "attempts": attempts}
+    store.set_state("email_retry", r)
+    return r
+
+
+def clear_smtp_failure() -> None:
+    if store.get_state("email_retry"):
+        store.set_state("email_retry", None)
+
+
+def retry_due() -> bool:
+    """Zamanlanmış tur gönderebilir mi: hata yoksa ya da bekleme süresi dolduysa."""
+    r = email_retry()
+    return not r or (r.get("next_attempt_at") or "") <= store.now_iso()
+
+
+def retry_now() -> None:
+    """Kullanıcı 'Şimdi tekrar dene' dedi: beklemeyi kaldırıp turu başlatır (yalnız onaylı öğeler)."""
+    r = email_retry()
+    if r:
+        store.set_state("email_retry", {**r, "next_attempt_at": store.now_iso()})
+    kick()
 
 
 # ---- tek kapı ----
@@ -340,6 +383,7 @@ async def send_invite_item(item_id: int, *, driver_factory=None) -> dict:
 # Kullanıcı başına kilit ve arka plan görevi (bir kullanıcının kuyruğu diğerini bekletmez).
 _locks: dict = {}
 _tasks: dict = {}
+_next_send: dict = {}  # kullanıcı -> mailler arası beklemenin bitişi (ISO)
 
 
 def _uid():
@@ -377,24 +421,32 @@ async def run_queue(*, sleep=asyncio.sleep, gap=None, email_service=None, driver
     if lock.locked():
         return {"sent": 0, "running": True}
     sent = 0
+    uid = _uid()
     async with lock:
         first = True
         while (it := next_item()) is not None:
             if not first:
-                await sleep(gap() if gap else default_gap(it["type"]))
+                wait = gap() if gap else default_gap(it["type"])
+                _next_send[uid] = _iso_in(wait if isinstance(wait, (int, float)) else 0)
+                try:
+                    await sleep(wait)
+                finally:
+                    _next_send.pop(uid, None)
                 if (it := next_item()) is None:
                     break
             first = False
             try:
                 if it["type"] == "email":
                     res = await send_email_item(it["id"], email_service=email_service, outbox_dir=outbox_dir)
+                    clear_smtp_failure()  # Gmail'e ulaşıldı (gönderildi ya da reddedildi)
                 else:
                     res = await send_invite_item(it["id"], driver_factory=driver_factory)
                 sent += res["status"] == "sent"
             except (LimitReached, NotApproved):
                 continue
-            except SmtpUnavailable:
-                break  # bağlantı yok: kalanlar onaylı bekler, sonraki zamanlanmış turda denenir
+            except SmtpUnavailable as exc:
+                note_smtp_failure(str(exc))
+                break  # bağlantı yok: kalanlar onaylı bekler, RETRY_DELAYS sonra yeniden denenir
             except LinkedInHalt:
                 continue
             except Exception as exc:
@@ -426,8 +478,18 @@ def progress() -> dict:
     sent = sum(1 for i in batch if i["status"] in ("sent", "replied", "bounced"))
     lim = {t: {"limit": daily_limit(t), "sent": store.count_sent_today(t), "remaining": remaining_today(t)}
            for t in DAILY_KEY}
+    retry = email_retry()
+    last_sent = max((i["sent_at"] for i in items
+                     if i["type"] == "email" and i["status"] in ("sent", "replied", "bounced") and i["sent_at"]),
+                    default="")
+    if retry and any(i["type"] == "email" for i in q):
+        next_at = retry.get("next_attempt_at") or ""
+    else:
+        next_at = _next_send.get(_uid(), "")
     return {"sent": sent, "total": sent + len(q) + sum(1 for i in batch if i["status"] == "failed"),
             "queued": len(q), "running": _running(),
             "limits": lim, "linkedin_pause": linkedin_pause(),
             "note_quota_exhausted": bool(store.get_state("linkedin_note_quota")),
-            "login_wall": bool(store.get_state("linkedin_login_wall"))}
+            "login_wall": bool(store.get_state("linkedin_login_wall")),
+            "email_retry": retry if any(i["type"] == "email" for i in q) else None,
+            "next_send_at": next_at, "last_sent_at": last_sent}
