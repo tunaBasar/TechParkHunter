@@ -317,3 +317,33 @@ def test_brand_first_scoring_and_phone_area_codes():
     # Şehir adı marka sayılmaz: "İzmir" geçen her İzmir sitesi eşleşmesin
     assert verify.name_tokens("İZMİR KARTAL YAZILIM A.Ş.") == ["kartal"]
     assert verify.phone_cities("Tel 0532 111 22 33, 0850 111 22 33, 0262 111 22 33") == ["Kocaeli"]
+
+
+def test_fetch_total_deadline_and_reverify_only_unchecked(monkeypatch):
+    """Yavaş akan sunucu fetch'i kilitlemez; --unchecked yalnız denetlenmemişleri işler."""
+    import threading
+    import http.server
+    import socketserver
+
+    from app.campaign import websites
+
+    class Slow(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            for _ in range(50):
+                self.wfile.write(b"<p>x</p>")
+                self.wfile.flush()
+                time.sleep(0.2)
+
+        def log_message(self, *a):
+            pass
+
+    srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Slow)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setattr(websites, "FETCH_DEADLINE", 1.0)
+    t = time.monotonic()
+    out = websites.fetch(f"http://127.0.0.1:{srv.server_address[1]}/")
+    srv.shutdown()
+    assert time.monotonic() - t < 4 and out and out.startswith("<p>x</p>")

@@ -174,13 +174,16 @@ def check_company(c: dict, park: dict, *, fetch=None, force: bool = False) -> di
 
 
 async def reverify(slugs: list[str] | None, on_progress: Callable[[int, int], None] = lambda d, t: None,
-                   cancelled: Callable[[], bool] = lambda: False, *, fetch=None) -> dict:
-    """Seçili (boşsa tüm) parklardaki siteli firmaları yeniden denetler. Özet sayılar döner."""
+                   cancelled: Callable[[], bool] = lambda: False, *, fetch=None,
+                   only_unchecked: bool = False) -> dict:
+    """Seçili (boşsa tüm) parklardaki siteli firmaları yeniden denetler. Özet sayılar döner.
+    `only_unchecked`: yalnız henüz denetlenmemişler (yarıda kalan çalıştırmayı sürdürmek için)."""
     from app.campaign import parks
 
     by_slug = {p["slug"]: p for p in parks.all_parks()}
     todo = [c for c in parks.user_companies(list(slugs) if slugs else None)
-            if (c.get("website") or "").strip() not in ("", "#") and (c.get("website_source") or "") != "user"]
+            if (c.get("website") or "").strip() not in ("", "#") and (c.get("website_source") or "") != "user"
+            and not (only_unchecked and verified_flag(c) is not None)]
     total, done = len(todo), 0
     stats = {"checked": 0, "verified": 0, "unverified": 0, "email_warnings": 0}
     on_progress(0, total)
@@ -237,6 +240,7 @@ def main(argv: list[str] | None = None) -> int:
 
     ap = argparse.ArgumentParser(description="Teknokent firma sitelerini yeniden doğrular.")
     ap.add_argument("slugs", nargs="*", help="park kısa adları (boşsa tümü)")
+    ap.add_argument("--unchecked", action="store_true", help="yalnız henüz denetlenmemiş firmalar")
     args = ap.parse_args(argv)
 
     def prog(done: int, total: int) -> None:
@@ -245,7 +249,7 @@ def main(argv: list[str] | None = None) -> int:
 
     tenancy.init_shared()
     with tenancy.use_user(1):
-        stats = asyncio.run(reverify(args.slugs or None, prog))
+        stats = asyncio.run(reverify(args.slugs or None, prog, only_unchecked=args.unchecked))
     print(f"{stats['checked']} site denetlendi, {stats['verified']} doğrulandı, {stats['unverified']} doğrulanmadı, "
           f"{stats['email_warnings']} e-posta uyarısı.")
     return 0

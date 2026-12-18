@@ -8,6 +8,7 @@ Emin olunamayan boş kalır. `fetch` enjekte edilebilir (testler ağa çıkmaz).
 from __future__ import annotations
 
 import re
+import time
 import urllib.request
 from typing import Callable, Iterable
 
@@ -26,15 +27,26 @@ TOO_GENERIC = {"data", "ceo", "meta", "norm", "soho", "pointer", "ted", "large",
 TR_MARKERS = ("hakkimizda", "iletisim", "turkiye", "teknopark", "teknokent", "anonim", "sirketi")
 
 Fetch = Callable[[str], "str | None"]
+FETCH_DEADLINE = 20.0  # sn: yavaş akan sunucu toplamda bundan uzun tutamaz
+MAX_BYTES = 300_000
 
 
 def fetch(url: str) -> str | None:
+    """Sayfanın ilk 300 KB'si; hata, 4xx/5xx ya da toplam süre aşımında elde edilen kısım ya da None."""
     try:
         req = urllib.request.Request(url, headers={"User-Agent": UA})
+        start = time.monotonic()
         with urllib.request.urlopen(req, timeout=10) as r:
             if r.status >= 400:
                 return None
-            return r.read(300_000).decode("utf-8", "ignore")
+            chunks, size = [], 0
+            while size < MAX_BYTES and time.monotonic() - start < FETCH_DEADLINE:
+                b = r.read1(min(16_384, MAX_BYTES - size))  # tek okuma: yavaş akan sunucuda da süre denetlenir
+                if not b:
+                    break
+                chunks.append(b)
+                size += len(b)
+            return b"".join(chunks).decode("utf-8", "ignore") or None
     except Exception:
         return None
 
