@@ -13,7 +13,7 @@ jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('@/lib/ai', () => ({ useAiName: () => 'Claude' }));
 jest.mock('@/api', () => ({
   api: {
-    campaign: { parks: jest.fn(), job: jest.fn(), scan: jest.fn(), scanMany: jest.fn(), cancel: jest.fn(), preview: jest.fn(), addPark: jest.fn(), prepare: jest.fn() },
+    campaign: { parks: jest.fn(), job: jest.fn(), scan: jest.fn(), scanMany: jest.fn(), cancel: jest.fn(), preview: jest.fn(), addPark: jest.fn(), prepare: jest.fn(), companies: jest.fn(), confirmSite: jest.fn(), setSite: jest.fn(), verifySites: jest.fn() },
     settings: { get: jest.fn(), put: jest.fn() },
   },
 }));
@@ -42,6 +42,7 @@ beforeEach(() => {
   mockPush.mockReset();
   c.parks.mockResolvedValue(PARKS);
   c.job.mockResolvedValue(null);
+  c.companies.mockResolvedValue({ companies: [], counts: { unverified: 0, email_warning: 0 } });
   st.get.mockResolvedValue({ ...base, campaign_settings: cs });
 });
 
@@ -226,4 +227,34 @@ test('uç yoksa 404 düşüşü', async () => {
   await wrap(<Campaign />);
   expect(await screen.findByText('Sunucu kampanyayı desteklemiyor')).toBeTruthy();
   expect(c.job).not.toHaveBeenCalled();
+});
+
+const CO = { id: 7, name: 'Örnek Yazılım', source: 'park-a', park_name: 'Teknopark İzmir', website: 'https://ornek.com.tr', website_source: 'domain_guess', website_verified: false, website_confidence: 0.35, website_reasons: ['Firma adı sitede geçmiyor'], contact_email: 'info@ornek.com.tr', email_warning: 'E-posta alan adı farklı' };
+
+test('doğrulanmamış siteler: rozet, liste, Siteyi onayla', async () => {
+  c.parks.mockResolvedValue([{ ...PARKS[0], unverified: 3 }, PARKS[1]]);
+  c.companies.mockResolvedValue({ companies: [CO], counts: { unverified: 1, email_warning: 1 } });
+  c.confirmSite.mockResolvedValue({ ...CO, website_verified: true });
+  await wrap(<Campaign />);
+  expect(await screen.findByText('3 doğrulanmamış')).toBeTruthy();
+  expect(await screen.findByText('Örnek Yazılım')).toBeTruthy();
+  expect(screen.getByText('Teknopark İzmir · %35 güven')).toBeTruthy();
+  expect(screen.getByText('• Firma adı sitede geçmiyor')).toBeTruthy();
+  expect(screen.getByText('E-posta alan adı farklı')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Örnek Yazılım sitesini onayla' }));
+  await waitFor(() => expect(c.confirmSite).toHaveBeenCalledWith(7));
+});
+
+test('Elle gir setSite çağırır, yeniden doğrula verifySites', async () => {
+  c.companies.mockResolvedValue({ companies: [CO], counts: { unverified: 1, email_warning: 0 } });
+  c.setSite.mockResolvedValue(CO);
+  c.verifySites.mockResolvedValue({ id: 2, kind: 'verify', state: 'queued' });
+  await wrap(<Campaign />);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Örnek Yazılım için elle gir' }));
+  await fireEvent.changeText(screen.getByLabelText('Site'), 'https://yeni.com.tr');
+  await fireEvent.changeText(screen.getByLabelText('E-posta'), 'ik@yeni.com.tr');
+  await fireEvent.press(screen.getByRole('button', { name: 'Örnek Yazılım sitesini kaydet' }));
+  await waitFor(() => expect(c.setSite).toHaveBeenCalledWith(7, { website: 'https://yeni.com.tr', contact_email: 'ik@yeni.com.tr' }));
+  await fireEvent.press(screen.getByText('Siteleri yeniden doğrula'));
+  await waitFor(() => expect(c.verifySites).toHaveBeenCalledWith([]));
 });

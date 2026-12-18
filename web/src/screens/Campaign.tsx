@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Linking, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api';
 import { ApiError } from '@/api/client';
-import type { CampaignJob, Park, ParkPreview, PrepareResult, Settings } from '@/api/schemas';
+import type { CampaignCompany, CampaignJob, Park, ParkPreview, PrepareResult, Settings } from '@/api/schemas';
 import { useAiName } from '@/lib/ai';
 import { fmtDateTime } from '@/lib/format';
 import { useAction, useRefresh } from '@/lib/hooks';
 import { space, useTheme } from '@/theme';
-import { BottomBar, Button, Checkbox, Chip, Empty, ErrorBox, Field, Loading, Notice, Row, Screen, SectionTitle, Sheet, Stack, Toggle, Txt } from '@/ui';
+import { BottomBar, Button, Checkbox, Chip, Empty, ErrorBox, Field, Loading, Notice, Pill, Row, Screen, SectionTitle, Sheet, Stack, Toggle, Txt } from '@/ui';
 
 export const QUEUE_HREF = '/kuyruk?kampanya=1' as Href;
 const RUNNING = new Set(['queued', 'pending', 'running']);
@@ -30,6 +30,7 @@ const SKIP_LABELS: Record<string, string> = {
   irrelevant_sector: 'ilgisiz sektör',
   irrelevant: 'ilgisiz sektör',
   bounced: 'geri dönmüş adres',
+  unverified_site: 'doğrulanmamış site',
 };
 const skipLabel = (k: string) => SKIP_LABELS[k] ?? k.replace(/_/g, ' ');
 
@@ -45,7 +46,7 @@ export const jobLine = (j: CampaignJob, parks: Park[]) => {
   return j.total > 0 ? `${name} · ${j.done}/${j.total}` : name;
 };
 
-export const isBulk = (j: CampaignJob | null | undefined) => !!j && j.kind !== 'draft' && ((j.parks_total ?? 0) > 1 || (j.results?.length ?? 0) > 1);
+export const isBulk = (j: CampaignJob | null | undefined) => !!j && j.kind !== 'draft' && j.kind !== 'verify' && ((j.parks_total ?? 0) > 1 || (j.results?.length ?? 0) > 1);
 
 /** "2/5 · Teknopark İzmir · 34/96" */
 export function bulkLine(j: CampaignJob): string {
@@ -106,7 +107,7 @@ function ParkRow({ p, selected, onToggle, job, parks, busy, onScan, onCancel, ca
   p: Park; selected: boolean; onToggle: () => void; job: CampaignJob | null | undefined; parks: Park[]; busy: boolean; onScan: () => void; onCancel: () => void; canceling: boolean;
 }) {
   const { c } = useTheme();
-  const mine = isRunning(job) && job!.kind !== 'draft' && !isBulk(job) && job!.slug === p.slug;
+  const mine = isRunning(job) && job!.kind !== 'draft' && job!.kind !== 'verify' && !isBulk(job) && job!.slug === p.slug;
   const stats = [`${p.firms} firma`, `${p.with_email} e-postalı`, `${p.emailed} yazıldı`, `${p.replied} cevap`, `${p.bounced} geri döndü`].join(' · ');
   return (
     <View style={{ paddingVertical: space.md, gap: space.sm, borderBottomWidth: 0.5, borderColor: c.border }}>
@@ -116,6 +117,7 @@ function ParkRow({ p, selected, onToggle, job, parks, busy, onScan, onCancel, ca
           <Txt variant="title" numberOfLines={1}>{p.name || p.slug}</Txt>
           <Txt variant="small" muted>{p.city}</Txt>
           <Txt variant="small" tabular>{stats}</Txt>
+          {p.unverified > 0 ? <Pill label={`${p.unverified} doğrulanmamış`} tone="maybe" /> : null}
           <Txt variant="tiny" muted>{p.last_scan_at ? `Son tarama: ${fmtDateTime(p.last_scan_at)}` : 'Taranmadı'}</Txt>
         </View>
         {mine ? null : <Button small title="Tara" icon="search-outline" disabled={busy} onPress={onScan} accessibilityLabel={`${p.name} tara`} />}
@@ -131,6 +133,78 @@ function ParkRow({ p, selected, onToggle, job, parks, busy, onScan, onCancel, ca
         </Stack>
       ) : null}
     </View>
+  );
+}
+
+export const confidenceLabel = (v: number | null) => (v == null ? '' : `%${Math.round(v * 100)} güven`);
+
+function CompanyRow({ co, onDone }: { co: CampaignCompany; onDone: () => void }) {
+  const { c } = useTheme();
+  const [edit, setEdit] = useState(false);
+  const [site, setSite] = useState(co.website);
+  const [mail, setMail] = useState(co.contact_email);
+  const inv = [['campaign']];
+  const confirm = useAction(() => api.campaign.confirmSite(co.id), { ok: 'Site onaylandı.', invalidate: inv, onSuccess: onDone });
+  const save = useAction(() => api.campaign.setSite(co.id, { website: site.trim(), contact_email: mail.trim() }), {
+    ok: 'Kaydedildi',
+    invalidate: inv,
+    onSuccess: () => {
+      setEdit(false);
+      onDone();
+    },
+  });
+  const conf = confidenceLabel(co.website_confidence);
+  return (
+    <View style={{ paddingVertical: space.md, gap: space.xs, borderBottomWidth: 0.5, borderColor: c.border }}>
+      <Txt variant="title" numberOfLines={1}>{co.name}</Txt>
+      <Txt variant="small" muted>{[co.park_name, conf].filter(Boolean).join(' · ')}</Txt>
+      {co.website ? (
+        <Button small kind="ghost" icon="open-outline" title={co.website} onPress={() => Linking.openURL(co.website)} accessibilityLabel={`${co.name} sitesini aç`} />
+      ) : (
+        <Txt variant="small" muted>Site yok</Txt>
+      )}
+      {co.website_reasons.map((w) => (
+        <Txt key={w} variant="tiny" muted>{`• ${w}`}</Txt>
+      ))}
+      {co.contact_email ? <Txt variant="small" selectable>{co.contact_email}</Txt> : null}
+      {co.email_warning ? <Notice kind="warn">{co.email_warning}</Notice> : null}
+      {edit ? (
+        <Stack gap={space.sm}>
+          <Field label="Site" value={site} onChangeText={setSite} keyboardType="url" autoCapitalize="none" autoCorrect={false} placeholder="https://" />
+          <Field label="E-posta" value={mail} onChangeText={setMail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} hint="Boş bırakırsan mevcut adres silinir" />
+          <Row>
+            <Button small kind="primary" title="Kaydet" icon="save-outline" disabled={!site.trim()} busy={save.isPending} accessibilityLabel={`${co.name} sitesini kaydet`} onPress={() => save.mutate(undefined)} />
+            <Button small kind="ghost" title="Vazgeç" onPress={() => setEdit(false)} />
+          </Row>
+        </Stack>
+      ) : (
+        <Row>
+          <Button small title="Siteyi onayla" icon="checkmark" disabled={!co.website} busy={confirm.isPending} onPress={() => confirm.mutate(undefined)} accessibilityLabel={`${co.name} sitesini onayla`} />
+          <Button small kind="ghost" title="Elle gir" icon="create-outline" onPress={() => setEdit(true)} accessibilityLabel={`${co.name} için elle gir`} />
+        </Row>
+      )}
+    </View>
+  );
+}
+
+export function UnverifiedSites({ slugs, running, busy, onVerify, onChanged }: { slugs: string[]; running: boolean; busy: boolean; onVerify: () => void; onChanged: () => void }) {
+  const q = useQuery({ queryKey: ['campaign', 'companies', slugs.join(',')], queryFn: () => api.campaign.companies(slugs, 'unverified'), retry: false });
+  const list = q.data?.companies ?? [];
+  return (
+    <Stack gap={space.sm}>
+      <SectionTitle>Doğrulanmamış siteler</SectionTitle>
+      <Txt variant="small" muted>Tahmin edilen siteler firma adı, adres ve içerikle denetlenir. Doğrulanmamış sitelerin adresleri kampanyaya girmez.</Txt>
+      <Button title="Siteleri yeniden doğrula" icon="shield-checkmark-outline" disabled={running} busy={busy} onPress={onVerify} />
+      {q.isLoading ? <Loading rows={1} /> : q.isError ? (is404(q.error) ? null : <ErrorBox error={q.error} onRetry={() => q.refetch()} />) : list.length === 0 ? (
+        <Txt variant="small" muted>Doğrulanmamış site yok.</Txt>
+      ) : (
+        <View>
+          {list.map((co) => (
+            <CompanyRow key={String(co.id)} co={co} onDone={onChanged} />
+          ))}
+        </View>
+      )}
+    </Stack>
   );
 }
 
@@ -257,6 +331,7 @@ export default function Campaign() {
   const [showErr, setShowErr] = useState(false);
   const scan = useAction((slug: string) => api.campaign.scan(slug), { invalidate: [['campaign', 'job']] });
   const scanMany = useAction((slugs: string[]) => api.campaign.scanMany(slugs), { invalidate: [['campaign', 'job']], onSuccess: () => setShowErr(false) });
+  const verify = useAction((slugs: string[]) => api.campaign.verifySites(slugs), { invalidate: [['campaign', 'job']] });
   const cancel = useAction(() => api.campaign.cancel(), { invalidate: [['campaign', 'job']] });
   const prepare = useAction((a: { slugs: string[]; use_template?: boolean }) => api.campaign.prepare(a.slugs, a.use_template ? { use_template: true } : {}), {
     invalidate: [['queue'], ['campaign', 'job']],
@@ -271,6 +346,7 @@ export default function Campaign() {
       setResult(r);
     },
   });
+  const verifying = job.data?.kind === 'verify' ? job.data : null;
   const draft = job.data?.kind === 'draft' ? job.data : null;
   const bulk = job.data && job.data.kind !== 'draft' && isBulk(job.data) ? job.data : null;
   const bulkRunning = !!bulk && running;
@@ -332,6 +408,17 @@ export default function Campaign() {
           {showErr ? bulkFailed.map((r) => <Txt key={r.slug} variant="small" muted>{`${r.name || r.slug}: ${r.error}`}</Txt>) : null}
         </Stack>
       ) : null}
+      {verifying && running ? (
+        <Stack gap={space.xs}>
+          <Row>
+            <Txt variant="small" weight="600" style={{ flex: 1 }}>{`Siteler denetleniyor ${verifying.done}/${verifying.total}`}</Txt>
+            <Button small title="Durdur" icon="stop" busy={cancel.isPending} onPress={() => cancel.mutate(undefined)} />
+          </Row>
+          <Bar value={verifying.done} max={verifying.total} />
+          {verifying.detail ? <Txt variant="tiny" muted numberOfLines={1}>{verifying.detail}</Txt> : null}
+        </Stack>
+      ) : null}
+      {verifying && !running && verifying.detail ? <Notice kind={verifying.state === 'error' || verifying.state === 'failed' ? 'err' : 'ok'}>{verifying.detail}</Notice> : null}
       {draftRunning && draft ? (
         <Stack gap={space.xs}>
           <Row>
@@ -383,6 +470,15 @@ export default function Campaign() {
           ))}
         </View>
       )}
+      {parks.isSuccess && list.length > 0 ? (
+        <UnverifiedSites
+          slugs={[...sel]}
+          running={running}
+          busy={verify.isPending}
+          onVerify={() => verify.mutate([...sel])}
+          onChanged={() => qc.invalidateQueries({ queryKey: ['campaign', 'parks'] })}
+        />
+      ) : null}
       <SectionTitle>Kampanya ayarları</SectionTitle>
       {settings.data ? <CampaignSettingsCard data={settings.data} /> : settings.isError ? <ErrorBox error={settings.error} onRetry={() => settings.refetch()} /> : parks.isSuccess ? <Loading rows={1} /> : null}
       <AddParkSheet visible={adding} onClose={() => setAdding(false)} />

@@ -578,6 +578,13 @@ def build_server(**kwargs) -> MCPServer:
         if not prepare.EMAIL_OK.match(email):
             return {"ok": False, "mesaj": "Firmanın geçerli e-posta adresi yok."}
         park = parks.get_park(c["source"]) or {"slug": c["source"], "name": c["source"], "city": ""}
+        from app.campaign import companies as comp
+
+        uyari = []
+        if comp.is_unverified(c):
+            uyari.append(comp.UNVERIFIED_WARNING.format(site=c.get("website") or ""))
+        if (c.get("email_warning") or "").strip():
+            uyari.append("şüpheli adres: " + c["email_warning"])
         try:
             profile = template.load_profile()
         except Exception as exc:  # başvuran bilgisi eksik
@@ -590,11 +597,16 @@ def build_server(**kwargs) -> MCPServer:
                      phone=getattr(profile, "phone", "") or "", lang="tr")
         cv = Path(settings.CV_PATH).expanduser()
         iid = prepare.create_draft(c, park, subject, final, cv=cv, has_cv=cv.exists(), source="mcp",
-                                   review=review)
+                                   review=review, extra_warnings=uyari)
         if iid is None:
             return {"ok": False, "mesaj": "Bu firma için zaten taslak ya da gönderim var."}
-        return {"ok": True, "id": iid, "durum": "draft", "alici": email, "dropped": dropped,
-                "mesaj": "Taslak onay kuyruğunda; gönderim yalnız kullanıcı onayıyla."}
+        out = {"ok": True, "id": iid, "durum": "draft", "alici": email, "dropped": dropped,
+               "mesaj": "Taslak onay kuyruğunda; gönderim yalnız kullanıcı onayıyla."}
+        if uyari:
+            out["uyari"] = uyari
+            out["mesaj"] += (" Dikkat: firmanın sitesi doğrulanmamış ya da adresi şüpheli; kullanıcı siteyi "
+                             "Kampanya ekranında onaylamadan bu taslak gönderilmez.")
+        return out
 
     # --- Kurulum: mevcut CV, Hayat Belgesi dosyaları, başvuran bilgileri -------------------------
 

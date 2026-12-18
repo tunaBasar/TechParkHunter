@@ -319,8 +319,9 @@ created_at, approved_at, sent_at, reply_at}`. `status`: `draft` (onay bekler), `
 | GET | `/api/humanize/settings` | `{prompt, default_prompt, custom, auto}`. `prompt` etkin metin (kullanıcınınki ya da varsayılan) |
 | PUT | `/api/humanize/settings` | `{prompt?, auto?}`. `prompt: ""` varsayılana döner; en çok 8000 karakter (400). `auto: true` ("Yeni taslakları otomatik humanize et", varsayılan kapalı) açıldığı andan sonra oluşan e-posta taslaklarını uygulama açıkken 2 dakikada bir en çok 3'er humanize edip kaydeder (önceki gövde saklanır, Geri al çalışır; gönderilmez) |
 | DELETE | `/api/queue/{id}` | siler (gönderilmiş/gönderilmekte olan silinemez, 409) |
-| POST | `/api/queue/approve` | `{"ids": [...]}` → `{queued, ids, rejected: [{id, reason}], progress}`. Doğrulanan taslaklar `approved` olur ve arka planda sırayla gönderilir |
-| GET | `/api/queue/progress` | `{sent, total, queued, running, limits: {email: {limit, sent, remaining}, linkedin_invite: {...}}, linkedin_pause: {reason, message, until} \| null, note_quota_exhausted, login_wall}` |
+| POST | `/api/queue/approve` | `{"ids": [...]}` → `{queued, ids, rejected: [{id, reason}], progress}`. Doğrulanan taslaklar `approved` olur ve arka planda sırayla gönderilir. Alıcısı doğrulanmamış bir siteden gelen kampanya taslağı (`unverified_site: true`) "Alıcı doğrulanmamış bir siteden; önce siteyi onayla ya da adresi düzelt." nedeniyle reddedilir. Gönderici de onaylı böyle bir öğeyi göndermez: `draft`'a döndürür, `error` ve `warnings`'e "doğrulanmamış site" yazar |
+| GET | `/api/queue/progress` | `{sent, total, queued, running, limits: {email: {limit, sent, remaining}, linkedin_invite: {...}}, linkedin_pause: {reason, message, until} \| null, note_quota_exhausted, login_wall, email_retry: {error, since, last_attempt_at, next_attempt_at, attempts} \| null, next_send_at, last_sent_at}`. `email_retry`: Gmail'e ulaşılamadı, mailler onaylı bekliyor, 1/2/5/10 dk sonra yeniden denenir |
+| POST | `/api/queue/retry-now` | Kullanıcının "Şimdi tekrar dene" düğmesi: yeniden deneme beklemesini kaldırır, onaylı mailleri hemen gönderir → progress. MCP köprüsüne kapalı |
 | POST | `/api/queue/linkedin/resume` | LinkedIn duraklatmasını kullanıcı kaldırır |
 | POST | `/api/jobs/{id}/outreach` | `{force?, ensure_packet?}` İK bulur, taslak üretir → `{created: [ids], skipped: [neden], notes, contacts}`. Eşiğin (`outreach_threshold`) altı atlanır (`force` ile geçilir); sağlayıcı yoksa 409 |
 | GET | `/api/jobs/{id}/outreach` | bulunan kişiler ve bu ilanın kuyruk öğeleri |
@@ -596,6 +597,34 @@ işi durdurmaz (o parkın satırında `error`); bütün parklar hatalıysa `stat
  "result": {"found": 120, "new": 8, "websites": 5, "emails": 3}}
 ```
 
+### Firma sitesi doğrulaması (2026-12-18)
+Tahmin edilen (`domain_guess`) ya da aramayla bulunan (`search`) site kaydedilmeden önce `app/campaign/verify.py` ile
+firmaya eşleştirilir: unvanın ayırt edici kelimeleri (A.Ş., Ltd., Teknoloji, Yazılım gibi genel kelimeler sayılmaz;
+alan adı ve e-posta içindeki geçişler sayılmaz) başlık, meta, schema.org Organization, footer ve iletişim/hakkımızda
+sayfasında; adres teknoparkla (ör. DEPARK, Tınaztepe, Buca) ya da parkın şehriyle uyuşuyor mu, başka şehir açıkça
+geçiyor mu; kumar/casino/bahis gibi spam içerik siteyi reddeder. Puan `VERIFIED_MIN` (0,65) altındaysa site
+doğrulanmamış kalır: kaydedilir ama e-postası çıkarılmaz ve kampanyaya girmez. Teknokent listesinden gelen site (`list`)
+ve kullanıcının onayladığı ya da girdiği site (`user`) doğrulanmış sayılır; yeniden doğrulama `user` kaydını ezmez.
+Firma satırına eklenen alanlar: `website_source` (`list|search|domain_guess|user|""`), `website_verified` (bool, `null`
+henüz denetlenmedi), `website_confidence` (0-1), `website_reasons` (Türkçe gerekçeler), `email_warning` (e-postanın alan
+adı sitenin alan adından farklıysa; aday `suspicious` sayılır). `GET /parks` satırına `unverified` (doğrulanmamış siteli
+ya da e-posta uyarılı firma sayısı).
+
+- `GET /api/campaign/companies?slugs=a,b&filter=unverified|warnings|all` → `{companies: [{id, name, source, park_name,
+  website, website_source, website_verified, website_confidence, website_reasons, contact_email, email_warning}],
+  counts: {unverified, email_warning}}`. `unverified` süzgeci doğrulanmamış siteli ya da e-posta uyarılı firmalar.
+- `POST /api/campaign/companies/{id}/confirm-site` → firma; mevcut site `user`, doğrulanmış (404 firma yok, 400 site yok).
+- `PUT /api/campaign/companies/{id}/site` `{website, contact_email}` → firma; `user`, doğrulanmış. Boş e-posta mevcut
+  adresi siler. 400 geçersiz site ya da e-posta.
+- `POST /api/campaign/verify-sites` `{slugs: []}` → 202 iş (`kind: "verify"`, `phase: "verify"`); boş liste tüm parklar.
+  Kaynağı bilinmeyen eski kayıt, adres tahmin biçimindeyse (`https://[www.]<marka><tld>`) `domain_guess` sayılıp
+  indirilir, değilse `list`. Bitince `result: {checked, verified, unverified, email_warnings}`. Tarama kilidini paylaşır
+  (sürüyorsa 409). Uygulama kapalıyken aynı iş: `cd backend && uv run python -m app.campaign.companies [park ...]`.
+
+Tarama `phase`'ine `verify` eklendi: doğrulaması bilinmeyen eski siteli kayıtlar e-posta aranmadan önce denetlenir.
+MCP `campaign_candidates` `elenen` sözlüğünde "doğrulanmamış site"; `save_campaign_draft` böyle bir firmada taslağı yine
+yazar ama `uyari` döner ve taslak uyarısına ekler (kullanıcı siteyi onaylamadan gönderilmez).
+
 ### `GET /api/campaign/jobs/current`, `POST /api/campaign/jobs/current/cancel`
 Kullanıcının son işi (tarama ya da taslak). İş yoksa `state: "idle"`, `id: null`. Durdur çalışan işi `cancelled` yapar.
 ```json
@@ -628,7 +657,7 @@ taslak `phase`: `write|review`, `detail` "Claude yazıyor (3/12)" / "İnceleniyo
 ```
 Süzgeç nedenleri (`skipped`, anahtarlar hep var): `no_email` geçerli adres yok, `bounced` geri dönmüş ya da bekletilen
 adres, `already_emailed` daha önce yazıldı/kuyrukta var, `applied` aynı firmaya başvuruldu, `suspicious` şüpheli adres
-(app/email/checks), `out_of_city` şehir dışı, `irrelevant` ilgisiz sektör (ad + sektör + faaliyet alanında anahtar kelime
+(app/email/checks ya da `email_warning`), `unverified_site` doğrulanmamış site, `out_of_city` şehir dışı, `irrelevant` ilgisiz sektör (ad + sektör + faaliyet alanında anahtar kelime
 yok; ad dışında bilgi yoksa elenmez). Yanıt hep 200, `mode`'a göre:
 
 - Sağlayıcı kullanılabilir: ilk firma uçta yazılır, kalanı arka plan işinde (en çok 2 eşzamanlı çağrı). Her firma için

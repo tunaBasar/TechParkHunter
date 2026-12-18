@@ -65,6 +65,98 @@ async def cancel_job():
     return scan.cancel()
 
 
+# ---- firma siteleri: doğrulama, onay, elle giriş ----
+
+@router.get("/companies")
+async def list_companies(slugs: str = "", filter: str = "unverified"):
+    """filter: unverified (doğrulanmamış site ya da e-posta uyarısı), warnings (yalnız e-posta uyarısı), all."""
+    from app.campaign import companies
+
+    if filter not in ("unverified", "warnings", "all"):
+        raise HTTPException(400, "Geçersiz süzgeç.")
+    wanted = [s for s in slugs.split(",") if s.strip()] if slugs else None
+    names = {p["slug"]: p["name"] for p in parks.all_parks()}
+    rows = parks.user_companies(wanted)
+    unverified = [c for c in rows if companies.is_unverified(c)]
+    warned = [c for c in rows if (c.get("email_warning") or "").strip()]
+    if filter == "unverified":
+        ids = {c["id"] for c in unverified} | {c["id"] for c in warned}
+        sel = [c for c in rows if c["id"] in ids]
+    elif filter == "warnings":
+        sel = warned
+    else:
+        sel = rows
+    return {"companies": [companies.public(c, names) for c in sel],
+            "counts": {"unverified": len(unverified), "email_warning": len(warned)}}
+
+
+def _company_or_404(company_id: str) -> dict:
+    from app.campaign import companies
+
+    c = companies.get(company_id)
+    if c is None:
+        raise HTTPException(404, "Firma bulunamadı.")
+    return c
+
+
+@router.post("/companies/{company_id}/confirm-site")
+async def confirm_site(company_id: str):
+    """Kullanıcı mevcut siteyi onaylar: kaynak user, doğrulanmış."""
+    from app.campaign import companies
+
+    c = _company_or_404(company_id)
+    if not (c.get("website") or "").strip():
+        raise HTTPException(400, "Firmanın kayıtlı bir sitesi yok; siteyi elle gir.")
+    companies.mark_trusted(c["id"], "user")
+    companies.refresh_email_warning(c)
+    return companies.public(companies.get(company_id), {p["slug"]: p["name"] for p in parks.all_parks()})
+
+
+class SiteBody(BaseModel):
+    website: str = Field(default="", max_length=300)
+    contact_email: str = Field(default="", max_length=200)
+
+
+@router.put("/companies/{company_id}/site")
+async def set_site(company_id: str, body: SiteBody):
+    """Kullanıcının girdiği site ve e-posta: kaynak user, doğrulanmış. Boş e-posta mevcut adresi siler."""
+    from app.campaign import companies
+    from app.campaign.prepare import EMAIL_OK
+
+    c = _company_or_404(company_id)
+    site = body.website.strip()
+    if site and "://" not in site:
+        site = f"https://{site}"
+    u = urlparse(site)
+    if u.scheme not in ("http", "https") or "." not in u.netloc or " " in site:
+        raise HTTPException(400, "Site adresi geçersiz. Örnek: https://ornek.com.tr")
+    email = body.contact_email.strip().lower()
+    if email and not EMAIL_OK.match(email):
+        raise HTTPException(400, "E-posta adresi geçersiz.")
+    companies.set_fields(c["id"], {"website": site, "contact_email": email})
+    companies.mark_trusted(c["id"], "user")
+    companies.refresh_email_warning({**c, "website": site, "contact_email": email})
+    return companies.public(companies.get(company_id), {p["slug"]: p["name"] for p in parks.all_parks()})
+
+
+class VerifyBody(BaseModel):
+    slugs: list[str] = Field(default_factory=list, max_length=100)
+
+
+@router.post("/verify-sites", status_code=202)
+async def verify_sites(body: VerifyBody):
+    """Var olan firma kayıtlarının sitelerini bir kez yeniden doğrular (boş liste: tüm parklar).
+    İlerleme GET /jobs/current (kind 'verify')."""
+    slugs = list(dict.fromkeys(s for s in body.slugs if isinstance(s, str) and s))
+    for s in slugs:
+        if not parks.get_park(s):
+            raise HTTPException(404, "Teknokent bulunamadı.")
+    try:
+        return scan.start_verify(slugs)
+    except scan.ScanBusy as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
 class ParkBody(BaseModel):
     name: str = Field(default="", max_length=120)
     city: str = Field(default="", max_length=80)

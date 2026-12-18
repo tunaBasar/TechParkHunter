@@ -1,8 +1,10 @@
-"""Park taraması arka plan işi: firma listesi -> site tahmini -> e-posta bulma.
+"""Park taraması arka plan işi: firma listesi -> site tahmini ve doğrulama -> e-posta bulma.
 
 Sunucuda aynı anda tek tarama çalışır (tarayıcı kilidi; ikinci istek 409). İlerleme sayılıdır
 (`phase`, `done`, `total`); Durdur hem iptal bayrağını kaldırır hem görevi iptal eder.
 Ağ erişen adımlar modül düzeyindeki fonksiyonlardır; testler sahtesini koyar.
+Tahmin edilen site app/campaign/verify.py ile firmaya eşleştirilir; doğrulanmamış siteden e-posta
+çıkarılmaz. Teknokent listesinden gelen site doğrulanmış sayılır.
 """
 
 from __future__ import annotations
@@ -63,6 +65,19 @@ async def guess_website(name: str, city: str) -> str | None:
     from app.campaign import websites
 
     return await asyncio.to_thread(websites.guess, name, extra_markers=[city] if city else [])
+
+
+def fetch_page(url: str) -> str | None:
+    from app.campaign import websites
+
+    return websites.fetch(url)
+
+
+async def check_site(c: dict, park: dict) -> dict:
+    """Firmanın sitesini denetler ve kaydeder (companies.check_company); güncel kayıt döner."""
+    from app.campaign import companies
+
+    return await asyncio.to_thread(companies.check_company, c, park, fetch=lambda u: fetch_page(u))
 
 
 async def find_email(website: str) -> str | None:
@@ -168,6 +183,9 @@ async def scan_park(job: dict, park: dict, cancelled: Callable[[], bool]) -> dic
         raise asyncio.CancelledError
     new = await store_companies(park, found)
     res.update(found=len(found), new=new)
+    from app.campaign import companies
+
+    await asyncio.to_thread(companies.apply_list_sites, found)
 
     todo = [c for c in parks.user_companies([park["slug"]]) if not has_website(c)
             and not (c.get("contact_email") or "").strip()]
@@ -187,6 +205,13 @@ async def scan_park(job: dict, park: dict, cancelled: Callable[[], bool]) -> dic
                 url = None
             if url:
                 fill_company_field(c["id"], "website", url)
+                try:
+                    await check_site({**c, "website": url, "website_source": "domain_guess",
+                                          "website_verified": None}, park)
+                except Exception:
+                    log.exception("Site doğrulaması hata verdi: %s", c["id"])
+                    companies.set_fields(c["id"], {"website_source": "domain_guess", "website_verified": False,
+                                                   "website_reasons": ["Doğrulama yapılamadı"]})
                 res["websites"] += 1
             done += 1
             step(done, len(todo))
@@ -195,8 +220,23 @@ async def scan_park(job: dict, park: dict, cancelled: Callable[[], bool]) -> dic
     if cancelled():
         raise asyncio.CancelledError
 
+    # Kaynağı ya da doğrulaması bilinmeyen eski kayıtlar: e-posta aranmadan önce denetlenir.
+    legacy = [c for c in parks.user_companies([park["slug"]]) if has_website(c)
+              and not (c.get("contact_email") or "").strip() and companies.verified_flag(c) is None]
+    step = prog("verify", "Siteler doğrulanıyor")
+    step(0, len(legacy))
+    for i, c in enumerate(legacy, 1):
+        if cancelled():
+            raise asyncio.CancelledError
+        try:
+            await check_site(c, park)
+        except Exception:
+            log.exception("Site doğrulaması hata verdi: %s", c["id"])
+        step(i, len(legacy))
+
+    # Yalnız doğrulanmış (liste, kullanıcı ya da eşiği geçen) siteden e-posta çıkarılır.
     todo = [c for c in parks.user_companies([park["slug"]]) if has_website(c)
-            and not (c.get("contact_email") or "").strip()]
+            and not (c.get("contact_email") or "").strip() and companies.verified_flag(c) is True]
     step = prog("emails", "E-posta adresleri aranıyor")
     step(0, len(todo))
     sem = asyncio.Semaphore(EMAIL_CONCURRENCY)
@@ -213,7 +253,9 @@ async def scan_park(job: dict, park: dict, cancelled: Callable[[], bool]) -> dic
             except Exception:
                 email = None
             if email:
-                fill_company_field(c["id"], "contact_email", email.strip().lower())
+                email = email.strip().lower()
+                fill_company_field(c["id"], "contact_email", email)
+                companies.refresh_email_warning({**c, "contact_email": email})
                 res["emails"] += 1
             done += 1
             step(done, len(todo))
@@ -225,6 +267,53 @@ async def scan_park(job: dict, park: dict, cancelled: Callable[[], bool]) -> dic
     res["with_email"] = sum(1 for c in parks.user_companies([park["slug"]])
                             if (c.get("contact_email") or "").strip())
     return res
+
+
+async def run_verify(job: dict, slugs: list[str]) -> None:
+    """Var olan firma kayıtlarının sitelerini bir kez yeniden doğrular (kind 'verify')."""
+    from app.campaign import companies
+
+    flag = job["_cancel"]
+    cancelled = lambda: flag["flag"]  # noqa: E731
+
+    def prog(done: int, total: int):
+        job.update(phase="verify", done=done, total=total, detail=f"Siteler doğrulanıyor ({done}/{total})")
+
+    try:
+        stats = await companies.reverify(slugs or None, prog, cancelled, fetch=lambda u: fetch_page(u))
+        if cancelled():
+            raise asyncio.CancelledError
+        job["result"] = stats
+        job.update(state="done", detail=f"{stats['checked']} site denetlendi, {stats['unverified']} doğrulanmadı, "
+                                        f"{stats['email_warnings']} e-posta uyarısı.")
+    except asyncio.CancelledError:
+        job.update(state="cancelled", detail="Doğrulama durduruldu.")
+    except Exception as exc:
+        log.exception("Site doğrulaması hata verdi")
+        job.update(state="error", error=f"Doğrulama başarısız: {type(exc).__name__}: {exc}"[:300])
+    finally:
+        job["finished_at"] = _now()
+
+
+def start_verify(slugs: list[str]) -> dict:
+    """Yeniden doğrulama işini başlatır (taramayla aynı kilit: aynı anda tek iş)."""
+    global _task, _running
+    if busy():
+        raise ScanBusy("Başka bir teknokent taraması ya da doğrulama sürüyor; bitmesini bekle ya da durdur.")
+    mine = _jobs.get(_uid())
+    if mine and mine["state"] == "running":
+        raise ScanBusy("Kampanya taslak işin sürüyor; bitmesini bekle ya da durdur.")
+    cancel_flag = {"flag": False}
+    globals()["_cancel"] = cancel_flag
+    job = {**idle_job(), "id": uuid.uuid4().hex[:12], "kind": "verify", "slug": (slugs or [""])[0],
+           "state": "running", "phase": "verify", "detail": "Siteler doğrulanıyor", "started_at": _now(),
+           "owner": _uid(), "parks_total": 0, "parks_done": 0, "current_park": None, "results": [],
+           "result": None, "_cancel": cancel_flag}
+    _jobs[_uid()] = job
+    _running = job
+    _task = asyncio.create_task(run_verify(job, list(slugs or [])))
+    job["_task"] = _task
+    return public(job)
 
 
 async def run(job: dict, plist: list[dict]) -> None:

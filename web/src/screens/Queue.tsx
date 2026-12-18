@@ -70,7 +70,7 @@ export function EmailRetryNotice({ retry, busy, onRetry }: { retry: NonNullable<
   );
 }
 
-export function QueueCard({ r, selected, onToggle, onEdit, onRemove, onUnapprove, onHumanize, onRevert, humanizing }: { r: QueueItem; selected: boolean; onToggle: () => void; onEdit: () => void; onRemove: () => void; onUnapprove: () => void; onHumanize?: () => void; onRevert?: () => void; humanizing?: boolean }) {
+export function QueueCard({ r, selected, onToggle, onEdit, onRemove, onUnapprove, onHumanize, onRevert, humanizing, onConfirmSite, confirmingSite }: { r: QueueItem; selected: boolean; onToggle: () => void; onEdit: () => void; onRemove: () => void; onUnapprove: () => void; onHumanize?: () => void; onRevert?: () => void; humanizing?: boolean; onConfirmSite?: () => void; confirmingSite?: boolean }) {
   const editable = isEditable(r);
   const [label, tone] = STATUS[r.status] ?? [r.status, 'skip'];
   const { c } = useTheme();
@@ -107,6 +107,11 @@ export function QueueCard({ r, selected, onToggle, onEdit, onRemove, onUnapprove
         </Row>
       ) : null}
       {r.error ? <Notice kind={r.status === 'approved' || r.status === 'sending' ? 'warn' : 'err'}>{r.status === 'approved' || r.status === 'sending' ? `Bekliyor: ${r.error}` : r.error}</Notice> : null}
+      {r.unverified_site ? (
+        <Notice kind="warn" action={r.tk_company_id != null && onConfirmSite ? <Button small title="Siteyi onayla" busy={confirmingSite} onPress={onConfirmSite} /> : undefined}>
+          Alıcı doğrulanmamış bir siteden geldi.
+        </Notice>
+      ) : null}
       {r.warnings.map((w) => (
         <Notice key={w} kind="warn">
           {w}
@@ -201,6 +206,10 @@ export default function Queue() {
     setReview({ key: Date.now(), entries });
   };
   const revert = useAction((r: QueueItem) => api.queue.revert(r.id), { ok: 'Önceki metne dönüldü.', invalidate: inv });
+  const confirmSite = useAction((r: QueueItem) => api.campaign.confirmSite(r.tk_company_id as string | number), {
+    ok: 'Site onaylandı. Taslağı yeniden onaylayabilirsin.',
+    invalidate: [['queue'], ['campaign']],
+  });
   const retryNow = useAction(() => api.queue.retryNow(), {
     invalidate: inv,
     onSuccess: (res) => qc.setQueryData(['queue', 'progress'], res),
@@ -296,7 +305,7 @@ export default function Queue() {
         data={list.isLoading || list.isError ? [] : rows}
         keyExtractor={(r) => String(r.id)}
         renderItem={({ item }) => (
-          <QueueCard r={item} selected={sel.has(item.id)} onToggle={() => toggle(item.id)} onEdit={() => setEdit({ ...item })} onRemove={() => setDel(item)} onUnapprove={() => unapprove.mutate(item)} onHumanize={() => humanize([item])} onRevert={() => revert.mutate(item)} humanizing={hBusy.includes(item.id)} />
+          <QueueCard r={item} selected={sel.has(item.id)} onToggle={() => toggle(item.id)} onEdit={() => setEdit({ ...item })} onRemove={() => setDel(item)} onUnapprove={() => unapprove.mutate(item)} onHumanize={() => humanize([item])} onRevert={() => revert.mutate(item)} humanizing={hBusy.includes(item.id)} onConfirmSite={() => confirmSite.mutate(item)} confirmingSite={confirmSite.isPending} />
         )}
         ItemSeparatorComponent={() => <View style={{ height: space.md }} />}
         contentContainerStyle={styles.list}

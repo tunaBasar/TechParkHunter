@@ -394,6 +394,8 @@ export const QueueItem = z.object({
   reply_at: str(),
   campaign: bool(),
   campaign_park: str(),
+  tk_company_id: id.nullish().transform((v) => v ?? null),
+  unverified_site: bool(),
   draft_source: str(),
   can_revert: bool(),
   humanized_at: z.string().nullish().transform((v) => v ?? null),
@@ -556,10 +558,28 @@ export type SearchPlanInput = { keywords: string[]; places: { name: string; mode
 // --- teknokent kampanyası ----------------------------------------------------------
 const cnt = () => z.number().nullish().transform((v) => v ?? 0);
 export const Park = z
-  .object({ slug: z.string(), name: str(), city: str(), firms: cnt(), with_email: cnt(), emailed: cnt(), replied: cnt(), bounced: cnt(), last_scan_at: str() })
+  .object({ slug: z.string(), name: str(), city: str(), firms: cnt(), with_email: cnt(), emailed: cnt(), replied: cnt(), bounced: cnt(), unverified: cnt(), last_scan_at: str() })
   .loose();
 export type Park = z.infer<typeof Park>;
 export const Parks = z.array(Park);
+export const CampaignCompany = z
+  .object({
+    id: id, name: str(), source: str(), park_name: str(), website: str(),
+    website_source: str(),
+    website_verified: z.boolean().nullish().transform((v) => v ?? null),
+    website_confidence: z.number().nullish().transform((v) => v ?? null),
+    website_reasons: strList(),
+    contact_email: str(), email_warning: str(),
+  })
+  .loose();
+export type CampaignCompany = z.infer<typeof CampaignCompany>;
+export const CampaignCompanies = z
+  .object({
+    companies: z.array(CampaignCompany).nullish().transform((v) => v ?? []),
+    counts: z.object({ unverified: cnt(), email_warning: cnt() }).loose().nullish().transform((v) => v ?? { unverified: 0, email_warning: 0 }),
+  })
+  .loose();
+export type CampaignCompanies = z.infer<typeof CampaignCompanies>;
 export const CampaignJob = z
   .object({
     id: id.nullish(), kind: str(), slug: str(), state: str(), phase: str(), done: cnt(), total: cnt(), detail: str(), error: str(),

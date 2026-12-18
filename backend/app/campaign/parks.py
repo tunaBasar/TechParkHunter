@@ -105,12 +105,14 @@ def _last_scans() -> dict[str, str]:
 def user_companies(sources: list[str] | None = None) -> list[dict]:
     """Kullanıcı DB'sindeki firmalar (başvuru durumu ve notlar kullanıcıya ait)."""
     from app.platform.db import default_db_path, open_conn
-    from app.storage.db import CREATE_TABLE_SQL
+    from app.storage.db import CREATE_TABLE_SQL, ensure_company_columns
 
     conn = open_conn(default_db_path())
     conn.row_factory = sqlite3.Row
     try:
         conn.execute(CREATE_TABLE_SQL)
+        ensure_company_columns(conn)
+        conn.commit()
         if sources:
             rows = conn.execute(f"SELECT * FROM companies WHERE source IN ({','.join('?' * len(sources))}) "
                                 "ORDER BY name", sources).fetchall()
@@ -145,14 +147,19 @@ def _queue_by_company() -> dict[str, list[dict]]:
 
 
 def park_counts() -> list[dict]:
+    from app.campaign import companies as comp
+
     scans = _last_scans()
     companies = user_companies()
     queue = _queue_by_company()
     bounced = bounced_addresses()
     stats: dict[str, dict] = {}
     for c in companies:
-        s = stats.setdefault(c["source"], {"firms": 0, "with_email": 0, "emailed": 0, "replied": 0, "bounced": 0})
+        s = stats.setdefault(c["source"], {"firms": 0, "with_email": 0, "emailed": 0, "replied": 0, "bounced": 0,
+                                           "unverified": 0})
         s["firms"] += 1
+        if comp.is_unverified(c) or (c.get("email_warning") or "").strip():
+            s["unverified"] += 1
         email = (c.get("contact_email") or "").strip().lower()
         if email:
             s["with_email"] += 1
@@ -166,7 +173,8 @@ def park_counts() -> list[dict]:
             s["bounced"] += 1
     out = []
     for p in all_parks():
-        s = stats.get(p["slug"], {"firms": 0, "with_email": 0, "emailed": 0, "replied": 0, "bounced": 0})
+        s = stats.get(p["slug"], {"firms": 0, "with_email": 0, "emailed": 0, "replied": 0, "bounced": 0,
+                                  "unverified": 0})
         out.append({"slug": p["slug"], "name": p["name"], "city": p["city"], **s,
                     "last_scan_at": scans.get(p["slug"]), "custom": p["custom"]})
     return out

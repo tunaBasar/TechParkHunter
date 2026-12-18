@@ -29,3 +29,13 @@ test('onaylı mailde hata "Bekliyor:" olarak görünür', async () => {
   await wrap(<QueueCard r={r} selected={false} onToggle={noop} onEdit={noop} onRemove={noop} onUnapprove={noop} />);
   expect(screen.getByText('Bekliyor: Gmail yok')).toBeTruthy();
 });
+
+test('doğrulanmamış siteden gelen kartta uyarı ve Siteyi onayla', async () => {
+  const onConfirm = jest.fn();
+  const r = S.QueueItem.parse({ id: 2, type: 'email', status: 'draft', company: 'Örnek Yazılım', tk_company_id: 7, unverified_site: true });
+  const noop = jest.fn();
+  await wrap(<QueueCard r={r} selected={false} onToggle={noop} onEdit={noop} onRemove={noop} onUnapprove={noop} onConfirmSite={onConfirm} />);
+  expect(screen.getByText('Alıcı doğrulanmamış bir siteden geldi.')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Siteyi onayla'));
+  expect(onConfirm).toHaveBeenCalledTimes(1);
+});

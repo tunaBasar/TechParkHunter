@@ -145,9 +145,14 @@ def test_scan_job_progress_lock_and_cancel(client, monkeypatch):
         gate["seen"].append(("email", site))
         return {"https://alfa.example.com": "IK@alfa.example.com", "https://beta.example.com": "info@beta.example.com"}[site]
 
+    def fake_page(url):  # tahmin edilen site firmaya ait: ad başlıkta, adres parkın şehrinde
+        return ("<title>Alfa Yazılım</title><footer>Alfa Yazılım, Örnekşehir</footer>"
+                if url.rstrip("/") == "https://alfa.example.com" else None)
+
     monkeypatch.setattr(scan, "list_companies", fake_list)
     monkeypatch.setattr(scan, "guess_website", fake_guess)
     monkeypatch.setattr(scan, "find_email", fake_email)
+    monkeypatch.setattr(scan, "fetch_page", fake_page)
 
     assert client.get("/api/campaign/jobs/current", headers=_h(ta)).json()["state"] == "idle"
     r = client.post(f"/api/campaign/parks/{slug}/scan", headers=_h(ta))
@@ -392,7 +397,7 @@ def test_prepare_filters_each_reason(client):
     out = r.json()
     assert out["prepared"] == 2
     assert out["skipped"] == {"no_email": 2, "bounced": 1, "already_emailed": 1, "applied": 2,
-                              "suspicious": 1, "out_of_city": 1, "irrelevant": 1}
+                              "unverified_site": 0, "suspicious": 1, "out_of_city": 1, "irrelevant": 1}
     q = client.get("/api/queue?campaign=true", headers=_h(ta)).json()
     assert {i["tk_company_id"] for i in q} == {"ok1", "ok2"}
     assert all(i["campaign"] is True and i["campaign_park"] == slug and i["status"] == "draft"

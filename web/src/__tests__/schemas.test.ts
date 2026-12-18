@@ -191,3 +191,22 @@ test('QueueProgress: email_retry ve yeni alanlar, eski biçim de parse edilir', 
   expect(p.next_send_at).toBe('2026-12-18T07:10:00Z');
   expect(S.QueueProgress.parse({ ...base, email_retry: null }).email_retry).toBeNull();
 });
+
+describe('site doğrulama şemaları', () => {
+  test('yeni alanlar', () => {
+    const r = S.CampaignCompanies.parse({ companies: [{ id: 1, name: 'Örnek Yazılım', website: 'https://ornek.com.tr', website_source: 'search', website_verified: false, website_confidence: 0.4, website_reasons: ['x'], contact_email: '', email_warning: '' }], counts: { unverified: 1, email_warning: 0 } });
+    expect(r.companies[0].website_verified).toBe(false);
+    expect(r.counts.unverified).toBe(1);
+    expect(S.Parks.parse([{ slug: 'a', unverified: 4 }])[0].unverified).toBe(4);
+    expect(S.QueueItem.parse({ id: 1, type: 'email', status: 'draft', tk_company_id: 3, unverified_site: true }).unverified_site).toBe(true);
+  });
+  test('eski biçim', () => {
+    expect(S.Parks.parse([{ slug: 'a' }])[0].unverified).toBe(0);
+    const q = S.QueueItem.parse({ id: 1, type: 'email', status: 'draft' });
+    expect(q.unverified_site).toBe(false);
+    expect(q.tk_company_id).toBeNull();
+    const c = S.CampaignCompany.parse({ id: 1, name: 'Örnek Yazılım' });
+    expect(c.website_verified).toBeNull();
+    expect(c.website_reasons).toEqual([]);
+  });
+});

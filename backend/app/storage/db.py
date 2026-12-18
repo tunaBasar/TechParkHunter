@@ -24,9 +24,34 @@ CREATE TABLE IF NOT EXISTS companies (
     notes TEXT DEFAULT '',
     scraped_at TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    website_source TEXT DEFAULT '',
+    website_verified INTEGER,
+    website_confidence REAL,
+    website_reasons TEXT DEFAULT '',
+    email_warning TEXT DEFAULT ''
 );
 """
+
+# Site doğrulama alanları (app/campaign/verify.py). Eski tablolara ensure_company_columns ekler.
+# website_source: list | search | domain_guess | user | '' (bilinmiyor); website_verified NULL = denetlenmedi.
+VERIFY_COLUMNS = {
+    "website_source": "TEXT DEFAULT ''",
+    "website_verified": "INTEGER",
+    "website_confidence": "REAL",
+    "website_reasons": "TEXT DEFAULT ''",
+    "email_warning": "TEXT DEFAULT ''",
+}
+
+
+def ensure_company_columns(conn) -> None:
+    """Eksik doğrulama sütunlarını ekler (sqlite3 bağlantısı; tablo yoksa bir şey yapmaz)."""
+    have = {r[1] for r in conn.execute("PRAGMA table_info(companies)")}
+    if not have:
+        return
+    for col, decl in VERIFY_COLUMNS.items():
+        if col not in have:
+            conn.execute(f"ALTER TABLE companies ADD COLUMN {col} {decl}")
 
 # Yeniden scrape'te kullanıcı alanlarını (başvuru durumu, notlar) asla ezme;
 # betiklerle bulunmuş web sitesi / e-posta da korunur. Scrape sadece kaynak
@@ -71,6 +96,10 @@ class DatabaseManager:
     async def init_db(self):
         async with aiosqlite.connect(self.db_path) as db:
             await db.execute(CREATE_TABLE_SQL)
+            have = {r[1] for r in await db.execute_fetchall("PRAGMA table_info(companies)")}
+            for col, decl in VERIFY_COLUMNS.items():
+                if col not in have:
+                    await db.execute(f"ALTER TABLE companies ADD COLUMN {col} {decl}")
             for index_sql in CREATE_INDEXES_SQL:
                 await db.execute(index_sql)
             await db.commit()

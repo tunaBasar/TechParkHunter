@@ -60,6 +60,10 @@ class SmtpUnavailable(RuntimeError):
     """Gmail'e bağlanılamadı; öğe onaylı kaldı, sonraki turda yeniden denenir."""
 
 
+class HeldForReview(RuntimeError):
+    """Alıcı doğrulanmamış bir siteden: gönderilmedi, taslağa döndü, kullanıcıya soruluyor."""
+
+
 class LinkedInHalt(RuntimeError):
     def __init__(self, reason: str):
         super().__init__(HALT_TEXT.get(reason, reason))
@@ -151,6 +155,30 @@ def retry_now() -> None:
 
 # ---- tek kapı ----
 
+def hold_unverified(item: dict) -> None:
+    """Alıcı doğrulanmamış bir siteden geldiyse göndermez: taslağa döndürür, kullanıcıya sorar."""
+    if item.get("type") != "email" or not item.get("tk_company_id"):
+        return
+    from app.campaign import companies
+
+    comp = companies.status_map([item["tk_company_id"]]).get(str(item["tk_company_id"]))
+    if not companies.recipient_unverified(item, comp):
+        return
+    site = comp.get("website") or ""
+    warn = companies.UNVERIFIED_WARNING.format(site=site)
+    warnings = [w for w in (item.get("warnings") or []) if not w.startswith("doğrulanmamış site")] + [warn]
+    store.transition(item["id"], "approved", "draft",
+                     extra={"approved_at": "", "error": companies.UNVERIFIED_HOLD.format(site=site),
+                            "warnings": json.dumps(warnings, ensure_ascii=False)})
+    try:
+        from app.platform.notifications import send_push
+        send_push("Mail bekletildi", f"{item.get('company') or 'Bir firma'}: alıcı doğrulanmamış bir siteden. "
+                  "Kampanya'da siteyi onayla ya da adresi düzelt.", "/kuyruk")
+    except Exception:
+        log.exception("Bildirim gönderilemedi")
+    raise HeldForReview(f"Öğe {item['id']}: alıcı doğrulanmamış siteden; taslağa döndü.")
+
+
 def _claim(item_id: int, type: str) -> dict:
     """Öğeyi 'approved' -> 'sending' yapar; onaylı değilse NotApproved."""
     if not store.transition(item_id, "approved", "sending", type=type):
@@ -192,6 +220,7 @@ async def send_email_item(item_id: int, *, email_service=None, outbox_dir: Path 
     item = store.get(item_id)
     if item is None or item["type"] != "email" or item["status"] != "approved":
         raise NotApproved(f"Öğe {item_id} onaylı bir mail değil; gönderilmez.")
+    hold_unverified(item)
     if remaining_today("email") <= 0:
         raise LimitReached("Günlük mail limiti doldu; kalanlar yarına kalır.")
     item = _claim(item_id, "email")
@@ -443,6 +472,9 @@ async def run_queue(*, sleep=asyncio.sleep, gap=None, email_service=None, driver
                     res = await send_invite_item(it["id"], driver_factory=driver_factory)
                 sent += res["status"] == "sent"
             except (LimitReached, NotApproved):
+                continue
+            except HeldForReview:
+                first = True  # gönderilmedi: sıradakine beklemeden geçilir
                 continue
             except SmtpUnavailable as exc:
                 note_smtp_failure(str(exc))

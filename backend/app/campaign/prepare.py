@@ -10,12 +10,14 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-REASONS = ("no_email", "bounced", "already_emailed", "applied", "suspicious", "out_of_city", "irrelevant")
+REASONS = ("no_email", "bounced", "already_emailed", "applied", "unverified_site", "suspicious", "out_of_city",
+           "irrelevant")
 REASON_LABELS = {
     "no_email": "geçerli adres yok",
     "bounced": "geri dönmüş adres",
     "already_emailed": "daha önce yazıldı",
     "applied": "aynı firmaya başvuruldu",
+    "unverified_site": "doğrulanmamış site",
     "suspicious": "şüpheli adres",
     "out_of_city": "şehir dışı",
     "irrelevant": "ilgisiz sektör",
@@ -46,6 +48,7 @@ def skip_reason(c: dict, *, park: dict, cfg: dict, terms: list[str], bounced: se
                 queued: callable) -> str | None:
     """Firmanın neden taslağa girmediği (REASONS'tan biri) ya da None."""
     from app.campaign import relevance
+    from app.campaign.companies import is_unverified
     from app.campaign.textutil import fold_lower
     from app.email.checks import address_warnings
 
@@ -58,7 +61,9 @@ def skip_reason(c: dict, *, park: dict, cfg: dict, terms: list[str], bounced: se
         return "already_emailed"
     if (c.get("application_status") or "not_applied") != "not_applied" or (_company_keys(c["name"]) & applied_names):
         return "applied"
-    if address_warnings(email, c["name"], c.get("website")):
+    if is_unverified(c):
+        return "unverified_site"
+    if (c.get("email_warning") or "").strip() or address_warnings(email, c["name"], c.get("website")):
         return "suspicious"
     city = fold_lower(park.get("city") or "")
     offices = {fold_lower(x) for x in cfg.get("cities_office") or []}
@@ -130,7 +135,7 @@ def select(slugs: list[str], limit: int = 20) -> Selection:
 
 
 def create_draft(c: dict, park: dict, subject: str, body: str, *, cv: Path, has_cv: bool,
-                 source: str, review: dict | None = None) -> int | None:
+                 source: str, review: dict | None = None, extra_warnings: list[str] | None = None) -> int | None:
     """Onay kuyruğuna kampanya taslağı (gönderilmez). Aynı firma için ikinci taslak açılmaz: None."""
     from app.outreach import store
     from app.platform.applications import normalize_company
@@ -138,6 +143,7 @@ def create_draft(c: dict, park: dict, subject: str, body: str, *, cv: Path, has_
     warnings = [] if has_cv else ["Ana CV yüklü değil; mail eksiz gider."]
     if review and not review.get("ok"):
         warnings.append(review_warning(review))
+    warnings += [w for w in (extra_warnings or []) if w]
     return store.create_item({
         "type": "email", "company": c["name"], "company_key": normalize_company(c["name"]),
         "tk_company_id": c["id"], "to_addr": (c.get("contact_email") or "").strip().lower(),

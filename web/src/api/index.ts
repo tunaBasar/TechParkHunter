@@ -125,6 +125,11 @@ export const api = {
     cancel: () => send('POST', '/campaign/jobs/current/cancel', S.Ok),
     preview: (d: ParkInput) => send('POST', '/campaign/parks', S.ParkPreview, { ...d, dry_run: true }),
     addPark: (d: ParkInput) => send('POST', '/campaign/parks', S.Ok, { ...d, dry_run: false }),
+    companies: (slugs: string[], filter: 'unverified' | 'warnings' | 'all' = 'unverified') =>
+      get(`/campaign/companies${qs({ slugs: slugs.length ? slugs.join(',') : undefined, filter })}`, S.CampaignCompanies),
+    confirmSite: (id: string | number) => send('POST', `/campaign/companies/${encodeURIComponent(String(id))}/confirm-site`, S.CampaignCompany),
+    setSite: (id: string | number, d: { website: string; contact_email: string }) => send('PUT', `/campaign/companies/${encodeURIComponent(String(id))}/site`, S.CampaignCompany, d),
+    verifySites: (slugs: string[]) => send('POST', '/campaign/verify-sites', S.CampaignJob, { slugs }),
     prepare: (slugs: string[], opts: { limit?: number; use_template?: boolean } = {}) => send('POST', '/campaign/prepare', S.PrepareResult, { slugs, ...opts }),
   },
   queue: {

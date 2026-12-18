@@ -16,10 +16,15 @@ router = APIRouter()
 EMAIL_OK = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-def _public(item: dict) -> dict:
+def _public(item: dict, comps: dict | None = None) -> dict:
+    from app.campaign import companies
+
     out = {k: v for k, v in item.items() if k not in ("dedupe_key", "prev_body")}
     out["to"] = item["to"]
     out["attachment_name"] = item["attachment"].rsplit("/", 1)[-1] if item["attachment"] else ""
+    if comps is None:
+        comps = companies.status_map([item.get("tk_company_id")])
+    out["unverified_site"] = companies.recipient_unverified(item, comps.get(str(item.get("tk_company_id") or "")))
     return out
 
 
@@ -29,7 +34,11 @@ async def list_queue(type: Optional[str] = None, status: Optional[str] = None,
     if type and type not in store.TYPES:
         raise HTTPException(400, "Geçersiz tür.")
     statuses = None if status == "all" else tuple(status.split(",")) if status else store.PENDING
-    return [_public(i) for i in store.list_items(type, statuses, campaign=campaign)]
+    from app.campaign import companies
+
+    items = store.list_items(type, statuses, campaign=campaign)
+    comps = companies.status_map(i.get("tk_company_id") for i in items)
+    return [_public(i, comps) for i in items]
 
 
 @router.get("/queue/progress")
@@ -51,10 +60,14 @@ class ApproveBody(BaseModel):
 def validate_for_approval(item: dict) -> str | None:
     from app.config import settings
     from pathlib import Path
+    from app.campaign import companies
     from app.email.history import blocked_reason
     if item["type"] == "email":
         if not EMAIL_OK.match(item["to_addr"] or ""):
             return "Geçerli bir alıcı adresi yok."
+        if item.get("tk_company_id") and companies.recipient_unverified(
+                item, companies.status_map([item["tk_company_id"]]).get(str(item["tk_company_id"]))):
+            return companies.UNVERIFIED_REJECT
         if not item["subject"].strip() or not item["body"].strip():
             return "Konu ve metin boş olamaz."
         why = blocked_reason(Path(settings.DATA_DIR) / "outbox",

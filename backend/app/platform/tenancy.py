@@ -198,10 +198,11 @@ def init_shared() -> None:
         for sql in SHARED_SQL:
             c.execute(sql)
     # Ana firma listesi: kullanıcı DB'siyle aynı `companies` şeması.
-    from app.storage.db import CREATE_INDEXES_SQL, CREATE_TABLE_SQL
+    from app.storage.db import CREATE_INDEXES_SQL, CREATE_TABLE_SQL, ensure_company_columns
 
     with shared_connect() as c:
         c.execute(CREATE_TABLE_SQL)
+        ensure_company_columns(c)
         for sql in CREATE_INDEXES_SQL:
             c.execute(sql)
 

@@ -718,3 +718,23 @@ def test_bridge_starts_backend_without_window_when_closed(monkeypatch, tmp_path)
     with pytest.raises(RuntimeError):
         monkeypatch.setattr(bridge, "running_url", lambda: None)
         bridge.app_url(start=False)
+
+
+def test_campaign_tools_skip_and_warn_unverified_site(env, desk):
+    """Doğrulanmamış siteli firma aday olmaz (elenen: doğrulanmamış site); taslak yazılırsa uyarı döner."""
+    from app.campaign import parks
+    from app.outreach import store as oq
+    slug = "izmir_bilimpark"
+    parks.user_companies()  # doğrulama sütunları eklenir
+    with sqlite3.connect(env.db) as c:
+        c.execute("INSERT INTO companies (id, name, source, sector, description, website, contact_email, "
+                  "website_source, website_verified, website_confidence) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                  ("u1", "Örnek Labs", slug, "Yazılım", "Python ile backend", "https://www.ornek.com.tr",
+                   "info@ornek.com.tr", "domain_guess", 0, 0.2))
+    cand = call(env, "campaign_candidates", {"slugs": [slug], "limit": 5})
+    assert cand["ok"] and all(a["company_id"] != "u1" for a in cand["adaylar"])
+    assert cand["elenen"].get("doğrulanmamış site") == 1
+    r = call(env, "save_campaign_draft", {"company_id": "u1", "subject": "Backend stajı",
+                                          "body": "Merhaba, Python ile REST servisleri geliştirdim."})
+    assert r["ok"] and r["uyari"] and "doğrulanmamış" in r["uyari"][0]
+    assert any(w.startswith("doğrulanmamış site") for w in oq.list_items()[0]["warnings"])
