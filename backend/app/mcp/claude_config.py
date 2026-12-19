@@ -45,6 +45,14 @@ def config_path(**kw) -> Path:
     return config_dir(**kw) / FILE_NAME
 
 
+def is_bundled_python(prefix: str | Path | None = None) -> bool:
+    """Windows kurulum paketine gömülü Python mı (`<uygulama>/python`)? O zaman uv'ye düşülmez."""
+    try:
+        return Path(prefix or sys.prefix).resolve() == (BACKEND_DIR.parent / "python").resolve()
+    except OSError:
+        return False
+
+
 def server_entry(data_dir: str | Path, app_url: str = "") -> dict:
     """Sunucu girdisi. Sanal ortamın python'u varsa onu, yoksa uv'nin mutlak yolunu kullanır."""
     # PYTHONUTF8: Windows'ta varsayılan kodlama cp1252/cp1254; Türkçe günlük ve dosyalar UTF-8 kalsın.
@@ -53,7 +61,7 @@ def server_entry(data_dir: str | Path, app_url: str = "") -> dict:
         env["TPH_APP_URL"] = app_url.rstrip("/")
     in_venv = sys.prefix != getattr(sys, "base_prefix", sys.prefix)
     uv = shutil.which("uv")
-    if not in_venv and uv:
+    if not in_venv and uv and not is_bundled_python():
         cmd = str(Path(uv).resolve())
         args = ["run", "--directory", str(BACKEND_DIR), "python", "-m", MODULE]
     else:

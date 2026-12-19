@@ -10,6 +10,11 @@
   #define SourceDir "..\stage\TechParkHunter"
 #endif
 #define PS "{sys}\WindowsPowerShell\v1.0\powershell.exe"
+; Paket klasöründe gömülü Python varsa (scripts\release\build-windows-bundle.ps1) kurulum internetsizdir:
+; uv, Python ve Chromium indirme adımı ve onarma kısayolu olmaz.
+#if FileExists(AddBackslash(SourceDir) + "python\python.exe")
+  #define Bundled
+#endif
 
 [Setup]
 AppId={{6B0F2C4E-3A1D-4C8B-9E57-2F4A8D1C7B30}
@@ -48,9 +53,11 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 Name: "{autoprograms}\TechParkHunter"; Filename: "{#PS}"; \
   Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\scripts\local\techparkhunter.ps1"""; \
   WorkingDir: "{app}"; IconFilename: "{app}\scripts\local\techparkhunter.ico"; Comment: "İş arama ve başvuru asistanı"
+#ifndef Bundled
 Name: "{autoprograms}\TechParkHunter kurulumunu onar"; Filename: "{#PS}"; \
   Parameters: "-NoExit -NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\local\install.ps1"" -NoShortcut"; \
   WorkingDir: "{app}"; IconFilename: "{app}\scripts\local\techparkhunter.ico"; Comment: "Bağımlılıkları yeniden kurar"
+#endif
 Name: "{autodesktop}\TechParkHunter"; Filename: "{#PS}"; \
   Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\scripts\local\techparkhunter.ps1"""; \
   WorkingDir: "{app}"; IconFilename: "{app}\scripts\local\techparkhunter.ico"; Comment: "İş arama ve başvuru asistanı"; Tasks: desktopicon
@@ -59,6 +66,14 @@ Name: "{autodesktop}\TechParkHunter"; Filename: "{#PS}"; \
 Filename: "{#PS}"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\scripts\local\techparkhunter.ps1"""; \
   Description: "TechParkHunter'ı aç"; Flags: postinstall nowait skipifsilent unchecked
 
+#ifdef Bundled
+[InstallDelete]
+; 1.0.1'den güncelleme: uv sanal ortamı ve onarma kısayolu artık kullanılmıyor.
+Type: filesandordirs; Name: "{app}\backend\.venv"
+Type: files; Name: "{autoprograms}\TechParkHunter kurulumunu onar.lnk"
+Type: files; Name: "{app}\KURULUM-HATASI.txt"
+
+#endif
 [UninstallRun]
 Filename: "{#PS}"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Get-Process python,pythonw -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like '{app}\*' } | Stop-Process -Force"""; \
   Flags: runhidden waituntilterminated; RunOnceId: "StopTechParkHunter"
@@ -85,6 +100,7 @@ begin
   Result := '';
 end;
 
+#ifndef Bundled
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
@@ -111,6 +127,8 @@ begin
     end;
   end;
 end;
+
+#endif
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin

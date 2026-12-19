@@ -28,8 +28,8 @@ Paketler [GitHub Releases](https://github.com/tunaBasar/TechParkHunter/releases)
 **Windows, birinci yol: Setup.exe**
 
 1. `TechParkHunter-1.0.1-Setup.exe` dosyasını indir ve çalıştır. Yönetici izni istemez, kullanıcına kurulur. Varsayılan klasör `%LOCALAPPDATA%\Programs\TechParkHunter` yoludur.
-2. Türkçe sihirbazı izle. Dosyalar kopyalandıktan sonra bir konsol penceresi açılır ve bağımlılıkları kurar. uv yoksa resmî betikle inen uv kurulur, Python 3.12'yi uv indirir, ardından Python paketleri ve Playwright Chromium iner. Bu işlem internet ister ve birkaç dakika sürer.
-3. Başlat menüsüne **TechParkHunter** ve **TechParkHunter kurulumunu onar** kısayolları eklenir. İstersen masaüstü kısayolu da seçebilirsin. Bitişte **TechParkHunter'ı aç** seçeneğini işaretleyip uygulamayı açabilirsin.
+2. Türkçe sihirbazı izle. Python 3.12, Python paketleri ve Playwright Chromium kurulum dosyasının içinde gelir. Kurulum internet istemez, uv ya da ayrı bir Python kurmaz ve konsol penceresi açmaz. Kurulum klasörü yaklaşık 560 MB yer kaplar.
+3. Başlat menüsüne **TechParkHunter** kısayolu eklenir. Eski sürümden kalan **TechParkHunter kurulumunu onar** kısayolu ve `backend\.venv` klasörü güncellemede silinir. İstersen masaüstü kısayolu da seçebilirsin. Bitişte **TechParkHunter'ı aç** seçeneğini işaretleyip uygulamayı açabilirsin.
 4. Dosya imzasız olduğu için SmartScreen "Windows bilgisayarınızı korudu" uyarısı çıkarsa **Ek bilgi > Yine de çalıştır** de.
 
 Doğrulama: `Get-FileHash .\TechParkHunter-1.0.1-Setup.exe -Algorithm SHA256` çıktısını SHA256SUMS dosyasındaki değerle karşılaştır.
@@ -182,7 +182,8 @@ Ayrıntılar: [docs/api_contract.md](docs/api_contract.md), [docs/gelistirme.md]
 
 - **"Sunucuya bağlanılıyor" yazısında kalıyor**: uygulamayı kısayoldan yeniden aç. Veri dizinindeki `server.json` gerçek adresi, `techparkhunter.log` başlangıç hatasını gösterir. Yerel adresin `/health` yolunu kontrol et.
 - **Masaüstü kısayolu yok**: Linux'ta `./kur.sh`, Windows'ta `Kur.cmd` dosyasını yeniden çalıştır.
-- **Kurulum sırasında bağımlılıklar kurulamadı**: internet bağlantını kontrol et, sonra Başlat menüsünden **TechParkHunter kurulumunu onar** kısayolunu çalıştır.
+- **Uygulama açılmıyor (Setup.exe)**: Setup.exe'yi yeniden çalıştır, veriler korunur. `%APPDATA%\TechParkHunter\techparkhunter.err.log` dosyasına bak.
+- **Kur.cmd ile bağımlılıklar kurulamadı**: internet bağlantını kontrol et, sonra `Kur.cmd` dosyasını yeniden çalıştır.
 - **Windows'ta kısayol açılmıyor**: `%APPDATA%\TechParkHunter\techparkhunter.err.log` dosyasına bak.
 - **"Betik çalıştırma devre dışı" hatası**: PowerShell betiğini elle değil `Kur.cmd` ile çalıştır.
 - **Claude Desktop bağlanamıyor**: uygulamadaki bağlantı ekranından yapılandırma yolunu ve durumunu kontrol et. Claude Desktop'u tamamen kapatıp yeniden aç. Geçersiz JSON dosyası otomatik ezilmez, önce dosyayı yedekleyip düzelt.

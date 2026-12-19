@@ -738,3 +738,16 @@ def test_campaign_tools_skip_and_warn_unverified_site(env, desk):
                                           "body": "Merhaba, Python ile REST servisleri geliştirdim."})
     assert r["ok"] and r["uyari"] and "doğrulanmamış" in r["uyari"][0]
     assert any(w.startswith("doğrulanmamış site") for w in oq.list_items()[0]["warnings"])
+
+
+def test_server_entry_bundled_python_skips_uv(tmp_path, monkeypatch):
+    # Windows kurulumuna gömülü Python (<uygulama>/python): PATH'te uv olsa da kendi python'u kullanılır.
+    bundled = claude_config.BACKEND_DIR.parent / "python"
+    monkeypatch.setattr(claude_config.sys, "prefix", str(bundled))
+    monkeypatch.setattr(claude_config.sys, "base_prefix", str(bundled))
+    monkeypatch.setattr(claude_config.shutil, "which", lambda name: "/usr/bin/uv")
+    entry = claude_config.server_entry(tmp_path)
+    assert entry["args"] == ["-m", claude_config.MODULE]
+    assert entry["env"]["PYTHONPATH"] == str(claude_config.BACKEND_DIR)
+    assert claude_config.is_bundled_python(bundled)
+    assert not claude_config.is_bundled_python(tmp_path)

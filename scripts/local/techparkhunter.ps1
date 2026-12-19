@@ -17,7 +17,9 @@ if ($PSVersionTable.PSEdition -eq 'Desktop') {
 }
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $Backend = Join-Path $Root 'backend'
-$Py = Join-Path $Backend '.venv\Scripts\python.exe'
+# Setup.exe Python'u gömer (<uygulama>\python); zip/kaynak kurulumu uv sanal ortamını kullanır.
+$Py = Join-Path $Root 'python\python.exe'
+if (-not (Test-Path $Py)) { $Py = Join-Path $Backend '.venv\Scripts\python.exe' }
 
 function Show-Message([string]$Text) {
     if ($NoWindow) { Write-Host $Text; return }
