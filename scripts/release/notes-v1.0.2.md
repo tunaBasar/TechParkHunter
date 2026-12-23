@@ -13,6 +13,8 @@ Güncellemek için yeni Setup.exe dosyasını çalıştırman yeterli, veriler k
 - 1.0.1'de bağımlılık kurulumu düştüğünde Setup.exe yine de başarılı görünüyordu ve uygulama açılmıyordu. Artık kurulum sonrası indirme adımı olmadığı için bu durum oluşmaz.
 - Bazı Windows sürümlerinde uv'nin Python bağlantı klasörü "güvenilmeyen bağlama noktası" (hata 448) ile açılamıyordu. Gömülü Python bu klasörü kullanmaz.
 - Claude Desktop bağlantısı gömülü Python'u doğrudan kullanır, PATH'te uv olsa da `uv run`'a düşmez.
+- Microsoft Store sürümü Claude Desktop'un ayar klasörü bulunur. Önceden bağlantı Claude'un okumadığı dosyaya yazılıyordu.
+- **Bağla** başarılı olduğunda ekran artık "Bağlı değil" yerine "Bağlı" gösterir.
 - Güncellemede eski `backend\.venv` klasörü ve "kurulumunu onar" kısayolu silinir.
 
 ## Doğrulama

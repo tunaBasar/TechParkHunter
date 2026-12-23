@@ -26,6 +26,33 @@ class ConfigError(RuntimeError):
     """Yapılandırma okunamadı/yazılamadı; dosya değiştirilmedi."""
 
 
+# Claude Desktop'un (Electron) kendi yazdığı dosyalar: klasörün gerçekten kullanıldığını gösterir.
+_LIVE_FILES = ("Preferences", "config.json", "Local State")
+
+
+def _last_used(folder: Path) -> float:
+    """Claude Desktop'un bu klasörü en son kullandığı an; hiç kullanmadıysa 0."""
+    times = [0.0]
+    for name in _LIVE_FILES:
+        try:
+            times.append((folder / name).stat().st_mtime)
+        except OSError:
+            pass
+    return max(times)
+
+
+def _windows_dir(env: dict, home: Path) -> Path:
+    """Microsoft Store (MSIX) sürümü verisini %APPDATA% dışında tutar: en son kullanılan klasör seçilir."""
+    default = Path(env.get("APPDATA") or str(home / "AppData" / "Roaming")) / "Claude"
+    local = Path(env.get("LOCALAPPDATA") or str(home / "AppData" / "Local"))
+    try:
+        store = [*(local / "Claude-Data").glob("[Cc]laude_*"),
+                 *(p / "LocalCache" / "Roaming" / "Claude" for p in (local / "Packages").glob("Claude_*"))]
+    except OSError:
+        store = []
+    return max([default, *store], key=_last_used)  # hiçbiri kullanılmamışsa varsayılan
+
+
 def config_dir(platform: str | None = None, env: dict | None = None, home: Path | None = None) -> Path:
     env = os.environ if env is None else env
     if env.get("TPH_CLAUDE_CONFIG_DIR"):
@@ -33,8 +60,7 @@ def config_dir(platform: str | None = None, env: dict | None = None, home: Path 
     platform = platform or sys.platform
     home = home or Path.home()
     if platform.startswith("win"):
-        base = env.get("APPDATA") or str(home / "AppData" / "Roaming")
-        return Path(base) / "Claude"
+        return _windows_dir(env, home)
     if platform == "darwin":
         return home / "Library" / "Application Support" / "Claude"
     base = env.get("XDG_CONFIG_HOME") or str(home / ".config")
@@ -101,7 +127,7 @@ def status(path: Path | None = None) -> dict:
 
 
 def connect(data_dir: str | Path, app_url: str = "", path: Path | None = None) -> dict:
-    """Girdiyi ekler/günceller. Dönüş: {ok, config_path, backup_path, changed, created}."""
+    """Girdiyi ekler/günceller. Dönüş: {ok, connected, config_path, backup_path, changed, created}."""
     path = path or config_path()
     data = _read(path)
     entry = server_entry(data_dir, app_url)
@@ -120,6 +146,6 @@ def connect(data_dir: str | Path, app_url: str = "", path: Path | None = None) -
         os.replace(tmp, path)
     except OSError as exc:
         raise ConfigError(f"{path} yazılamadı: {exc}") from exc
-    return {"ok": True, "config_path": str(path), "backup_path": str(backup) if backup else None,
+    return {"ok": True, "connected": True, "config_path": str(path), "backup_path": str(backup) if backup else None,
             "changed": changed, "created": backup is None,
             "mesaj": "Claude Desktop'u tamamen kapatıp yeniden başlat."}

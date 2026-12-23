@@ -120,6 +120,30 @@ def test_config_dir_per_os(tmp_path):
     assert claude_config.config_dir("linux", {"TPH_CLAUDE_CONFIG_DIR": str(tmp_path)}, h) == tmp_path
 
 
+def test_config_dir_windows_store_version(tmp_path):
+    roaming, local = tmp_path / "Roaming", tmp_path / "Local"
+    env = {"APPDATA": str(roaming), "LOCALAPPDATA": str(local)}
+    default = roaming / "Claude"
+    new = local / "Claude-Data" / "claude_abc123"
+    old = local / "Packages" / "Claude_abc123" / "LocalCache" / "Roaming" / "Claude"
+    for d in (default, new, old):
+        d.mkdir(parents=True)
+
+    def used(d, t):
+        (d / "Preferences").write_text("{}")
+        os.utime(d / "Preferences", (t, t))
+
+    # Yalnız bizim yazdığımız dosya Claude'un o klasörü kullandığını göstermez.
+    (default / claude_config.FILE_NAME).write_text("{}")
+    assert claude_config.config_dir("win32", env, tmp_path) == default
+    used(old, 1000)
+    assert claude_config.config_dir("win32", env, tmp_path) == old
+    used(new, 2000)
+    assert claude_config.config_dir("win32", env, tmp_path) == new
+    used(default, 3000)  # klasik kurulum daha yeni kullanılmış
+    assert claude_config.config_dir("win32", env, tmp_path) == default
+
+
 def test_config_dir_never_real_home_in_tests():
     assert claude_config.config_path() == Path(os.environ["TPH_CLAUDE_CONFIG_DIR"]) / claude_config.FILE_NAME
 
@@ -171,7 +195,7 @@ def test_routes_status_and_connect(tmp_path, monkeypatch):
     s = c.get("/api/claude-desktop/status").json()
     assert s["connected"] is False and s["exists"] is False and "search_jobs" in s["tools"]
     r = c.post("/api/claude-desktop/connect")
-    assert r.status_code == 200 and r.json()["ok"]
+    assert r.status_code == 200 and r.json()["ok"] and r.json()["connected"] is True
     s = c.get("/api/claude-desktop/status").json()
     assert s["connected"] and s["entry"]["args"][-1] == "app.mcp.stdio"
     cfg = Path(os.environ["TPH_CLAUDE_CONFIG_DIR"]) / claude_config.FILE_NAME
